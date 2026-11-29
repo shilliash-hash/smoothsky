@@ -29,6 +29,7 @@ import { SimbriefImport } from "@/components/game/SimbriefImport";
 import type { SimbriefPlan } from "@/lib/pilot.functions";
 import { simbriefRampToGallons } from "@/lib/fuel-units";
 import { adminAccessQuery } from '@/lib/admin';
+import { FreightProfileCard } from "@/components/game/FreightProfileCard";
 import { acarsLinkLabel, simulationControlsVisible } from '@/lib/acars-status';
 import { FlightDebrief } from '@/components/game/FlightDebrief';
 import { FlightBriefing } from '@/components/game/FlightBriefing';
@@ -372,6 +373,7 @@ function Dispatch() {
                   <Suspense fallback={<div className="h-[300px] border border-border" />}><DispatchMiniMap origin={origin} pins={destinations} top={topDeals} selected={destination} onSelect={setDestination} /></Suspense>
                 </ClientOnly>
               </div>}
+              {origin && <FreightProfileCard origin={origin} destination={destinations.find(a => a.icao === destination) ?? d.airports.find(a => a.icao === destination) ?? null} />}
               <label htmlFor="flight-number" className="block text-xs uppercase text-muted-foreground">Flight number</label>
               <Input id="flight-number" className="mb-5 mt-2 readout" value={flightNumber ?? d.nextFlightNumber ?? ""} maxLength={12} onChange={(e) => setFlightNumber(e.target.value.toUpperCase())} aria-invalid={!numberValid} />
               {!numberValid && <p role="alert" className="mb-4 text-sm text-destructive">Flight number must contain 3–12 letters or digits and start with a letter.</p>}

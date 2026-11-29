@@ -2,15 +2,16 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import { routeArc } from "@/lib/dispatch-engine";
 import { formatCr } from "@/lib/rules";
+import { FREIGHT_CATEGORIES, industryMatch, industryProfile } from "@/lib/freight-matrix";
 
-export type MiniMapPin = { icao: string; name: string | null; lat: number; lon: number; distance_nm: number; estimated_margin: number | null; is_fbo: boolean };
+export type MiniMapPin = { icao: string; name: string | null; lat: number; lon: number; size?: number; distance_nm: number; estimated_margin: number | null; is_fbo: boolean };
 
 const cssVar = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 /** Lightweight dispatch map: origin, clickable destination pins and a great-circle arc to the selected one. */
 export default function DispatchMiniMap({ origin, pins, top, selected, onSelect }: {
-  origin: { icao: string; lat: number; lon: number };
+  origin: { icao: string; lat: number; lon: number; size?: number };
   pins: MiniMapPin[];
   top: Set<string>;
   selected: string;
@@ -39,13 +40,16 @@ export default function DispatchMiniMap({ origin, pins, top, selected, onSelect 
     const primary = cssVar("--primary"), accent = cssVar("--accent"), amber = cssVar("--amber") || accent, muted = cssVar("--muted-foreground"), fg = cssVar("--foreground");
     const dest = pins.find(p => p.icao === selected);
     if (dest) L.geoJSON(routeArc({ lat: origin.lat, lon: origin.lon }, { lat: dest.lat, lon: dest.lon }), { style: { color: primary, weight: 3, opacity: 0.9 } }).addTo(g);
+    const op = industryProfile({ ...origin, size: origin.size ?? 3 });
     for (const p of pins) {
       if (p.icao === origin.icao) continue;
       const isSel = p.icao === selected, isTop = top.has(p.icao);
       const color = isSel ? fg : isTop ? amber : p.is_fbo ? primary : muted;
       const est = p.estimated_margin === null ? "" : ` · Est. ${p.estimated_margin >= 0 ? "+" : ""}${formatCr(p.estimated_margin)}`;
+      const dp = industryProfile({ ...p, size: p.size ?? 3 }), match = industryMatch(op, dp);
+      const ind = `<br/>Demands: ${dp.imports.map(c => FREIGHT_CATEGORIES[c].short).join(", ")}${match.length ? " · ★ INDUSTRY MATCH" : ""}`;
       L.circleMarker([p.lat, p.lon], { radius: isSel ? 7 : isTop ? 6 : 4, color, fillColor: color, fillOpacity: 0.8, weight: isSel ? 3 : 1 })
-        .bindTooltip(`<b>${esc(p.icao)}</b> ${esc(p.name ?? "")}<br/>${Math.round(p.distance_nm)} NM${esc(est)}${isTop ? " · TOP DEAL" : ""}${p.is_fbo ? " · FBO" : ""}`)
+        .bindTooltip(`<b>${esc(p.icao)}</b> ${esc(p.name ?? "")}<br/>${Math.round(p.distance_nm)} NM${esc(est)}${isTop ? " · TOP DEAL" : ""}${p.is_fbo ? " · FBO" : ""}${ind}`)
         .on("click", () => pick.current(p.icao))
         .addTo(g);
     }

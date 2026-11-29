@@ -65,3 +65,4 @@ use the editor.
 - Cargo/missions pass options to flight_quote_cargo via a transaction-local setting; mission board refreshes lazily, late cuts apply in settle_flight — one settlement path.
 - Homepage reads only anon aggregate counts — no player data.
 - Used market: flights-completion trigger accrues airframe hours; SQL depreciated_value prices net worth, broker and P2P listings — one valuation rule.
+- CR-18 airport industry profiles are a pure deterministic TS function of ICAO/geography/size (no table); stage 1 is display-only and never blocks or prices cargo — new or resized airports update automatically.
