@@ -53,3 +53,10 @@ export function industryProfile(a: ProfileAirport): IndustryProfile {
 export function industryMatch(origin: IndustryProfile, dest: IndustryProfile): FreightCategory[] {
   return origin.exports.filter(c => dest.imports.includes(c));
 }
+
+/** CR-18 stage 2: mirrors SQL apply_freight_bonus(). Match and boom add once each, capped; never stacks per flight. */
+export type FreightBonusConfig = { highDemand: number; boomRate: number; maxMultiplier: number };
+export function freightBonusPct(matched: boolean, boomActive: boolean, cfg: FreightBonusConfig): number {
+  const raw = (matched ? cfg.highDemand : 0) + (boomActive ? cfg.boomRate : 0);
+  return Math.min(raw, Math.max(0, cfg.maxMultiplier - 1));
+}
