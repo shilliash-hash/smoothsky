@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { accountHome } from "@/lib/account-home";
 import { getWorldTelemetry } from "@/lib/world.functions";
-import { Landmark, Users, Package, Radio, MapPin, Building2, UserRound, PlaneLanding, HeartPulse } from "lucide-react";
+import { Landmark, Users, Package, Radio, MapPin, Building2, UserRound, PlaneLanding, HeartPulse, ChartNetwork, Route, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/game/Logo";
 import { FidsReadout } from "@/components/game/FidsReadout";
@@ -24,7 +24,7 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "SmoothSky · Persistent Aviation World" },
-      { name: "description", content: "A persistent aviation world: run an airline or fly as a pilot, move passengers, cargo and MEDEVAC missions, with SimBrief and live ACARS." },
+      { name: "description", content: "SmoothSky is a persistent aviation world where you decide how to fly, how to grow and how deeply you want to participate" },
       { property: "og:title", content: "SmoothSky · Persistent Aviation World" },
       { property: "og:description", content: "Realistic economics, two career paths, cargo and urgent missions, SimBrief and live ACARS across thousands of airports." },
       { property: "og:type", content: "website" },
@@ -35,10 +35,12 @@ export const Route = createFileRoute("/")({
 });
 
 const pillars = [
-  { icon: Landmark, title: "Realistic economics", points: ["1 SC = 1 EUR/USD — every coin goes through a double-entry ledger", "Full Financial Deck (/finances) with P&L per tier, airframe ROI & cash-flow charts", "No 'Tamagotchi' burnout — weekly obligations sync with your activity, never offline", "Dynamic fuel price waves across 49,000 airports + Pay-As-You-Burn ACARS settlement", "Hub & Feeder demand rewards routing regional traffic into your FBO network"] },
-  { icon: Users, title: "Fleet, Maintenance, Repair & Overhaul", points: ["Fly Tier 1–3 aircraft from Day 1 with zero-commitment Spot Rentals - no loans needed", "Lease or buy across 7 aircraft tiers — from bush turboprops to heavy long-haul jets", "Persistent airframes with real wear, A/C/D checks & hard-landing inspections", "Build your FBO network with fuel discounts, free handling & Maintenance Bays"] },
-  { icon: Package, title: "Living Freight & Urgent Missions", points: ["9,000 airports with regional Air Freight profiles, universal Air Mail & belly/All-Cargo modes", "Dynamic PAX and cargo pools that regenerate organically — even at remote strips", "MEDEVAC & transplant flights with waived fees and tight 2–3 h deadlines", "Critical AOG industrial freight — late arrival cuts your payout in half"] },
-  { icon: Radio, title: "Glass Cockpit EFB & Live ACARS", points: ["Interactive Great Circle route map, TOP DEAL radar & 2-click dispatch without external tools", "One-click SimBrief OFP import for routes, weights, MTOW checks & fuel reserves", "Dedicated desktop ACARS client for MSFS 2020/2024 & X-Plane 11/12", "Live position streaming to the World Radar & physics-validated PIREP telemetry"] },
+  { icon: Landmark, title: "Balanced Ecosystem Economy", points: ["Balanced progression without teadious grinding", "Profitable single-flight from day one - unless you fly empty plane yet that may have a purpose as well", "Buy, rent or lease aircraft according to your ambitions", "Dynamic fuel prices, carefuly adjusted airport fees and operating costs", "Transparent company finances with detailed P&L and cash flow reporting", "SmoothCoin (SC) as an in-game currency, not a real-world currency equivalent"] },
+  { icon: ChartNetwork, title: "A living global economy", points: ["Every airport participates in the global supply and demand network", "Dynamic industrial production and regional demand", "Continuously evolving cargo availability through a rolling demand cycle", "Regional shortages and surpluses create changing transport opportunities", "Major hubs naturally attract passengers, even smallest grass strip creates feeder demand", "Advanced route saturation balances passenger and freight demand and supply across the network"] },
+  { icon: Users, title: "Your aviation career. Your decisions. Your way", points: ["Start as an independent pilot and build your career", "Lease or buy across 7 aircraft tiers — from bush turboprops to heavy long-haul jets", "Join existing companies as a pilot without managing a business", "Operate independently or fly for pleasure with friends", "Multiple ways to participate in the same global economy"] },
+  { icon: Package, title: "Dynamic PAX and Cargo Missions, multi-leg Cooperative Contracts", points: ["9,000 airports with regional Air Freight profiles, universal Air Mail & belly/All-Cargo modes", "Cargo opportunities evolve with production and regional demand", "MEDEVAC, Critical AOG industrial freight, Group Tours & VIP Charters — tailored across spectrum of airframe tiers", "Built-in tools assisting in getting to mission location"] },
+  { icon: Wrench, title: "Fleet, Maintenance, Repair & Overhaul", points: ["Establish and manage your own aviation company", "Lease or buy across 7 aircraft tiers — from bush turboprops to heavy long-haul jets", "Persistent airframes with real wear, A/C/D checks & hard-landing inspections", "Build your FBO network with fuel discounts, free handling & Maintenance Bays"] },
+  { icon: Radio, title: "Glass Cockpit EFB & Live ACARS", points: ["Interactive Great Circle route map, TOP DEAL radar & 2-click dispatch without external tools", "One-click SimBrief OFP import for routes, weights, MTOW checks & fuel reserves", "Dedicated desktop ACARS client for MSFS 2020/2024 & X-Plane 11/12", "Live position streaming to the World Radar & physics-validated PIREP telemetry", "Advanced dispatch system for enjoyers, simplified one for more relaxed pilots] },
 ];
 
 const steps = [
@@ -46,7 +48,8 @@ const steps = [
   "Fly Tier 1–3 aircraft from Day 1 with single-flight Spot Rentals — refundable deposit, no weekly pressure.",
   "Not a '2nd job': weekly leases pay for themselves in 3–4 normal flights, with 75% deposit refund on early exit.",
   "Built-in safety net: reset debt and get a fresh starter grant once every 30 days without losing your logbook.",
-  "Dispatch passengers or cargo, fly in MSFS or X-Plane with live ACARS, and climb the leaderboard.",
+  "Dispatch passengers or cargo, fly in MSFS or X-Plane with live ACARS.",
+  "Compete with others or just enjoy the ride!",
 ];
 
 
@@ -98,12 +101,12 @@ function Index() {
         <section className="world-hero">
           <img src="/landing-hero.png" alt="" aria-hidden="true" width={1472} height={841} fetchPriority="high" className="world-hero-image" />
           <div className="mx-auto max-w-6xl px-6 pb-16 pt-14 md:pb-20 md:pt-20">
-          <p className="readout flex items-center gap-2 text-xs uppercase text-amber"><span className="h-1.5 w-1.5 rounded-full bg-primary" />Global operations terminal</p>
+          <p className="readout flex items-center gap-2 text-xs uppercase text-amber"><span className="h-1.5 w-1.5 rounded-full bg-primary" />Taxi to the runway. We'll take care of the rest.</p>
           <h1 className="mt-5 max-w-4xl text-5xl font-semibold leading-tight md:text-7xl">
             Smooth<span className="text-primary">Sky</span>
           </h1>
           <p className="mt-6 max-w-lg text-lg text-foreground">
-            One shared sky for virtual airlines and pilots. Build a company or a flying career, move passengers and urgent freight, and keep every Smooth Coin accountable.
+            SmoothSky is a persistent aviation world where you decide how to fly, how to grow and how deeply you want to participate
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button asChild size="lg"><Link to={home ?? "/auth"}>Enter Flight Deck</Link></Button>
