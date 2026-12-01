@@ -4,7 +4,7 @@ import { useQuery, useSuspenseQuery, useQueryClient } from "@tanstack/react-quer
 import { useServerFn } from "@tanstack/react-start";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import type { RouteWaypoint } from "@/lib/route-waypoints";
-import { Plane, Play, Check, X, Radar, TrendingUp, Navigation, Diamond, Package } from "lucide-react";
+import { Plane, Play, Check, X, Radar, TrendingUp, Navigation, Diamond, Package, Droplet } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/game/AppShell";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,7 @@ import { fleetOverviewQuery } from "@/lib/fleet";
 import { fuelLabel, plannedFuel } from "@/lib/fleet-rules";
 import { flightNumberSchema } from "@/lib/flight-number";
 import { dispatchAirportTiers, passengerTopRoute, sortDestinationDeals, type DealSort } from "@/lib/dispatch-airports";
-import { useDispatchDeals } from "@/lib/dispatch-deals";
+import { useDispatchDeals, useDispatchFuelSignals, fuelSignal, type FuelSignal } from "@/lib/dispatch-deals";
 import { DestinationAlternatives } from "@/components/game/DestinationAlternatives";
 import { RouteError } from "@/components/game/RouteError";
 import { TierPills } from "@/components/game/TierPills";
@@ -78,13 +78,17 @@ export const Route = createFileRoute("/_authenticated/dispatch")({
   component: Dispatch,
 });
 
-function RouteSignals({ paxTop, categories }: { paxTop: boolean; categories: readonly FreightCategory[] }) {
-  if (!paxTop && categories.length === 0) return null;
+function RouteSignals({ paxTop, categories, fuel, savings }: { paxTop: boolean; categories: readonly FreightCategory[]; fuel?: FuelSignal; savings?: number | undefined }) {
+  if (!paxTop && categories.length === 0 && !fuel) return null;
+  const fuelLabel = fuel === "no-fuel"
+    ? "No fuel service at destination: no fuel available for this aircraft type. Ensure you carry sufficient fuel for your subsequent departure."
+    : `Tankering Advantage: fuel is cheaper at origin than at the destination (save ~${(savings ?? 0).toFixed(2)} Ⓢ/gal). Carry extra fuel to avoid expensive refueling on your next leg.`;
   const paxLabel = "PAX Top Route — best passenger-only estimate, at least 15% ahead of the next route. Cargo settings do not change this marker.";
   const freightLabel = `Industry Match: ${categories.map(c => FREIGHT_CATEGORIES[c].label).join(", ")}. Specialist cargo can earn a demand-scaled bonus.`;
   return <>
     {paxTop && <span role="img" aria-label={paxLabel} title={paxLabel} className="inline-flex shrink-0 text-amber"><Diamond className="h-3.5 w-3.5" /></span>}
     {categories.length > 0 && <span role="img" aria-label={freightLabel} title={freightLabel} className="inline-flex shrink-0 text-primary"><Package className="h-3.5 w-3.5" /></span>}
+    {fuel && <span role="img" aria-label={fuelLabel} title={fuelLabel} className={`inline-flex shrink-0 ${fuel === "no-fuel" ? "text-amber" : "text-primary"}`}><Droplet className="h-3.5 w-3.5" /></span>}
   </>;
 }
 
@@ -111,6 +115,7 @@ function Dispatch() {
   const [metric, setMetric] = useDispatchMetricPreference();
   const [dealSort, setDealSort] = useState<DealSort>("best");
   const [industryOnly, setIndustryOnly] = useState(false);
+  const [fuelOnly, setFuelOnly] = useState(false);
   const [quoteResult, setQuoteResult] = useState<{ key: string; context: string; value: Quote } | null>(null);
   const [busy, setBusy] = useState(false);
   const webSimAllowed = d.rules["web_simulation_enabled"] === true;
@@ -230,12 +235,15 @@ function Dispatch() {
     for (const airport of deals.data ?? []) matches.set(airport.icao, industryMatch(originIndustry, industryProfile(airport)));
     return matches;
   }, [deals.data, originIndustry]);
+  const dealIcaos = useMemo(() => (deals.data ?? []).map(a => a.icao), [deals.data]);
+  const fuelSignals = useDispatchFuelSignals(availableAircraftId, dealIcaos);
   const destinations = useMemo(() => {
     const rows = tiers.length ? deals.data ?? [] : [];
-    const visibleRows = industryOnly ? rows.filter(row => (industryMatches.get(row.icao)?.length ?? 0) > 0) : rows;
+    const industryRows = industryOnly ? rows.filter(row => (industryMatches.get(row.icao)?.length ?? 0) > 0) : rows;
+    const visibleRows = fuelOnly ? industryRows.filter(row => fuelSignal(fuelSignals.data?.get(row.icao)) !== null) : industryRows;
     const ranked = visibleRows.map(row => ({ ...row, estimated_margin: dispatchMetricValue(row.estimated_margin, routeAirMinutes(row.distance_nm, selected?.type?.cruise_kts ?? 0), metric), original: row }));
     return sortDestinationDeals(ranked, dealSort).map(row => row.original);
-  }, [deals.data, dealSort, tiers.length, metric, selected?.type?.cruise_kts, industryOnly, industryMatches]);
+  }, [deals.data, dealSort, tiers.length, metric, selected?.type?.cruise_kts, industryOnly, industryMatches, fuelOnly, fuelSignals.data]);
   const paxTopRoute = useMemo(() => passengerTopRoute((paxDeals.data ?? []).map(row => ({
     ...row,
     estimated_margin: dispatchMetricValue(row.estimated_margin, routeAirMinutes(row.distance_nm, selected?.type?.cruise_kts ?? 0), metric),
@@ -357,9 +365,11 @@ function Dispatch() {
                 <Button size="sm" variant={dealSort === "best" ? "default" : "outline"} aria-pressed={dealSort === "best"} onClick={() => setDealSort("best")}><TrendingUp className="h-3 w-3" />Best Deals</Button>
                 <Button size="sm" variant={dealSort === "nearest" ? "default" : "outline"} aria-pressed={dealSort === "nearest"} onClick={() => setDealSort("nearest")}><Navigation className="h-3 w-3" />Nearest</Button>
                 <Button size="sm" variant={industryOnly ? "default" : "outline"} aria-pressed={industryOnly} onClick={() => setIndustryOnly(value => !value)}><Package className="h-3 w-3" />Industry Match</Button>
+                <Button size="sm" variant={fuelOnly ? "default" : "outline"} aria-pressed={fuelOnly} onClick={() => setFuelOnly(value => !value)}><Droplet className="h-3 w-3" />Fuel Advantage</Button>
                 <InfoHint label="Passenger and freight route signals">
                   <p><span className="text-amber">◆ PAX Top Route</span> marks the strongest zero-cargo passenger estimate when it leads the next route by at least 15%. It stays independent of PAX/cargo sliders and sorting.</p>
                   <p><span className="text-primary">▣ Industry Match</span> means the destination imports an origin export. The filter shows only these routes; specialist cargo can earn a demand-scaled bonus.</p>
+                  <p><span className="text-primary">💧 Tankering Advantage</span> — fuel is cheaper at origin than at the destination; carrying extra fuel avoids expensive refueling on your next leg. <span className="text-amber">Amber drop</span> — no fuel service at destination for this aircraft type. Fuel Advantage shows only these routes.</p>
                   <p>Passenger ticket sales remain the core income in Commercial mode. Freight is an optional boost, not a requirement for a profitable route.</p>
                 </InfoHint>
                 {(deals.isFetching || deals.searchPending || paxDeals.isFetching) && <span className="text-xs text-muted-foreground" role="status">Updating…</span>}
@@ -377,7 +387,7 @@ function Dispatch() {
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="readout text-primary">{a.icao}</span>
                         <span aria-label={`Airport tier ${a.size}`} className={cn(badgeVariants({ variant: "outline" }), "readout shrink-0 rounded-sm border-border bg-muted px-1.5 py-0 text-[10px] leading-4 text-muted-foreground")}>T{a.size}</span>
-                        <RouteSignals paxTop={paxTopRoute === a.icao} categories={industryMatches.get(a.icao) ?? []} />
+                        <RouteSignals paxTop={paxTopRoute === a.icao} categories={industryMatches.get(a.icao) ?? []} fuel={fuelSignal(fuelSignals.data?.get(a.icao))} savings={fuelSignals.data?.get(a.icao)?.tankering_savings_per_gal} />
                         {a.is_fbo && <span className="text-[10px] text-primary">Company FBO</span>}
                       </span>
                       <span className="block whitespace-normal text-xs text-muted-foreground">
