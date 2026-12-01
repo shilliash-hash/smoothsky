@@ -382,6 +382,45 @@ export type Database = {
           },
         ]
       }
+      company_industry_booms: {
+        Row: {
+          airport_icao: string
+          company_id: string
+          expires_at: string
+          source_flight_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          airport_icao: string
+          company_id: string
+          expires_at: string
+          source_flight_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          airport_icao?: string
+          company_id?: string
+          expires_at?: string
+          source_flight_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "company_industry_booms_airport_icao_fkey"
+            columns: ["airport_icao"]
+            isOneToOne: false
+            referencedRelation: "airports"
+            referencedColumns: ["icao"]
+          },
+          {
+            foreignKeyName: "company_industry_booms_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       company_ledger: {
         Row: {
           amount: number
@@ -1284,6 +1323,7 @@ export type Database = {
         Args: { p_at?: string; p_icao: string }
         Returns: Json
       }
+      airport_industry_profile: { Args: { p_icao: string }; Returns: Json }
       assert_aircraft_tier_license: {
         Args: { p_tier: number }
         Returns: undefined
@@ -1520,6 +1560,7 @@ export type Database = {
       }
       fob_size_multiplier: { Args: { p_icao: string }; Returns: number }
       fob_weekly_cost: { Args: { p_base: string }; Returns: number }
+      freight_seed: { Args: { p_icao: string }; Returns: number }
       get_destination_alternatives: {
         Args: {
           p_aircraft_id: string
