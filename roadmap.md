@@ -1,5 +1,14 @@
 # Roadmap
 
+## Egress optimization — 49,000-airport production catalogue
+- [x] Add a global two-minute idle guard through TanStack Query focusManager; pause every polling query while idle or hidden and resume on activity.
+- [x] Replace full-catalogue Onboarding and Crew reads with debounced, server-side searches capped at 25 airports.
+- [x] Narrow Radar airport/pool projections and refresh airport context every 60 seconds instead of 15 seconds.
+- [x] Remove heavy flight JSONB from cyclic getOperations; retain active-flight detail and load completed debriefs on demand.
+- [x] Prepare replayable manual SQL 0099 for slim Dispatch airport payloads without changing range, quote or settlement rules.
+- [x] 54 focused tests and TypeScript verification passed; no automated browser checks or live database deployment.
+- [ ] Manual DEV/PROD deployment of docs/sql/0099_slim_dispatch_airports.sql remains with the user.
+
 ## CR-18 — Dispatch route signals
 - [x] Add a local Industry Match filter based on deterministic origin exports and destination imports, without additional airport catalogue queries or economy changes.
 - [x] Replace TOP DEAL labels with compact Diamond (passenger-only leader at least 15% ahead) and Package (industry match) signals on destination cards, the selected estimate and mini-map; explain that passenger tickets remain core Commercial income.

@@ -15,7 +15,7 @@ const sql = (file: string) => readFileSync(`drizzle/migrations/${file}`, 'utf8')
 beforeAll(async () => {
   await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('test.user',true),'')::uuid $$;
-    CREATE TABLE airports(icao text PRIMARY KEY,iata text,name text,city text,size int,lat double precision,lon double precision,longest_runway_ft int);
+    CREATE TABLE airports(icao text PRIMARY KEY,iata text,name text,city text,country text,size int,lat double precision,lon double precision,longest_runway_ft int,elevation_ft int);
     CREATE TABLE companies(id uuid,user_id uuid);
     CREATE TABLE aircraft_types(id text,range_nm int,minimum_runway_ft int,tier int);
     CREATE TABLE fleet_aircraft(id uuid,company_id uuid,aircraft_type_id text,location_icao text,returned_at timestamptz);
@@ -40,19 +40,21 @@ beforeAll(async () => {
   await db.exec(sql('0042_airport_search_nullable_code_ordering.sql'));
   await db.exec(sql('0044_dispatch_destination_deals.sql'));
   await db.exec(sql('0052_dispatch_usable_range.sql'));
+  await db.exec(readFileSync('docs/sql/0099_slim_dispatch_airports.sql','utf8'));
+  await db.exec(readFileSync('docs/sql/0099_slim_dispatch_airports.sql','utf8'));
 }, 30000);
 beforeEach(async () => {
   await db.exec(`SELECT set_config('test.user','${owner}',false); TRUNCATE airports,company_fobs,quote_calls;
     DELETE FROM economy_config WHERE key='dispatch_usable_range_pct';
     UPDATE aircraft_types SET range_nm=300; UPDATE fleet_aircraft SET returned_at=NULL;
-    INSERT INTO airports VALUES('ORIG','ORG','Origin','Origin',3,0,0,5000),('TARGET',NULL,'Target','Target',3,1,0,5000);
+    INSERT INTO airports(icao,iata,name,city,size,lat,lon,longest_runway_ft) VALUES('ORIG','ORG','Origin','Origin',3,0,0,5000),('TARGET',NULL,'Target','Target',3,1,0,5000);
     INSERT INTO airports(icao,name,city,size,lat,lon,longest_runway_ft) SELECT 'A'||lpad(i::text,4,'0'),'Airport '||i,'City',3,i*0.01,0,3000 FROM generate_series(1,100) i;`);
 });
 afterAll(() => db.close());
 
 describe('bounded private destination estimates', () => {
   it('limits nearby, exact-code search and alternatives to 75% of aircraft range, even in All-Cargo', async () => {
-    await db.exec("INSERT INTO airports VALUES('EDGEIN',NULL,'In','In',3,3.74,0,5000),('EDGEOUT',NULL,'Out','Out',3,3.76,0,5000); UPDATE airports SET lat=3.5 WHERE icao='TARGET'");
+    await db.exec("INSERT INTO airports(icao,iata,name,city,size,lat,lon,longest_runway_ft) VALUES('EDGEIN',NULL,'In','In',3,3.74,0,5000),('EDGEOUT',NULL,'Out','Out',3,3.76,0,5000); UPDATE airports SET lat=3.5 WHERE icao='TARGET'");
     await db.exec(`INSERT INTO company_fobs VALUES('${company}','EDGEIN',NULL),('${company}','EDGEOUT',NULL)`);
     const nearbyRows = (await deals()).rows;
     expect(nearbyRows.some(r => r.airport.icao === 'EDGEIN')).toBe(true);
@@ -64,7 +66,7 @@ describe('bounded private destination estimates', () => {
     expect(alt).not.toContain('EDGEOUT');
   });
   it('reads changed range settings immediately without changing aircraft specs', async () => {
-    await db.exec("INSERT INTO airports VALUES('DISTANT',NULL,'Distant','Distant',3,4,0,5000)");
+    await db.exec("INSERT INTO airports(icao,iata,name,city,size,lat,lon,longest_runway_ft) VALUES('DISTANT',NULL,'Distant','Distant',3,4,0,5000)");
     expect((await deals('DISTANT')).rows).toHaveLength(0);
     await db.exec("INSERT INTO economy_config VALUES('dispatch_usable_range_pct','0.85')");
     expect((await deals('DISTANT')).rows).toHaveLength(1);
@@ -80,6 +82,17 @@ describe('bounded private destination estimates', () => {
     expect((await deals('Airport')).rows).toHaveLength(40);
     expect((await deals('A0100')).rows[0]?.airport.icao).toBe('A0100');
     expect((await deals('A')).rows).toHaveLength(0);
+  });
+  it('keeps full quote JSON out of nearby and alternative airport payloads', async () => {
+    const deal = (await deals('A0002')).rows[0];
+    const alternative = (await alternatives()).rows[0];
+    expect(deal?.airport).toMatchObject({ icao: 'A0002' });
+    expect(alternative?.airport).toHaveProperty('icao');
+    for (const row of [deal, alternative]) {
+      expect(row?.airport).not.toHaveProperty('q');
+      expect(row?.airport).not.toHaveProperty('origin_nm');
+      expect(row?.airport).not.toHaveProperty('target_nm');
+    }
   });
   it('uses the shared full quote and forwards cargo and All-Cargo without approximating economics', async () => {
     const row = (await deals('A0002',100,true)).rows[0];
@@ -112,7 +125,7 @@ describe('bounded private destination estimates', () => {
     expect((await db.query<{ n: number }>('SELECT count(*)::int n FROM quote_calls')).rows[0]?.n).toBe(7);
   });
   it('enforces the 150 NM radius even when caller requests a larger radius', async () => {
-    await db.exec("TRUNCATE airports; INSERT INTO airports VALUES('ORIG',NULL,'O','O',3,0,0,5000),('TARGET',NULL,'T','T',3,1,0,5000),('IN',NULL,'I','I',3,3.4,0,5000),('OUT',NULL,'X','X',3,3.6,0,5000)");
+    await db.exec("TRUNCATE airports; INSERT INTO airports(icao,iata,name,city,size,lat,lon,longest_runway_ft) VALUES('ORIG',NULL,'O','O',3,0,0,5000),('TARGET',NULL,'T','T',3,1,0,5000),('IN',NULL,'I','I',3,3.4,0,5000),('OUT',NULL,'X','X',3,3.6,0,5000)");
     const rows = (await alternatives('TARGET',999)).rows;
     expect(rows.map(row => row.airport.icao)).toEqual(['IN']);
     expect(rows[0]?.distance_from_target_nm).toBeLessThanOrEqual(150);

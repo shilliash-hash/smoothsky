@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { Database } from '@/integrations/supabase/types';
+import { RADAR_AIRPORT_COLUMNS, RADAR_POOL_COLUMNS } from './airport-projections';
 
 export const RADAR_TIER_LIMIT = 500;
 export const RADAR_CONTEXT_BATCH = 200;
@@ -17,15 +18,16 @@ export const radarWorldQuery = queryOptions({
       if ((result.data?.length ?? 0) < 1000) return rows;
     }
   },
-  staleTime: 15_000,
-  refetchInterval: 15_000,
+  staleTime: 60_000,
+  refetchInterval: 60_000,
+  refetchIntervalInBackground: false,
 });
 
 export function radarTierQuery(tiers: readonly number[]) {
   return queryOptions({
     queryKey: ['radar-tier-airports', [...tiers].sort()],
     queryFn: async () => {
-      const result = await supabase.from('airports').select('*').in('size', [...tiers])
+      const result = await supabase.from('airports').select(RADAR_AIRPORT_COLUMNS).in('size', [...tiers])
         .order('size', { ascending: false }).order('icao').limit(RADAR_TIER_LIMIT);
       if (result.error) throw result.error;
       return result.data ?? [];
@@ -47,9 +49,9 @@ export function radarContextQuery(codes: string[]) {
       for (let offset = 0; offset < codes.length; offset += RADAR_CONTEXT_BATCH) batches.push(codes.slice(offset, offset + RADAR_CONTEXT_BATCH));
       const results = await Promise.all(batches.map(async batch => {
         const [airports, metrics, pools] = await Promise.all([
-          supabase.from('airports').select('*').in('icao', batch),
+          supabase.from('airports').select(RADAR_AIRPORT_COLUMNS).in('icao', batch),
           supabase.rpc('radar_airport_metrics', { p_icaos: batch }),
-          supabase.from('airport_passenger_pools').select('*').in('airport_icao', batch),
+          supabase.from('airport_passenger_pools').select(RADAR_POOL_COLUMNS).in('airport_icao', batch),
         ]);
         for (const result of [airports, metrics, pools]) if (result.error) throw result.error;
         return { airports: airports.data ?? [], metrics: metrics.data ?? [], pools: pools.data ?? [] };
@@ -57,7 +59,8 @@ export function radarContextQuery(codes: string[]) {
       return { airports: results.flatMap(r => r.airports), metrics: results.flatMap(r => r.metrics), pools: results.flatMap(r => r.pools) };
     },
     enabled: codes.length > 0,
-    staleTime: 15_000,
-    refetchInterval: 15_000,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
   });
 }

@@ -47,6 +47,7 @@ const RoutePreviewMap = lazy(() => import("@/components/game/RoutePreviewMap"));
 const DispatchMiniMap = lazy(() => import("@/components/game/DispatchMiniMap"));
 import { dispatchMaintenanceBlock } from '@/lib/maintenance';
 import { canDispatchPayload, commercialRangeError, flightModePayload, flightModeRange, type FlightMode } from '@/lib/flight-mode';
+import { activeFlightDetailsQuery } from '@/lib/flight-details';
 export const Route = createFileRoute("/_authenticated/dispatch")({
   validateSearch: (
     search: Record<string, unknown>,
@@ -96,6 +97,9 @@ function Dispatch() {
   const { data: d } = useSuspenseQuery(operationsQuery);
   const { data: overview } = useSuspenseQuery(fleetOverviewQuery);
   const { data: isAdmin = false } = useQuery(adminAccessQuery);
+  const activeFlightIds = useMemo(() => d.flights.filter(f => f.status === "DISPATCHED" || f.status === "EN_ROUTE" || f.status === "DIVERTED").map(f => f.id), [d.flights]);
+  const { data: activeFlightDetails = [] } = useQuery(activeFlightDetailsQuery(activeFlightIds));
+  const activeFlightDetailMap = useMemo(() => new Map(activeFlightDetails.map(f => [f.id, f])), [activeFlightDetails]);
   const qc = useQueryClient();
   const action = useServerFn(flightAction);
   const search = Route.useSearch();
@@ -551,12 +555,16 @@ function Dispatch() {
         <p className="mt-2 text-xs text-muted-foreground">Unstarted dispatches auto-recall after {String(d.rules["dispatch_timeout_hours"] ?? 3)} h without ACARS activity for {String(d.rules["dispatch_telemetry_grace_minutes"] ?? 30)} min. Departed, en-route and diverted flights are never auto-recalled.</p>
         <div className="mt-3 divide-y divide-border border-y border-border">
           {d.flights.map((f) => {
+            const details = activeFlightDetailMap.get(f.id);
+            const telemetry = details?.telemetry ?? null;
+            const estimate = details?.estimate ?? null;
+            const divertState = details?.divert_state ?? null;
             const acars = f.execution_source === "ACARS_AGENT";
-            const progress = acars ? 0 : flightProgress(f, now);
-            const live = (f.telemetry as { live?: { altitude_ft?: number; ground_speed_kt?: number; fuel_gal?: number; phase?: string } } | null)?.live;
+            const progress = acars ? 0 : flightProgress({ ...f, rules_snapshot: d.rules }, now);
+            const live = (telemetry as { live?: { altitude_ft?: number; ground_speed_kt?: number; fuel_gal?: number; phase?: string } } | null)?.live;
             const active = f.status === "DISPATCHED" || f.status === "EN_ROUTE";
-            const continuationTank = (f.estimate as Quote | null)?.tank;
-            const continuationFuelKgPerGal = (f.estimate as Quote | null)?.weight_budget?.fuel_kg_per_gal;
+            const continuationTank = (estimate as Quote | null)?.tank;
+            const continuationFuelKgPerGal = (estimate as Quote | null)?.weight_budget?.fuel_kg_per_gal;
             return (
               <div key={f.id} id={`flight-${f.id}`} className="flex scroll-mt-24 flex-wrap items-center justify-between gap-4 py-4">
                 <div>
@@ -564,11 +572,11 @@ function Dispatch() {
                     {f.flight_number} · {f.aircraft?.registration ?? "—"} · {f.origin_icao} → {f.destination_icao}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {f.passengers} pax{Number((f.estimate as Quote | null)?.cargo_kg ?? 0) > 0 ? ` · ${(f.estimate as Quote).cargo_kg} kg cargo` : ""} · {f.status.replace("_", " ")}
+                    {f.passengers} pax{Number((estimate as Quote | null)?.cargo_kg ?? 0) > 0 ? ` · ${(estimate as Quote).cargo_kg} kg cargo` : ""} · {f.status.replace("_", " ")}
                   </p>
                   {acars && active && (
                     <p className="readout mt-2 text-xs text-amber">
-                      {acarsLinkLabel(f.status, f.telemetry, f.departed_at, now)}{live ? ` · ${live.phase ?? ""} · ${Math.round(live.altitude_ft ?? 0)} ft · ${Math.round(live.ground_speed_kt ?? 0)} kt · ${Math.round(live.fuel_gal ?? 0)} gal` : ""}
+                      {acarsLinkLabel(f.status, telemetry, f.departed_at, now)}{live ? ` · ${live.phase ?? ""} · ${Math.round(live.altitude_ft ?? 0)} ft · ${Math.round(live.ground_speed_kt ?? 0)} kt · ${Math.round(live.fuel_gal ?? 0)} gal` : ""}
                     </p>
                   )}
                   {f.status === "EN_ROUTE" && !acars && (
@@ -581,13 +589,13 @@ function Dispatch() {
                   )}
                 </div>
                 <div className={cn("flex flex-wrap gap-2", f.status === "DIVERTED" && "w-full min-w-0")}>
-                  {f.status === "DIVERTED" && <DivertControls flight={f.id} destination={f.destination_icao} state={f.divert_state} />}
+                  {f.status === "DIVERTED" && details && <DivertControls flight={f.id} destination={f.destination_icao} state={divertState} />}
                   {(active || f.status === "DIVERTED") && <FlightBriefing flightId={f.id} />}
-                  {f.status === "DISPATCHED" && f.divert_state && <div className="w-full min-w-0">
+                  {f.status === "DISPATCHED" && divertState && <div className="w-full min-w-0">
                     <ContinuationFuelNotice persistent={d.fleet.find(a => a.id === f.aircraft_id)?.ownership !== "RENTAL"} ready />
-                    {continuationTank && <FuelTankPanel tank={continuationTank} value={continuationTank.target_fuel_gal} onChange={() => {}} market={(f.estimate as Quote).fuel_market} {...(continuationFuelKgPerGal ? { kgPerLitre: continuationFuelKgPerGal / 3.785411784 } : {})} readOnly />}
+                    {continuationTank && <FuelTankPanel tank={continuationTank} value={continuationTank.target_fuel_gal} onChange={() => {}} market={(estimate as Quote).fuel_market} {...(continuationFuelKgPerGal ? { kgPerLitre: continuationFuelKgPerGal / 3.785411784 } : {})} readOnly />}
                   </div>}
-                  {f.status === "DISPATCHED" && !acars && (
+                  {f.status === "DISPATCHED" && !acars && details && (
                     <>
                       <Button size="sm" disabled={busy || !simulationEnabled || f.execution_source !== "WEB_MANUAL"} title={!simulationEnabled ? "Web simulation disabled — fly via ACARS" : undefined} onClick={() => run("start", f.id)}>
                         <Play className="h-4 w-4" />
@@ -609,7 +617,7 @@ function Dispatch() {
                         : "Complete & settle"}
                     </Button>
                   )}
-                  {active && f.divert_state && (
+                  {active && divertState && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -622,9 +630,9 @@ function Dispatch() {
                       Cancel continuation
                     </Button>
                   )}
-                  {active && !f.divert_state && <RecallFlightButton flightId={f.id} flightNumber={f.flight_number} originIcao={f.origin_icao} />}
+                  {active && details && !divertState && <RecallFlightButton flightId={f.id} flightNumber={f.flight_number} originIcao={f.origin_icao} />}
                   {f.status === "COMPLETED" && (
-                    <><FlightDebrief flightNumber={f.flight_number} route={`${f.origin_icao} → ${f.destination_icao}`} settlement={f.settlement} estimate={f.estimate} telemetry={f.telemetry} estimatedMinutes={f.estimated_minutes} divertState={f.divert_state} /><span className="readout text-primary">
+                    <><FlightDebrief flightId={f.id} flightNumber={f.flight_number} route={`${f.origin_icao} → ${f.destination_icao}`} settlement={f.settlement} estimatedMinutes={f.estimated_minutes} /><span className="readout text-primary">
                       {formatCr((f.settlement as Quote)?.net ?? 0)}
                     </span></>
                   )}

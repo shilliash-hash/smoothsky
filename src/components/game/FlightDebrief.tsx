@@ -1,13 +1,26 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ClipboardList } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { formatCr } from "@/lib/rules";
 import { landingMaintenanceNote } from "@/lib/maintenance";
 import { flightDebriefComparison, type DebriefFlight } from "@/lib/flight-debrief";
+import { flightDebriefQuery } from "@/lib/flight-details";
 
-export function FlightDebrief({ flightNumber, route, ...flight }: DebriefFlight & { flightNumber: string | null; route: string }) {
+export function FlightDebrief({ flightNumber, route, flightId, ...baseFlight }: DebriefFlight & { flightNumber: string | null; route: string; flightId?: string }) {
   const [open, setOpen] = useState(false);
+  const { data: details, isPending, error } = useQuery({
+    ...flightDebriefQuery(flightId ?? ""),
+    enabled: open && !!flightId,
+  });
+  const flight: DebriefFlight = details ? {
+    settlement: details.settlement,
+    estimate: details.estimate,
+    telemetry: details.telemetry,
+    estimatedMinutes: details.estimated_minutes,
+    divertState: details.divert_state,
+  } : baseFlight;
   const { settlement } = flight;
   const comparison = flightDebriefComparison(flight);
   const signed = (value: number) => `${value > 0 ? "+" : ""}${formatCr(value)}`;
@@ -32,6 +45,9 @@ export function FlightDebrief({ flightNumber, route, ...flight }: DebriefFlight 
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
         <DialogTitle>Flight Debrief</DialogTitle>
         <DialogDescription>{flightNumber ?? "Flight"} · {route}</DialogDescription>
+        {open && flightId && isPending && <p className="text-sm text-muted-foreground">Loading the frozen plan and final telemetry…</p>}
+        {open && flightId && error && <p role="alert" className="text-sm text-destructive">Debrief details are unavailable. Close and try again.</p>}
+        {(!flightId || (!isPending && !error)) && <>
         {comparison.finalMinutes !== null && <div className="readout flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-border pt-3 text-sm">
           <span>Actual time {(comparison.finalMinutes / 60).toFixed(2)} h</span>
           {comparison.estimatedMinutes !== null && <span className="text-muted-foreground">Est. {(comparison.estimatedMinutes / 60).toFixed(2)} h</span>}
@@ -82,6 +98,7 @@ export function FlightDebrief({ flightNumber, route, ...flight }: DebriefFlight 
             </dd>}
           </div>
         </dl>
+        </>}
       </DialogContent>
     </Dialog>
   </>;

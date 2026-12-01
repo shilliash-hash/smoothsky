@@ -11,6 +11,7 @@ export const operationsQuery = queryOptions({
   },
   staleTime: 15000,
   refetchInterval: 15000,
+  refetchIntervalInBackground: false,
 });
 export type Operations = Awaited<ReturnType<typeof getOperations>>;
 export type Airport = Operations["airports"][number];

@@ -11,6 +11,7 @@ export const getRouter = () => {
         // A visible-tab resume is coordinated with session recovery in the root route.
         refetchOnWindowFocus: false,
         refetchOnReconnect: true,
+        refetchIntervalInBackground: false,
         retry: shouldRetryQuery,
         retryDelay: queryRetryDelay,
       },

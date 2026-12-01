@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fake = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: fake }));
 import { radarWorldQuery, radarTierQuery, radarContextQuery, radarPortCodes } from './radar-world';
+import { RADAR_AIRPORT_COLUMNS } from './airport-projections';
 
 beforeEach(() => vi.resetAllMocks());
 describe('bounded world radar reads', () => {
@@ -12,6 +13,7 @@ describe('bounded world radar reads', () => {
     fake.from.mockReturnValue(chain);
     const query = radarTierQuery([1, 2, 3]);
     await query.queryFn?.({} as never);
+    expect(chain.select).toHaveBeenCalledWith(RADAR_AIRPORT_COLUMNS);
     expect(chain.in).toHaveBeenCalledWith('size', [1, 2, 3]);
     expect(chain.order).toHaveBeenCalledWith('size', { ascending: false });
     expect(chain.limit).toHaveBeenCalledWith(500);
@@ -30,13 +32,18 @@ describe('bounded world radar reads', () => {
     expect(rows).toHaveLength(1001);
     expect(range.mock.calls).toEqual([[0, 999], [1000, 1999]]);
     expect(rows?.at(-1)).toEqual({ icao: 'LAST' });
+    expect(radarWorldQuery.refetchInterval).toBe(60_000);
+    expect(radarWorldQuery.refetchIntervalInBackground).toBe(false);
   });
   it('loads pools and metrics only for visible codes in batches of at most 200', async () => {
     const scopes: string[][] = [];
     fake.from.mockReturnValue({ select: () => ({ in: (_field: string, codes: string[]) => { scopes.push(codes); return Promise.resolve({ data: [], error: null }); } }) });
     fake.rpc.mockResolvedValue({ data: [], error: null });
     const codes = Array.from({ length: 503 }, (_, i) => `P${i}`);
-    await radarContextQuery(codes).queryFn?.({} as never);
+    const query = radarContextQuery(codes);
+    await query.queryFn?.({} as never);
+    expect(query.refetchInterval).toBe(60_000);
+    expect(query.refetchIntervalInBackground).toBe(false);
     expect(scopes.map(s => s.length)).toEqual([200, 200, 200, 200, 103, 103]);
     expect(fake.rpc.mock.calls.map(call => call[1]?.p_icaos.length)).toEqual([200, 200, 103]);
     expect(scopes.flat().every(code => codes.includes(code))).toBe(true);

@@ -1,11 +1,11 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Check, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { airportsQuery, companyQuery } from "@/lib/game";
-import { economyQuery } from "@/lib/game";
+import { companyQuery, economyQuery } from "@/lib/game";
+import { useAirportDirectorySearch, type DirectoryAirport } from "@/lib/airport-directory";
 import { formatCr, isValidCompanyCode, normalizeCompanyCode } from "@/lib/rules";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,12 +27,13 @@ function Onboarding() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { data: economy } = useQuery(economyQuery);
-  const { data: airports = [] } = useQuery(airportsQuery);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [available, setAvailable] = useState<boolean | null>(null);
   const [search, setSearch] = useState("");
-  const [home, setHome] = useState<string | null>(null);
+  const { data: airports = [], isFetching: airportsLoading } = useAirportDirectorySearch(search);
+  const [homeAirport, setHomeAirport] = useState<DirectoryAirport | null>(null);
+  const home = homeAirport?.icao ?? null;
   const [busy, setBusy] = useState(false);
   const careerFn = useServerFn(getCareer);
   const pilotFn = useServerFn(choosePilotCareer);
@@ -51,12 +52,6 @@ function Onboarding() {
     return () => clearTimeout(t);
   }, [code]);
 
-  const filtered = useMemo(() => {
-    const q = search['trim']().toLowerCase();
-    const list = q ? airports.filter((a) => [a.icao, a.iata, a.name, a.city, a.country].some((v) => v?.toLowerCase().includes(q))) : airports;
-    return list.slice(0, 40);
-  }, [airports, search]);
-  const homeAirport = airports.find((a) => a.icao === home);
   const ready = name.trim().length >= 3 && isValidCompanyCode(code) && available && home;
 
   async function submitPilot() {
@@ -135,9 +130,12 @@ function Onboarding() {
           <Label htmlFor="apt">Search airports (ICAO, city, country)</Label>
           <Input id="apt" className="mt-2" placeholder="EPWA, Krakow, Norway…" value={search} onChange={(e) => setSearch(e.target.value)} />
           <ul className="mt-3 max-h-96 flex-1 overflow-y-auto">
-            {filtered.map((a) => (
+            {search.trim().length < 2 && <li className="px-2 py-3 text-sm text-muted-foreground">Type at least 2 characters to search the worldwide airport directory.</li>}
+            {search.trim().length >= 2 && airportsLoading && <li className="px-2 py-3 text-sm text-muted-foreground">Searching airports…</li>}
+            {search.trim().length >= 2 && !airportsLoading && airports.length === 0 && <li className="px-2 py-3 text-sm text-muted-foreground">No matching airports.</li>}
+            {airports.map((a) => (
               <li key={a.icao}>
-                <Button type="button" variant="ghost" aria-pressed={home === a.icao} onClick={() => setHome(a.icao)} className={`flex h-auto w-full items-center gap-3 rounded-sm px-2 py-2 text-left text-sm font-normal hover:bg-accent ${home === a.icao ? "bg-accent text-primary" : ""}`}>
+                <Button type="button" variant="ghost" aria-pressed={home === a.icao} onClick={() => setHomeAirport(a)} className={`flex h-auto w-full items-center gap-3 rounded-sm px-2 py-2 text-left text-sm font-normal hover:bg-accent ${home === a.icao ? "bg-accent text-primary" : ""}`}>
                   <span className="readout w-12 text-primary">{a.icao}</span>
                   <span className="min-w-0 flex-1 whitespace-normal">{a.name}</span>
                   <span className="max-w-28 whitespace-normal text-right text-xs text-muted-foreground">{a.city}, {a.country}</span>

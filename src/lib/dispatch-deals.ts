@@ -30,6 +30,7 @@ export function useDispatchDeals(aircraftId: string | undefined, originIcao: str
     enabled: !!aircraftId && tiers.length > 0,
     staleTime: 15_000,
     refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
     queryFn: async (): Promise<DestinationDeal[]> => {
       if (!aircraftId) return [];
       const { data, error } = await supabase.rpc("get_dispatch_destination_deals_loaded", {
@@ -56,6 +57,7 @@ export function useDestinationAlternatives(aircraftId: string | undefined, origi
     enabled: !!aircraftId && !!target && tiers.length > 0,
     staleTime: 15_000,
     refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
     queryFn: async (): Promise<DestinationAlternative[]> => {
       if (!aircraftId || !target) return [];
       const { data, error } = await supabase.rpc("get_destination_alternatives_loaded", {

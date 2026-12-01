@@ -15,7 +15,7 @@ const search = (q: string, origin: string | null = 'ORIG', tiers = [1,2,3,4,5,6,
 beforeAll(async () => {
   await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('test.user',true),'')::uuid $$;
-    CREATE TABLE airports(icao text PRIMARY KEY,iata text,name text,city text,size int,lat double precision,lon double precision,longest_runway_ft int,development_level int DEFAULT 1);
+    CREATE TABLE airports(icao text PRIMARY KEY,iata text,name text,city text,country text,size int,lat double precision,lon double precision,longest_runway_ft int,elevation_ft int,development_level int DEFAULT 1);
     CREATE TABLE companies(id uuid,user_id uuid);
     CREATE TABLE aircraft_types(id text,range_nm int,minimum_runway_ft int,tier int);
     CREATE TABLE fleet_aircraft(id uuid,company_id uuid,aircraft_type_id text,location_icao text,returned_at timestamptz);
@@ -34,6 +34,7 @@ beforeAll(async () => {
     .replace(/^CREATE EXTENSION.*\n/gm, '').replace(/^CREATE INDEX.*\n/gm, '');
   await db.exec(migration);
   await db.exec(readFileSync('drizzle/migrations/0042_airport_search_nullable_code_ordering.sql','utf8'));
+  await db.exec(readFileSync('docs/sql/0099_slim_dispatch_airports.sql','utf8'));
 }, 30000);
 beforeEach(async () => {
   await db.exec(`SELECT set_config('test.user','${owner}',false);
@@ -52,6 +53,11 @@ describe('bounded production airport RPCs', () => {
     expect(rows).toHaveLength(60);
     expect(rows[0]?.airport.icao).toBe('A0001');
     expect(rows[59]?.airport.icao).toBe('A0060');
+  });
+  it('returns only the slim airport projection after the 0099 patch', async () => {
+    const rows = (await nearby()).rows;
+    expect(Object.keys(rows[0]?.airport ?? {}).sort()).toEqual(['city','country','elevation_ft','iata','icao','lat','lon','longest_runway_ft','name','size'].sort());
+    expect(rows[0]?.airport).not.toHaveProperty('development_level');
   });
   it('includes a reachable own FBO beyond the nearest 60 and sorts by distance', async () => {
     await db.exec(`INSERT INTO company_fobs VALUES('${company}','A0100',NULL)`);

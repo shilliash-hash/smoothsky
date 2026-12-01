@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider, isCancelledError } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, focusManager, isCancelledError } from "@tanstack/react-query";
 import {
   Outlet,
   Link,
@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { useUserIdle } from "@/lib/use-user-idle";
 
 function NotFoundComponent() {
   return (
@@ -134,6 +135,10 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
+  const isIdle = useUserIdle();
+  useEffect(() => {
+    focusManager.setFocused(!isIdle && !document.hidden);
+  }, [isIdle]);
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;

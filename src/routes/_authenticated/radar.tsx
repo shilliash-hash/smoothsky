@@ -208,7 +208,7 @@ function Radar() {
       <section className="mt-6 border-y border-border py-5" aria-label="Worldwide active flights">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold">Worldwide active flights <span className="readout text-sm text-amber">{liveFlights.length}</span></h2>
-          <span className="readout text-xs text-muted-foreground">Updated {new Date(dataUpdatedAt).toLocaleTimeString()} · 5s refresh</span>
+          <span className="readout text-xs text-muted-foreground">Updated {new Date(dataUpdatedAt).toLocaleTimeString()} · 15s refresh</span>
         </div>
         {isRefetchError && <p role="alert" className="mb-3 text-sm text-amber">Live update unavailable — showing last received flights. Retrying…</p>}
         {liveFlights.length === 0 ? <p className="text-sm text-muted-foreground">No active flights worldwide.</p> :

@@ -5,15 +5,16 @@ import { z } from "zod";
 import { flightNumberSchema } from "./flight-number";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
+import { OPERATION_FLIGHT_COLUMNS, RADAR_AIRPORT_COLUMNS, RADAR_POOL_COLUMNS } from "./airport-projections";
 
 async function airportContext(db: SupabaseClient<Database>, codes: string[]) {
   const chunks: string[][] = [];
   for (let offset = 0; offset < codes.length; offset += 200) chunks.push(codes.slice(offset, offset + 200));
   const results = await Promise.all(chunks.map(async batch => {
     const [airports, metrics, pools] = await Promise.all([
-      db.from("airports").select("*").in("icao", batch),
+      db.from("airports").select(RADAR_AIRPORT_COLUMNS).in("icao", batch),
       db.rpc("radar_airport_metrics", { p_icaos: batch }),
-      db.from("airport_passenger_pools").select("*").in("airport_icao", batch),
+      db.from("airport_passenger_pools").select(RADAR_POOL_COLUMNS).in("airport_icao", batch),
     ]);
     for (const result of [airports, metrics, pools]) if (result.error) throw result.error;
     return { airports: airports.data ?? [], metrics: metrics.data ?? [], pools: pools.data ?? [] };
@@ -37,7 +38,7 @@ export const getOperations = createServerFn({ method: "GET" })
     if (ce) throw ce;
     const [r, f, l, t, n, bases] = await Promise.all([
       db.from("economy_config").select("*"),
-      db.from("flights").select("*, aircraft:fleet_aircraft(registration)").order("created_at", { ascending: false }).limit(100),
+      db.from("flights").select(OPERATION_FLIGHT_COLUMNS).order("created_at", { ascending: false }).limit(100),
       db.from("fleet_aircraft").select("*, type:aircraft_types(*)").is("returned_at", null),
       db.from("company_ledger").select("*").order("id", { ascending: false }).limit(1),
       db.rpc("next_flight_number"),

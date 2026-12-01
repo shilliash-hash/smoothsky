@@ -1,15 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Lock, Plane, Play, Check, X } from "lucide-react";
 import { AppShell } from "@/components/game/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
-import { distanceNm } from "@/lib/dispatch-engine";
 import { formatCr } from "@/lib/rules";
+import { MIN_SEARCH_CHARS, sanitizeSearch } from "@/lib/airport-search";
+import { DISPATCH_SEARCH_DEBOUNCE_MS } from "@/lib/dispatch-airports";
 import { getPilotOps, pilotFlight, type PilotAircraft } from "@/lib/pilot.functions";
 import { DivertControls } from "@/components/game/DivertControls";
 
@@ -24,25 +25,15 @@ export const Route = createFileRoute("/_authenticated/crew")({
   component: Crew,
 });
 
-type Airport = { icao: string; name: string; city: string; lat: number; lon: number; longest_runway_ft: number | null };
-const airportsQuery = { queryKey: ["airports-lite"], staleTime: 3_600_000, queryFn: async () => {
-  const out: Airport[] = [];
-  for (let o = 0; ; o += 1000) {
-    const { data, error } = await supabase.from("airports").select("icao,name,city,lat,lon,longest_runway_ft").order("icao").range(o, o + 999);
-    if (error) throw error;
-    out.push(...data);
-    if (data.length < 1000) break;
-  }
-  return out;
-} };
+const CREW_AIRPORT_SEARCH_LIMIT = 25;
+type CrewDestination = { icao: string; name: string; city: string; longest_runway_ft: number | null; distance_nm: number };
 const modeLabel = { ROSTER: "Roster", FREELANCE: "Freelance", PERSONAL: "Personal" } as const;
 
 function Crew() {
   const qc = useQueryClient();
   const load = useServerFn(getPilotOps);
   const act = useServerFn(pilotFlight);
-  const { data: ops, refetch } = useQuery({ queryKey: ["pilot-ops"], queryFn: () => load(), refetchInterval: 15_000 });
-  const { data: airports = [] } = useQuery(airportsQuery);
+  const { data: ops, refetch } = useQuery({ queryKey: ["pilot-ops"], queryFn: () => load(), refetchInterval: 15_000, refetchIntervalInBackground: false });
   const [selectedId, setSelectedId] = useState("");
   const [destination, setDestination] = useState("");
   const [filter, setFilter] = useState("");
@@ -59,12 +50,35 @@ function Crew() {
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
 
   const selected = ops?.aircraft.find(a => a.id === selectedId) ?? ops?.aircraft.find(a => a.reserved_by_me);
-  const origin = airports.find(a => a.icao === selected?.location_icao);
-  const destinations = useMemo(() => !origin || !selected ? [] : airports
-    .filter(a => a.icao !== origin.icao && (!a.longest_runway_ft || a.longest_runway_ft >= selected.minimum_runway_ft)
-      && [a.icao, a.name, a.city].some(v => v.toLowerCase().includes(filter.toLowerCase())))
-    .map(a => ({ ...a, nm: distanceNm(origin, a) })).filter(a => a.nm <= selected.range_nm)
-    .sort((a, b) => a.nm - b.nm).slice(0, 60), [airports, origin, selected, filter]);
+  const [debouncedFilter, setDebouncedFilter] = useState(filter);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedFilter(filter), DISPATCH_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [filter]);
+  const airportQuery = sanitizeSearch(debouncedFilter);
+  const { data: airportMatches = [], isFetching: airportsLoading } = useQuery({
+    queryKey: ["crew-airport-search", selected?.location_icao, selected?.minimum_runway_ft, airportQuery],
+    enabled: !!selected?.reserved_by_me && airportQuery.length >= MIN_SEARCH_CHARS,
+    staleTime: 60_000,
+    queryFn: async (): Promise<CrewDestination[]> => {
+      if (!selected) return [];
+      const { data, error } = await supabase.rpc("search_airports", {
+        p_query: airportQuery,
+        p_origin_icao: selected.location_icao,
+        p_tiers: [1, 2, 3, 4, 5, 6, 7],
+        p_min_runway_ft: selected.minimum_runway_ft,
+        p_limit: CREW_AIRPORT_SEARCH_LIMIT,
+      });
+      if (error) throw error;
+      return (data ?? []).map(row => {
+        const airport = row.airport as unknown as { icao: string; name: string; city: string; longest_runway_ft: number | null };
+        return { ...airport, distance_nm: Number(row.distance_nm) };
+      });
+    },
+  });
+  const destinations = !selected ? [] : airportMatches
+    .filter(a => a.icao !== selected.location_icao && a.distance_nm <= selected.range_nm)
+    .map(a => ({ ...a, nm: a.distance_nm }));
 
   useEffect(() => {
     setQuote(null);
@@ -129,8 +143,12 @@ function Crew() {
         <p className="text-xs uppercase text-muted-foreground">Dispatch</p>
         {!selected?.reserved_by_me ? <p className="mt-3 text-sm text-muted-foreground">Reserve an aircraft to plan a flight. Reservations hold the aircraft for you for a limited time.</p> : <>
           <p className="mt-2"><span className="readout text-primary">{selected.registration}</span> from <span className="readout">{selected.location_icao}</span> <span className="text-xs text-muted-foreground">until {selected.reserved_until ? new Date(selected.reserved_until).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }) : ""}</span></p>
-          <Input className="mt-3" placeholder="Search destination" value={filter} onChange={e => setFilter(e.target.value)} />
-          <ul className="mt-2 max-h-56 overflow-auto rounded-sm border border-border text-sm">{destinations.map(a => <li key={a.icao}>
+          <Input className="mt-3" placeholder="Search destination (min. 2 characters)" value={filter} onChange={e => setFilter(e.target.value)} />
+          <ul className="mt-2 max-h-56 overflow-auto rounded-sm border border-border text-sm">
+            {filter.trim().length < MIN_SEARCH_CHARS && <li className="px-2 py-2 text-xs text-muted-foreground">Search the worldwide directory by ICAO, airport or city.</li>}
+            {filter.trim().length >= MIN_SEARCH_CHARS && airportsLoading && <li className="px-2 py-2 text-xs text-muted-foreground">Searching…</li>}
+            {filter.trim().length >= MIN_SEARCH_CHARS && !airportsLoading && destinations.length === 0 && <li className="px-2 py-2 text-xs text-muted-foreground">No reachable matching airports.</li>}
+            {destinations.map(a => <li key={a.icao}>
             <button type="button" onClick={() => setDestination(a.icao)} className={`flex w-full justify-between px-2 py-1 text-left hover:bg-primary/10 ${destination === a.icao ? "bg-primary/15" : ""}`}><span><span className="readout">{a.icao}</span> {a.name}</span><span className="readout text-xs text-muted-foreground">{Math.round(a.nm)} NM</span></button>
           </li>)}</ul>
           {quote && <dl className="mt-4 grid grid-cols-2 gap-y-1 text-sm">
