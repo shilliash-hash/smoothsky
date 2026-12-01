@@ -11,6 +11,8 @@ export type DestinationDeal = AirportRow & {
   estimated_margin: number | null;
   estimate_error: string | null;
   is_fbo: boolean;
+  tankering_savings_per_gal?: number;
+  destination_fuel_available?: boolean;
 };
 export type DestinationAlternative = DestinationDeal & {
   distance_from_target_nm: number;
@@ -87,17 +89,8 @@ export function fuelSignal(row: FuelSignalRow | undefined, minSavingsPerGal = 0.
   return row.tankering_savings_per_gal >= minSavingsPerGal ? "tankering" : null;
 }
 
-export function useDispatchFuelSignals(aircraftId: string | undefined, icaos: readonly string[]) {
-  const key = [...icaos].sort().join(",");
-  return useQuery({
-    queryKey: ["dispatch-fuel-signals", aircraftId, key],
-    enabled: !!aircraftId && icaos.length > 0,
-    staleTime: 60_000,
-    queryFn: async (): Promise<Map<string, FuelSignalRow>> => {
-      const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: FuelSignalRow[] | null; error: Error | null }>;
-      const { data, error } = await rpc("get_dispatch_fuel_signals", { p_aircraft: aircraftId, p_destinations: key.split(",") });
-      if (error) throw error;
-      return new Map((data ?? []).map(r => [r.icao, { icao: r.icao, tankering_savings_per_gal: Number(r.tankering_savings_per_gal), destination_fuel_available: !!r.destination_fuel_available }]));
-    },
-  });
+/** Fuel fields ride along on each list row (from the same SQL quote), like Industry Match. */
+export function fuelRowFromDeal(d: { icao: string; tankering_savings_per_gal?: number | string; destination_fuel_available?: boolean } | undefined): FuelSignalRow | undefined {
+  if (!d || d.destination_fuel_available === undefined) return undefined;
+  return { icao: d.icao, tankering_savings_per_gal: Number(d.tankering_savings_per_gal ?? 0), destination_fuel_available: !!d.destination_fuel_available };
 }

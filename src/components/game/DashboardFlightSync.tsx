@@ -16,14 +16,18 @@ export function DashboardFlightSync({ companyId }: { companyId: string }) {
   const [arrival, setArrival] = useState<OperationSnapshot | null>(null);
   useEffect(() => {
     if (!data || lastRefresh.current === dataUpdatedAt) return;
+    const wasFirst = lastRefresh.current === 0;
     lastRefresh.current = dataUpdatedAt;
+    const firstSync = wasFirst;
+    const changed = [...data.active, ...data.recent].some(f => observed.current.get(f.id) !== f.status);
     for (const f of newlyArrivedFlights(observed.current, data.recent)) {
       setArrival(f);
       toast.success(`Flight ${f.flight_number ?? "—"} arrived at ${f.destination_icao} · Settlement complete`);
     }
     for (const f of [...data.active, ...data.recent]) observed.current.set(f.id, f.status);
-    // A successful board poll also refreshes cached aircraft/financial data, including
-    // arrivals that happened before this tab was mounted. Never invalidate the poll itself.
+    // Financial/fleet caches refresh once on mount (catching arrivals before this visit) and
+    // afterwards only when a flight status changes. Never invalidate the poll itself.
+    if (!firstSync && !changed) return;
     for (const queryKey of dashboardRefreshKeys(companyId)) void qc.invalidateQueries({ queryKey });
   }, [companyId, data, dataUpdatedAt, qc]);
 

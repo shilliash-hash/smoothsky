@@ -81,8 +81,9 @@ export const aircraftTypesQuery = queryOptions({
 // Read-only board: active rows are not truncated by the recent-history limit.
 export const operationalBoardQuery = (companyId: string) => queryOptions({
   queryKey: ["operational-board", companyId],
-  staleTime: 10000,
-  refetchInterval: 15000,
+  staleTime: 20_000,
+  // Active flights need timely status; an idle board only checks once a minute.
+  refetchInterval: (q) => (q.state.data?.active.length ? 30_000 : 60_000),
   queryFn: async () => {
     const projection = "id, company_id, flight_number, aircraft_id, origin_icao, destination_icao, status, pilot_mode, passengers, created_at, completed_at, divert_state, aircraft:fleet_aircraft(registration)" as const;
     const [active, recent] = await Promise.all([
@@ -95,4 +96,4 @@ export const operationalBoardQuery = (companyId: string) => queryOptions({
   },
 });
 
-export const economyQuery = queryOptions({queryKey:["economy"],staleTime:10000,refetchInterval:10000,queryFn:async()=>{const {data,error}=await supabase.from("economy_config").select("*");if(error)throw error;return Object.fromEntries(data.map(r=>[r.key,r.value]));}});
+export const economyQuery = queryOptions({queryKey:["economy"],staleTime:15*60_000,refetchInterval:false,queryFn:async()=>{const {data,error}=await supabase.from("economy_config").select("*");if(error)throw error;return Object.fromEntries(data.map(r=>[r.key,r.value]));}});

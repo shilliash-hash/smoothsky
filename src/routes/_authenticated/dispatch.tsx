@@ -22,7 +22,7 @@ import { fleetOverviewQuery } from "@/lib/fleet";
 import { fuelLabel, plannedFuel } from "@/lib/fleet-rules";
 import { flightNumberSchema } from "@/lib/flight-number";
 import { dispatchAirportTiers, passengerTopRoute, sortDestinationDeals, type DealSort } from "@/lib/dispatch-airports";
-import { useDispatchDeals, useDispatchFuelSignals, fuelSignal, type FuelSignal, type FuelSignalRow } from "@/lib/dispatch-deals";
+import { useDispatchDeals, fuelRowFromDeal, fuelSignal, type FuelSignal, type FuelSignalRow } from "@/lib/dispatch-deals";
 import { DestinationAlternatives } from "@/components/game/DestinationAlternatives";
 import { RouteError } from "@/components/game/RouteError";
 import { TierPills } from "@/components/game/TierPills";
@@ -238,14 +238,13 @@ function Dispatch() {
     for (const airport of deals.data ?? []) matches.set(airport.icao, industryMatch(originIndustry, industryProfile(airport)));
     return matches;
   }, [deals.data, originIndustry]);
-  const dealIcaos = useMemo(() => (deals.data ?? []).map(a => a.icao), [deals.data]);
-  const fuelSignals = useDispatchFuelSignals(availableAircraftId, dealIcaos);
+  const dealsByIcao = useMemo(() => new Map((deals.data ?? []).map(a => [a.icao, a])), [deals.data]);
   const selectedFuelRow = useMemo<FuelSignalRow | undefined>(() => {
     const m = quote?.fuel_market;
     if (!m || !destination || m.destination_icao !== destination) return undefined;
     return { icao: destination, tankering_savings_per_gal: Number(m.tankering_savings_per_gal), destination_fuel_available: !!m.destination_fuel_available };
   }, [quote?.fuel_market, destination]);
-  const fuelRowFor = (icao: string) => (icao === selectedFuelRow?.icao ? selectedFuelRow : fuelSignals.data?.get(icao));
+  const fuelRowFor = (icao: string) => (icao === selectedFuelRow?.icao ? selectedFuelRow : fuelRowFromDeal(dealsByIcao.get(icao)));
   const destinations = useMemo(() => {
     const rows = tiers.length ? deals.data ?? [] : [];
     const industryRows = industryOnly ? rows.filter(row => (industryMatches.get(row.icao)?.length ?? 0) > 0) : rows;

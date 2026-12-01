@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-export const USER_IDLE_TIMEOUT_MS = 120_000;
+export const USER_IDLE_TIMEOUT_MS = 60_000;
 const MOUSEMOVE_THROTTLE_MS = 1_000;
 
 /** Browser-only activity detector. Events never run during SSR. */
@@ -34,6 +34,10 @@ export function useUserIdle(timeoutMs = USER_IDLE_TIMEOUT_MS) {
       else checkIdle();
     };
 
+    const blur = () => updateIdle(true);
+    const focus = () => { lastActivity = Date.now(); checkIdle(); };
+    window.addEventListener("blur", blur);
+    window.addEventListener("focus", focus);
     const events = ["keydown", "click", "touchstart"] as const;
     for (const event of events) window.addEventListener(event, activity, { passive: true });
     window.addEventListener("scroll", activity, { passive: true, capture: true });
@@ -48,6 +52,8 @@ export function useUserIdle(timeoutMs = USER_IDLE_TIMEOUT_MS) {
       window.removeEventListener("scroll", activity, { capture: true });
       window.removeEventListener("mousemove", mouseMove);
       document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", focus);
     };
   }, [timeoutMs]);
 
