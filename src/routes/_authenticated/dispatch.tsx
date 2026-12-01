@@ -650,14 +650,14 @@ function Dispatch() {
           {d.flights.length === 0 && (
             <p className="py-8 text-muted-foreground">No flights dispatched yet.</p>
           )}
-                  {d.flights.length > opsLimit && (
+                        </div>
+        {d.flights.length > opsLimit && (
           <div className="mt-3 flex justify-center">
             <Button variant="outline" size="sm" onClick={() => setOpsLimit((prev) => prev + 10)}>
               Show more ({d.flights.length - opsLimit} remaining)
             </Button>
           </div>
         )}
-        </div>
       </section>
     </AppShell>
   );
