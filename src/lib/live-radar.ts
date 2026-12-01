@@ -19,8 +19,9 @@ export const liveRadarQuery = queryOptions({
     }
     return flights;
   },
-  staleTime: 5000,
-  refetchInterval: 5000,
+  staleTime: 15000,
+  refetchInterval: 15000,
+  refetchIntervalInBackground: false,
 });
 
 export function liveRadarProgress(f: Pick<LiveRadarFlight, 'status' | 'departed_at' | 'eta_at'>, now: number) {

@@ -54,7 +54,20 @@ export async function acarsCall(request: Request, fn: Rpc, schema?: z.ZodTypeAny
   const { data, error } = await db.rpc(fn, args as never);
   if (error) {
     const status = error.code === "28000" ? 401 : error.code === "P0002" ? 404 : error.code === "P0409" ? 409 : error.code === "P0429" ? 429 : 422;
-    return json({ error: error.message }, status);
+    let recovery: Record<string, unknown> = {};
+    if (error.code === "P0422" && error.message.includes("Resume fuel mismatch")) {
+      try {
+        const detail: unknown = JSON.parse(error.details);
+        if (detail && typeof detail === "object" && !Array.isArray(detail)) {
+          const fields = detail as Record<string, unknown>;
+          for (const name of ["expected_fuel_gal", "max_fuel_gal"]) {
+            if (typeof fields[name] === "number" && Number.isFinite(fields[name])) recovery[name] = fields[name];
+          }
+          if (typeof fields["resume_until"] === "string") recovery["resume_until"] = fields["resume_until"];
+        }
+      } catch { /* Other validation errors carry no recovery fields. */ }
+    }
+    return json({ error: error.message, code: error.code, ...recovery }, status);
   }
   if (fn === "acars_connect") {
     const f = (data as { flight?: Record<string, unknown> | null })?.flight;

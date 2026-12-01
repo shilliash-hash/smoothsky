@@ -17,6 +17,7 @@ import { operationsQuery, type Quote } from "@/lib/operations";
 import { flightAction } from "@/lib/operations.functions";
 import { flightProgress, ticketRevenueBreakdown } from "@/lib/dispatch-engine";
 import { formatCr } from "@/lib/rules";
+import { useDispatchMetricPreference, dispatchMetricLabel, dispatchMetricValue, routeAirMinutes, estimatedBlockMinutes } from "@/lib/dispatch-metric";
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { fuelLabel, plannedFuel } from "@/lib/fleet-rules";
 import { flightNumberSchema } from "@/lib/flight-number";
@@ -95,6 +96,7 @@ function Dispatch() {
   const numberValid = flightNumberSchema.safeParse(flightNumber ?? d.nextFlightNumber ?? "").success;
   const [filter, setFilter] = useState("");
   const [explicitTiers, setTiers] = useState<number[] | null>(null);
+  const [metric, setMetric] = useDispatchMetricPreference();
   const [dealSort, setDealSort] = useState<DealSort>("best");
   const [quoteResult, setQuoteResult] = useState<{ key: string; context: string; value: Quote } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -205,8 +207,12 @@ function Dispatch() {
     };
   }, [selected?.id, selected?.status, destination, action, quoteKey]);
   const deals = useDispatchDeals(selected?.status === "AVAILABLE" ? selected.id : undefined, origin?.icao, tiers, filter, payload.cargoKg, payload.allCargo, rulesKey, quotePassengers, targetQuoteFuel);
-  const destinations = useMemo(() => sortDestinationDeals(tiers.length ? deals.data ?? [] : [], dealSort), [deals.data, dealSort, tiers.length]);
-  const topDeals = useMemo(() => topDestinationDeals(destinations), [destinations]);
+  const destinations = useMemo(() => {
+    const rows = tiers.length ? deals.data ?? [] : [];
+    const ranked = rows.map(row => ({ ...row, estimated_margin: dispatchMetricValue(row.estimated_margin, routeAirMinutes(row.distance_nm, selected?.type?.cruise_kts ?? 0), metric), original: row }));
+    return sortDestinationDeals(ranked, dealSort).map(row => row.original);
+  }, [deals.data, dealSort, tiers.length, metric, selected?.type?.cruise_kts]);
+  const topDeals = useMemo(() => topDestinationDeals(destinations.map(row => ({ ...row, estimated_margin: dispatchMetricValue(row.estimated_margin, routeAirMinutes(row.distance_nm, selected?.type?.cruise_kts ?? 0), metric) }))), [destinations, metric, selected?.type?.cruise_kts]);
   const activeRoute = route && route[0]?.ident === origin?.icao && route[route.length - 1]?.ident === destination ? route : null;
   async function run(kind: "dispatch" | "start" | "settle" | "cancel" | "divert", flight?: string, alternate?: string) {
     setBusy(true);
@@ -310,6 +316,11 @@ function Dispatch() {
                 placeholder="ICAO, airport or city"
               />
               <div className="mt-3"><TierPills tiers={tiers} onChange={setTiers} /></div>
+              <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Income metric">
+                <Button size="sm" variant={metric === "total" ? "default" : "outline"} aria-pressed={metric === "total"} onClick={() => setMetric("total")}>Ⓢ Total Net</Button>
+                <Button size="sm" variant={metric === "bh" ? "default" : "outline"} aria-pressed={metric === "bh"} onClick={() => setMetric("bh")}>Ⓢ/BH</Button>
+                <InfoHint label="Block hour estimate">Estimated contribution margin per block hour: airborne estimate + 18 min for ground operations. Weekly lease costs are excluded.</InfoHint>
+              </div>
               <div className="mt-3 flex items-center gap-2" role="group" aria-label="Destination sorting">
                 <Button size="sm" variant={dealSort === "best" ? "default" : "outline"} aria-pressed={dealSort === "best"} onClick={() => setDealSort("best")}><TrendingUp className="h-3 w-3" />Best Deals</Button>
                 <Button size="sm" variant={dealSort === "nearest" ? "default" : "outline"} aria-pressed={dealSort === "nearest"} onClick={() => setDealSort("nearest")}><Navigation className="h-3 w-3" />Nearest</Button>
@@ -333,7 +344,7 @@ function Dispatch() {
                     </span>
                     <span className="readout shrink-0 text-right text-xs">
                       <span className="block text-muted-foreground">{Math.round(a.distance_nm)} NM</span>
-                      <span className={`mt-1 block ${a.estimated_margin !== null && a.estimated_margin >= 0 ? "text-primary" : "text-amber"}`}>{a.estimated_margin === null ? "Est. unavailable" : `Est. ${a.estimated_margin > 0 ? "+" : ""}${formatCr(a.estimated_margin)}`}</span>
+                      <span className={`mt-1 block ${a.estimated_margin !== null && a.estimated_margin >= 0 ? "text-primary" : "text-amber"}`}>{dispatchMetricLabel(a.estimated_margin, routeAirMinutes(a.distance_nm, selected?.type?.cruise_kts ?? 0), metric)}</span>
                       {a.estimated_revenue !== null && <span className="mt-1 block text-[10px] text-muted-foreground">Income: {formatCr(a.estimated_revenue)}</span>}
                     </span>
                   </Button>
@@ -344,7 +355,7 @@ function Dispatch() {
                 )}
               </div>
               <div className="mt-4">
-                <DestinationAlternatives aircraftId={selected?.id} originIcao={origin?.icao} target={destination} tiers={tiers} cargoKg={payload.cargoKg} allCargo={payload.allCargo} rulesKey={rulesKey} passengers={quotePassengers} targetFuel={targetQuoteFuel} selectedMargin={payloadPending ? null : quote?.net ?? null} onSelect={setDestination} />
+                <DestinationAlternatives aircraftId={selected?.id} originIcao={origin?.icao} target={destination} tiers={tiers} cargoKg={payload.cargoKg} allCargo={payload.allCargo} rulesKey={rulesKey} passengers={quotePassengers} targetFuel={targetQuoteFuel} metric={metric} cruiseKts={selected?.type?.cruise_kts ?? 0} selectedMinutes={quote?.minutes ?? null} selectedMargin={payloadPending ? null : quote?.net ?? null} onSelect={setDestination} />
               </div>
             </section>
             <section className="border-t border-border pt-4 lg:border-t-0 lg:pt-0">
@@ -401,7 +412,7 @@ function Dispatch() {
                   <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
                     <p className="text-sm text-muted-foreground">
                       {quote.passengers} passengers · {quote.cargo_kg ?? 0} kg cargo · {Math.round(quote.distance_nm)} NM ·{" "}
-                      {Math.round(quote.minutes)} min
+                      {Math.round(quote.minutes)} min airborne · ~{Math.round(estimatedBlockMinutes(quote.minutes) ?? 0)} min block
                     </p>
                     {quote.saturation && <CorridorSaturationBadge saturation={quote.saturation} />}
                   </div>
@@ -436,9 +447,9 @@ function Dispatch() {
                       </div>
                     ))}
                     <div className="flex justify-between border-t border-border pt-4">
-                      <dt>Contribution margin</dt>
+                      <dt>{metric === "bh" ? "Est. contribution / BH" : "Contribution margin"}</dt>
                       <dd className={quote.net >= 0 ? "text-primary" : "text-destructive"}>
-                        {formatCr(quote.net)}
+                        {metric === "bh" ? dispatchMetricLabel(quote.net, quote.minutes, metric) : formatCr(quote.net)}
                       </dd>
                     </div>
                   </dl>

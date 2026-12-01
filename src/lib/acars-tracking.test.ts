@@ -85,6 +85,8 @@ beforeAll(async () => {
  await db.exec(readFileSync('drizzle/migrations/0032_acars_resume_window.sql','utf8'));
  await db.exec(readFileSync(process.env['ACARS_TRACKING_SQL'] ?? 'drizzle/migrations/0071_acars_continuous_tracking.sql','utf8'));
  await db.exec(readFileSync(process.env['ACARS_AIRCRAFT_SQL'] ?? 'drizzle/migrations/0072_acars_aircraft_fuel_plausibility.sql','utf8'));
+ const recovery = readFileSync('docs/sql/0092_cr21_cr25_acars_recovery.sql','utf8');
+ try { await db.exec(recovery); await db.exec(recovery); } catch(error) { console.error(error); throw error; } // replay must be harmless
 },30000);
 const one = async (sql:string) => (await db.query<Record<string, unknown>>(sql)).rows[0];
 async function safely(sql:string,args:unknown[]=[]){
@@ -125,7 +127,7 @@ describe('ACARS continuous GPS and real-time integrity',()=>{
   await db.query(`UPDATE flights SET telemetry=jsonb_set(jsonb_set(jsonb_set(telemetry,'{live,phase}','"PARKED"'),'{live,ground_speed_kt}','0'),'{gps_airborne_at}',to_jsonb(now()-make_interval(secs=>$1::double precision)))`,[realHours*3600]);
   return safely(`SELECT acars_pirep('test','{"fuel_used_gal":2,"flight_time_hours":0.1}') q`);
  }
- it('credits only continuous segments at most 20 NM',async()=>{
+ it('credits continuous segments within the adaptive window',async()=>{
   await seed(); await position(0.03); expect((await state())?.['telemetry']).toMatchObject({tracked_distance_nm:expect.closeTo(1.801213821978562,6)});
   await seed(0,0,600); await position(0.34,600);expect((await state())?.['telemetry']).toMatchObject({tracked_distance_nm:0});
  });
@@ -134,8 +136,8 @@ describe('ACARS continuous GPS and real-time integrity',()=>{
   expect((await state())?.['telemetry']).toMatchObject({tracked_distance_nm:25,gps_reconnect_pending:false});
   await position(0.06);expect((await state())?.['telemetry']).toMatchObject({tracked_distance_nm:expect.closeTo(26.80121382197856,6)});
  });
- it('does not credit even a small displacement after the two-minute online window',async()=>{
-  await seed(0,25,121);await position(0.01,121);
+ it('does not credit even a small displacement after the five-minute online window',async()=>{
+  await seed(0,25,301);await position(0.01,301);
   expect((await state())?.['telemetry']).toMatchObject({tracked_distance_nm:25});
  });
  it('scales the hard jump guard to 35% on a 1000 NM route',async()=>{
@@ -215,10 +217,10 @@ describe('ACARS continuous GPS and real-time integrity',()=>{
  it('revokes helper execution from authenticated and anonymous callers',async()=>{
   expect(await one(`SELECT has_function_privilege('anon','acars_invalidate(flights,text,jsonb)','EXECUTE') anon,has_function_privilege('authenticated','acars_invalidate(flights,text,jsonb)','EXECUTE') authenticated`)).toEqual({anon:false,authenticated:false});
  });
- it('catches acceleration across frequent sub-10-second packets',async()=>{
-  await seed(); await position(0.01,3);
-  await db.exec(`UPDATE flights SET telemetry=jsonb_set(telemetry,'{gps_speed_anchor_at}',to_jsonb(now()-interval '12 seconds'))`);
-  const r=(await position(0.02,3)).rows[0] as {q:{reason:string}}|undefined;
+ it('catches acceleration across frequent packets in the 30-second window',async()=>{
+  await seed(); await position(0.04,3);
+  await db.exec(`UPDATE flights SET telemetry=jsonb_set(telemetry,'{gps_speed_anchor_at}',to_jsonb(now()-interval '32 seconds'))`);
+  const r=(await position(0.08,3)).rows[0] as {q:{reason:string}}|undefined;
   expect(r?.q.reason).toBe('TIME_ACCELERATION_DETECTED');expect((await state())?.['status']).toBe('CANCELLED');
  });
  it('exempts rollout-era airborne flights from coverage but not speed checks',async()=>{
@@ -243,6 +245,59 @@ describe('ACARS continuous GPS and real-time integrity',()=>{
   expect(await one(`SELECT location_icao FROM fleet_aircraft`)).toEqual({location_icao:'DEST'});
   expect(await one(`SELECT count(*)::int n FROM company_ledger WHERE entry_type='TICKET_REVENUE'`)).toEqual({n:1});
   await expect(safely(`SELECT acars_pirep('test','{"fuel_used_gal":2,"flight_time_hours":0.3}')`)).rejects.toThrow('PIREP already received');
+ });
+ describe('CR21 bounded recovery and CR25 cadence',()=>{
+  async function recovering(age=0) {
+   await seed(0,25); await db.exec(`UPDATE flights SET fuel_tracking_started=true,last_observed_fuel_gal=28,cumulative_fuel_used_gal=8`);
+   await safely(`SELECT acars_connect('test')`);
+   await db.query(`UPDATE flights SET telemetry=jsonb_set(telemetry,'{gps_reconnect_at}',to_jsonb(now()-make_interval(secs=>$1::double precision)))`,[age]);
+  }
+  async function fuel(value:number) {
+   return safely(`SELECT acars_position('test',$1::jsonb) q`,[JSON.stringify({lat:0,lon:0,fuel_gal:value,phase:'CRUISE',ground_speed_kt:0})]);
+  }
+  it('returns the persisted fuel target and does not extend a pending reconnect window',async()=>{
+   await recovering(100);
+   const prior=await one(`SELECT telemetry->>'gps_reconnect_at' stamp FROM flights`);
+   const r=(await safely(`SELECT acars_connect('test') q`)).rows[0] as {q:{flight:{expected_fuel_gal:number;max_fuel_gal:number}}}|undefined;
+   expect(r?.q.flight.expected_fuel_gal).toBe(28);expect(r?.q.flight.max_fuel_gal).toBe(40);
+   expect(await one(`SELECT telemetry->>'gps_reconnect_at' stamp FROM flights`)).toEqual(prior);
+  });
+  it('P0422 rolls back excessive reset fuel, preserving flight, burn and recovery window',async()=>{
+   await recovering();
+   await expect(fuel(100)).rejects.toMatchObject({code:'P0422'});
+   expect(await one(`SELECT status,last_observed_fuel_gal::float fuel,cumulative_fuel_used_gal::float burn FROM flights`)).toEqual({status:'EN_ROUTE',fuel:28,burn:8});
+   expect((await state())?.['telemetry']).toMatchObject({gps_reconnect_pending:true,tracked_distance_nm:25});
+   expect(await one(`SELECT last_position_at FROM profiles`)).toEqual({last_position_at:null});
+   await fuel(28);expect((await state())?.['telemetry']).toMatchObject({gps_reconnect_pending:false});
+  });
+  it('accepts exactly +12 gal at exactly 180 seconds and clears recovery once',async()=>{
+   await recovering(180);await fuel(40);
+   expect((await state())?.['telemetry']).toMatchObject({gps_reconnect_pending:false,tracked_distance_nm:25});
+   expect(await one(`SELECT cumulative_fuel_used_gal::float burn FROM flights`)).toEqual({burn:8});
+  });
+  it('rejects +12.001 gal during recovery without cancelling',async()=>{
+   await recovering();await expect(fuel(40.001)).rejects.toMatchObject({code:'P0422'});expect((await state())?.['status']).toBe('EN_ROUTE');
+  });
+  it('cancels excessive reset fuel after 180 seconds even above tank capacity',async()=>{
+   await recovering(180.001);await fuel(100);expect((await state())?.['status']).toBe('CANCELLED');
+  });
+  it('keeps the ordinary +2 gal guard outside recovery',async()=>{
+   await recovering();await fuel(28);await db.exec(`UPDATE profiles SET last_position_at=NULL`);
+   await fuel(30.001);expect((await state())?.['status']).toBe('CANCELLED');
+  });
+  it('credits a 55 NM segment over 300 seconds at jet speed',async()=>{
+   await seed();await db.exec(`UPDATE fleet_aircraft SET aircraft_type_id='B77W';UPDATE flights SET distance_nm=1000`);
+   await position(55/60.04046073261873,300);
+   expect((await state())?.['telemetry']).toMatchObject({tracked_distance_nm:expect.closeTo(55,6)});
+  });
+  it('does not credit a segment over 55 NM even within 300 seconds',async()=>{
+   await seed();await db.exec(`UPDATE fleet_aircraft SET aircraft_type_id='B77W';UPDATE flights SET distance_nm=1000`);
+   await position(55.01/60.04046073261873,300);
+   expect((await state())?.['telemetry']).toMatchObject({tracked_distance_nm:0});
+  });
+  it('accepts ordinary 30-second cruise reports',async()=>{
+   await seed();await position(160/120/60.04046073261873,30);expect((await state())?.['status']).toBe('EN_ROUTE');
+  });
  });
  describe('aircraft fuel plausibility',()=>{
   async function departure(fuel:number,phase='TAXI'){
