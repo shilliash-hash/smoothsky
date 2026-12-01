@@ -1560,6 +1560,33 @@ export type Database = {
       }
       fob_size_multiplier: { Args: { p_icao: string }; Returns: number }
       fob_weekly_cost: { Args: { p_base: string }; Returns: number }
+      freight_cycle_signal: {
+        Args: {
+          p_at: string
+          p_cycle_hours: number
+          p_icao: string
+          p_kind: string
+        }
+        Returns: Json
+      }
+      freight_demand_bonus: {
+        Args: { p_cap: number; p_demand: number; p_max: number }
+        Returns: number
+      }
+      freight_market_hash: { Args: { p_text: string }; Returns: number }
+      freight_market_snapshot: {
+        Args: {
+          p_at?: string
+          p_boom_active: boolean
+          p_destination: string
+          p_destination_capacity: number
+          p_destination_stock: number
+          p_origin: string
+          p_origin_stock: number
+          p_rules: Json
+        }
+        Returns: Json
+      }
       freight_seed: { Args: { p_icao: string }; Returns: number }
       get_destination_alternatives: {
         Args: {
