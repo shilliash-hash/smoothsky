@@ -86,7 +86,7 @@ beforeAll(async () => {
  await db.exec(readFileSync(process.env['ACARS_TRACKING_SQL'] ?? 'drizzle/migrations/0071_acars_continuous_tracking.sql','utf8'));
  await db.exec(readFileSync(process.env['ACARS_AIRCRAFT_SQL'] ?? 'drizzle/migrations/0072_acars_aircraft_fuel_plausibility.sql','utf8'));
  const recovery = readFileSync('docs/sql/0092_cr21_cr25_acars_recovery.sql','utf8');
- try { await db.exec(recovery); await db.exec(recovery); } catch(error) { console.error(error); throw error; } // replay must be harmless
+ await db.exec(recovery); await db.exec(recovery); // replay must be harmless
 },30000);
 const one = async (sql:string) => (await db.query<Record<string, unknown>>(sql)).rows[0];
 async function safely(sql:string,args:unknown[]=[]){

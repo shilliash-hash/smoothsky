@@ -1,9 +1,9 @@
 # Roadmap
 
 ## CR-21 / CR-25 / Dispatch BH
-- [ ] Prepare manual SQL: bounded reconnect fuel recovery and adaptive GPS windows.
-- [ ] Reduce live radar polling to 15 seconds; add browser-local Total Net / SC per Block Hour preference in Dispatch.
-- [ ] Run focused isolated tests and check preview compilation; live ACARS validation follows manual SQL deployment.
+- [x] Prepare manual SQL (docs/sql/0092): bounded reconnect fuel recovery and adaptive GPS windows.
+- [x] Reduce live radar polling to 15 seconds; add browser-local Total Net / SC per Block Hour preference in Dispatch.
+- [x] Run focused isolated tests and check preview compilation; live ACARS validation follows manual SQL deployment.
 
 ## CR-16 — Financial Reports Dashboard
 - [x] Isolated /finances page, authenticated paginated read-only data, UTC 7D/30D/All Time, KPI and cash/balance charts, revenue/cost mixes, Tier and fleet P&L including grouped rentals, route and FBO summaries.
