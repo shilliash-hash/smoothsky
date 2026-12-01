@@ -88,9 +88,3 @@ export function freightLoadRevenue(load: FreightLoad): number {
   return money(load.specialist_kg * load.specialist_unit_revenue + load.air_mail_kg * load.air_mail_unit_revenue);
 }
 
-export function freightCycleRemaining(seconds: number): string {
-  const totalMinutes = Math.max(0, Math.ceil(seconds / 60));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  return hours > 0 ? `${hours}h ${minutes}m left` : `${minutes}m left`;
-}

@@ -1,5 +1,10 @@
 # Roadmap
 
+## CR-18 — Market display correction
+- [x] Remove market-cycle countdowns and misleading destination-full text; preserve boom status and administrator-tuned bonuses.
+- [x] Prepare manual SQL 0096 separating specialist demand from destination fullness; 15 isolated SQL/freight tests passed, including quote freezing and replay; preview compilation OK, no browser checks or live database changes.
+- [ ] Manual DEV/PROD deployment of SQL 0096 remains with the user.
+
 ## CR-18 — Dynamic freight supply & demand
 - [x] Add replayable manual SQL 0095: staggered 12h supply/demand cycles, capped specialist pool, dynamic match/boom bonus, greedy Air Mail top-up and dispatch freezing.
 - [x] Add compact Dispatch supply/demand bars and specialist/Air Mail load breakdown; keep legacy quote fallback before SQL deployment.

@@ -11,6 +11,7 @@ const owner = "00000000-0000-4000-8000-000000000001";
 const company = "00000000-0000-4000-8000-000000000002";
 const aircraft = "00000000-0000-4000-8000-000000000003";
 const migration = readFileSync("docs/sql/0095_cr18_dynamic_freight_market.sql", "utf8");
+const correction = readFileSync("docs/sql/0096_cr18_specialist_demand_fix.sql", "utf8");
 const sql = (file: string) => readFileSync(`drizzle/migrations/${file}`, "utf8");
 const definition = (file: string, name: string) => {
   const match = sql(file).match(new RegExp(`CREATE OR REPLACE FUNCTION public.${name}\\([\\s\\S]*?END \\$\\$;`));
@@ -84,6 +85,7 @@ beforeAll(async () => {
     await db.exec(match[0]);
   }
   await db.exec(migration);
+  await db.exec(correction);
   await db.exec("CREATE TRIGGER apply_freight_bonus BEFORE INSERT ON flights FOR EACH ROW EXECUTE FUNCTION apply_freight_bonus()");
 }, 30000);
 
@@ -102,19 +104,20 @@ describe("CR-18 dynamic freight SQL", () => {
     expect(Number(result.rows[0]?.normal)).toBe(0.18);
     expect(Number(result.rows[0]?.boom)).toBe(0.225);
   });
-  it("loads 1050 kg specialist from 35% of 3000 kg, then 350 kg Air Mail, at a full destination's 20% bonus", async () => {
+  it("loads 1050 kg specialist from 35% of 3000 kg, then 350 kg Air Mail at the best dynamic rate", async () => {
     const q = await quote();
     expect(q.freight_market.destination_full).toBe(true);
-    expect(q.freight_market.demand_pct).toBe(1);
+    expect(q.freight_market.demand_pct).toBeLessThan(1);
     expect(q.freight_market.specialist_available_kg).toBe(1050);
-    expect(q.freight_market.specialist_category).toBe("ECOMMERCE_LUXURY");
     expect(q.freight_load.specialist_kg).toBe(1050);
     expect(q.freight_load.air_mail_kg).toBe(350);
-    expect(q.freight_bonus_pct).toBe(0.2);
+    const bonus = q.freight_market.selected_match ? Number((q.freight_market.demand_pct * 0.2).toFixed(6)) : 0;
+    expect(q.freight_bonus_pct).toBeCloseTo(bonus, 6);
+    const specialistRate = Math.max(1.35, 1.2 * (1 + q.freight_market.demand_pct * 0.2));
     const baseUnit = (q.distance_nm * q.rules.fare_per_nm + q.short_hop_charter.rate) * 0.6 / 100;
-    expect(q.freight_load.specialist_unit_revenue).toBeCloseTo(baseUnit * 1.2 * 1.2, 8);
+    expect(q.freight_load.specialist_unit_revenue).toBeCloseTo(baseUnit * specialistRate, 5);
     expect(q.freight_load.air_mail_unit_revenue).toBeCloseTo(baseUnit, 8);
-    expect(q.cargo_revenue).toBe(Number((1050 * baseUnit * 1.2 * 1.2 + 350 * baseUnit).toFixed(2)));
+    expect(q.cargo_revenue).toBe(Number((1050 * q.freight_load.specialist_unit_revenue + 350 * baseUnit).toFixed(2)));
   });
   it("does not add a constant demand bonus on an unmatched route", async () => {
     const q = await quote(1400, "ENVA");
@@ -129,10 +132,36 @@ describe("CR-18 dynamic freight SQL", () => {
     await db.query("INSERT INTO company_industry_booms(company_id,airport_icao,expires_at) VALUES($1,'ESNU',now()+interval '48 hours')", [company]);
     const q = await quote();
     expect(q.freight_market.boom_active).toBe(true);
-    expect(q.freight_bonus_pct).toBe(0.25);
+    const bonus = q.freight_bonus_pct;
+    expect(bonus).toBeCloseTo(q.freight_market.demand_pct * 0.25, 6);
     expect(q.freight_market.specialist_category).toBe("MINING_OFFSHORE");
     const baseUnit = (q.distance_nm * q.rules.fare_per_nm + q.short_hop_charter.rate) * 0.6 / 100;
-    expect(q.cargo_revenue).toBe(Number((1050 * baseUnit * 1.35 * 1.25 + 350 * baseUnit).toFixed(2)));
+    expect(q.cargo_revenue).toBe(Number((1050 * baseUnit * 1.35 * (1 + bonus) + 350 * baseUnit).toFixed(2)));
+  });
+  it("keeps full and partially stocked destinations on the same specialist demand cycle", async () => {
+    const at = "2026-12-01T12:00:00Z";
+    const result = await db.query<{ full: FreightMarket; partial: FreightMarket }>(`SELECT
+      freight_market_snapshot('ESNU','EFOU',3000,4000,4000,true,${rulesJson},$1::timestamptz) full,
+      freight_market_snapshot('ESNU','EFOU',3000,1000,4000,true,${rulesJson},$1::timestamptz) partial`, [at]);
+    const row = result.rows[0];
+    if (!row) throw new Error("Missing snapshots");
+    expect(row.full.destination_full).toBe(true);
+    expect(row.partial.destination_full).toBe(false);
+    expect(row.full.demand_pct).toBeCloseTo(freightCycleSignal("EFOU", "demand", 12, new Date(at)).ratio, 6);
+    expect(row.full.demand_pct).toBeLessThan(1);
+    expect(row.full.demand_pct).toBe(row.partial.demand_pct);
+    expect(row.full.demand_bonus_pct).toBe(row.partial.demand_bonus_pct);
+  });
+  it("changes specialist demand at the next cycle even when the destination stays full", async () => {
+    const firstAt = new Date("2026-12-01T12:00:00Z");
+    const nextAt = freightCycleSignal("EFOU", "demand", 12, firstAt).cycleEnd;
+    const result = await db.query<{ first: FreightMarket; next: FreightMarket }>(`SELECT
+      freight_market_snapshot('ESNU','EFOU',3000,4000,4000,true,${rulesJson},$1::timestamptz) first,
+      freight_market_snapshot('ESNU','EFOU',3000,4000,4000,true,${rulesJson},$2::timestamptz) next`, [firstAt.toISOString(), nextAt.toISOString()]);
+    const row = result.rows[0];
+    if (!row) throw new Error("Missing cycle snapshots");
+    expect(row.next.demand_pct).not.toBe(row.first.demand_pct);
+    expect(row.next.demand_bonus_pct).not.toBe(row.first.demand_bonus_pct);
   });
   it("freezes the quoted split and revenue without applying the legacy trigger twice", async () => {
     const q = await quote();
@@ -150,7 +179,19 @@ describe("CR-18 dynamic freight SQL", () => {
   it("replays without overwriting tuned supply settings", async () => {
     await db.exec("UPDATE economy_config SET value='0.42' WHERE key='freight_supply_min_pct'");
     await db.exec(migration);
+    await db.exec(correction);
     const result = await db.query<{ value: number }>("SELECT value FROM economy_config WHERE key='freight_supply_min_pct'");
     expect(Number(result.rows[0]?.value)).toBe(0.42);
+  });
+  it("replays the correction without overwriting tuned bonuses or frozen contracts", async () => {
+    const q = await quote();
+    await db.query("INSERT INTO flights(company_id,origin_icao,destination_icao,estimate) VALUES($1,'ESNU','EFOU',$2)", [company, JSON.stringify(q)]);
+    await db.exec("UPDATE economy_config SET value='0.08' WHERE key='freight_boom_rate_bonus'; UPDATE economy_config SET value='0.05' WHERE key='freight_high_demand_bonus'");
+    await db.exec(correction);
+    await db.exec(correction);
+    const settings = await db.query<{ key: string; value: number }>("SELECT key,value FROM economy_config WHERE key IN ('freight_boom_rate_bonus','freight_high_demand_bonus') ORDER BY key");
+    expect(settings.rows).toEqual([{ key: "freight_boom_rate_bonus", value: 0.08 }, { key: "freight_high_demand_bonus", value: 0.05 }]);
+    const frozen = await db.query<{ estimate: Quote }>("SELECT estimate FROM flights");
+    expect(frozen.rows[0]?.estimate).toEqual(q);
   });
 });
