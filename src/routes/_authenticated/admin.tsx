@@ -15,7 +15,7 @@ import { adminAccessQuery, adminDataQuery } from "@/lib/admin";
 import { saveAdminData, resetAirports, resetAdminCompany, deleteAdminAccount } from "@/lib/admin.functions";
 import { companyQuery } from "@/lib/game";
 import { formatCr } from "@/lib/rules";
-import { routeSaturationFields, specialMissionFields, isMaintenanceKey, maintenanceFields, type AircraftEdit } from "@/lib/admin-rules";
+import { routeSaturationFields, specialMissionFields, isMaintenanceKey, maintenanceFields, freightMarketFields, type AircraftEdit } from "@/lib/admin-rules";
 import { recruitmentSettings } from "@/lib/recruitment-rules";
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { saveOperatingRules } from "@/lib/fleet.functions";
@@ -148,8 +148,18 @@ function Admin() {
               onSave={value => persist({ data: { kind: "economy", key: row.key, value } })}
             />)}
           </div>
+          <h2 className="mt-8 border-b border-border pb-3 text-xl font-semibold">Air freight market</h2>
+          <p className="mt-2 text-sm text-muted-foreground">Independent ICAO-phased cycles. Supply is the specialist share of actual origin stock; Demand scales the applicable match or boom bonus. Quotes freeze at dispatch.</p>
           <div className="divide-y divide-border">
-            {data.economy.filter(row => !routeSaturationFields[row.key] && !isMaintenanceKey(row.key)).map((row) => (
+            {data.economy.filter(row => freightMarketFields[row.key]).map(row => <EconomyRow
+              key={`${row.key}:${JSON.stringify(row.value)}`}
+              row={row}
+              busy={busy}
+              onSave={value => persist({ data: { kind: "economy", key: row.key, value } })}
+            />)}
+          </div>
+          <div className="divide-y divide-border">
+            {data.economy.filter(row => !routeSaturationFields[row.key] && !freightMarketFields[row.key] && !isMaintenanceKey(row.key)).map((row) => (
               row.key === "recruitment_commissions" ? <RecruitmentEditor key={JSON.stringify(row.value)} value={row.value} busy={busy} onSave={value => persist({ data: { kind: "economy", key: row.key, value } })} /> : <EconomyRow
                 key={`${row.key}:${JSON.stringify(row.value)}`}
                 row={row}
@@ -495,7 +505,7 @@ function EconomyRow({
   onSave: (value: unknown) => Promise<boolean>;
 }) {
   const [value, setValue] = useState(JSON.stringify(row.value));
-  const saturationField = routeSaturationFields[row.key] ?? specialMissionFields[row.key] ?? maintenanceFields[row.key] ?? (row.key === 'spot_rental_deposit_ratio' ? { label: 'Spot Rental Refundable Deposit (base fee fraction)', min: 0, max: 5, step: 0.01 } : row.key === 'secondary_hub_rental_warmup_hours' ? { label: 'Satellite Rental Warmup (hours)', min: 0, max: 168, step: 1 } : undefined);
+  const saturationField = routeSaturationFields[row.key] ?? specialMissionFields[row.key] ?? maintenanceFields[row.key] ?? freightMarketFields[row.key] ?? (row.key === 'spot_rental_deposit_ratio' ? { label: 'Spot Rental Refundable Deposit (base fee fraction)', min: 0, max: 5, step: 0.01 } : row.key === 'secondary_hub_rental_warmup_hours' ? { label: 'Satellite Rental Warmup (hours)', min: 0, max: 168, step: 1 } : undefined);
   const isArray = Array.isArray(row.value),
     isBool = typeof row.value === "boolean";
   return (

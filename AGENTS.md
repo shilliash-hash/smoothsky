@@ -65,7 +65,7 @@ use the editor.
 - Cargo/missions pass options to flight_quote_cargo via a transaction-local setting; mission board refreshes lazily, late cuts apply in settle_flight — one settlement path.
 - Homepage reads only anon aggregate counts — no player data.
 - Used market: flights-completion trigger accrues airframe hours; SQL depreciated_value prices net worth, broker and P2P listings — one valuation rule.
-- CR-18 airport industry profiles are a deterministic function of ICAO/geography/size (TS freight-matrix.ts mirrored by SQL airport_industry_profile, no table); match/boom bonuses are applied by a BEFORE INSERT flights trigger into the frozen estimate and booms upsert on completion (refresh, never stack) — one settlement path, Open Freight Rule never blocks.
+- CR-18 freight uses deterministic ICAO-phased supply/demand snapshots inside the shared cargo quote; specialist stock (actual pool × Supply) loads before Air Mail, Demand scales match/boom bonuses, full destinations mean 100%, and dispatch freezes the split/price — no cron, pool overfill or arrival rerating.
 
 - Dispatch metric preference is browser-local; SC/BH uses quote air minutes (discovery uses distance/cruise) plus an 18-minute display-only allowance, never settlement hours — avoids extra quote calls or economy drift.
 - CR21 recovery and CR25 cadence patch installed key-checking SQL functions in a replayable manual migration, preserving existing pilot/mission guards; HTTP recovery errors expose code and whitelisted fuel targets — matches the desktop client without replacing production logic.

@@ -4,6 +4,7 @@ import { Package, Users, WandSparkles } from "lucide-react";
 import { formatCr } from "@/lib/rules";
 import type { FlightMode } from "@/lib/flight-mode";
 import type { Quote } from "@/lib/operations";
+import { FREIGHT_CATEGORIES } from "@/lib/freight-matrix";
 import { formatVolume, formatWeight, otherWeight, useUnitPreferences, type WeightUnit } from "@/lib/unit-preferences";
 import { InfoHint } from "./InfoHint";
 import { UnitToggle } from "./UnitToggle";
@@ -12,8 +13,8 @@ import { cargoPoolQuery } from "@/lib/cargo-pool";
 
 type Budget = NonNullable<Quote["weight_budget"]>;
 
-export function WeightBalancePanel({ budget, passengers, cargoKg, canAutoLoad, onAutoLoad, controls, originIcao }: {
-  originIcao?: string; budget: Budget; passengers: number; cargoKg: number; canAutoLoad: boolean; onAutoLoad: () => void;
+export function WeightBalancePanel({ budget, passengers, cargoKg, canAutoLoad, onAutoLoad, controls, originIcao, freightLoad }: {
+  originIcao?: string; budget: Budget; passengers: number; cargoKg: number; canAutoLoad: boolean; onAutoLoad: () => void; freightLoad?: Quote["freight_load"];
   controls?: { mode: FlightMode; maxPax: number; maxCargo: number; ticketRevenue: number; cargoRevenue: number; onPassengers: (v: number) => void; onCargo: (v: number) => void };
 }) {
   const [units, setUnits] = useUnitPreferences();
@@ -64,6 +65,11 @@ export function WeightBalancePanel({ budget, passengers, cargoKg, canAutoLoad, o
           {cargoPool && <p className="readout mt-1 text-xs text-muted-foreground">Airport cargo pool{originIcao ? ` · ${originIcao}` : ""}: <span className={cargoPool.stock <= controls.maxCargo ? "text-amber" : "text-foreground"}>{w(cargoPool.stock)} / {w(cargoPool.capacity)}</span>{cargoPool.stock <= controls.maxCargo ? " · limited by airport stock" : " · limited by aircraft / MTOW"}</p>}
           <Slider id="payload-cargo" aria-label={`Cargo (${wu})`} className="mt-3" min={controls.mode === 'cargo' ? Math.min(10, controls.maxCargo) : 0} max={controls.maxCargo} step={1} value={[cargoKg]} onValueChange={v => controls.onCargo(v[0] ?? 0)} disabled={controls.mode === 'ferry' || controls.maxCargo === 0} />
           <p className="readout mt-2 text-xs text-muted-foreground">{controls.mode === 'ferry' ? 'Ferry repositioning' : `${controls.mode === 'cargo' ? 'All-Cargo' : 'Belly cargo'} · Est. cargo: ${formatCr(controls.cargoRevenue)}`}</p>
+          {freightLoad && cargoKg > 0 && <p className="readout mt-1 text-[11px] text-primary" aria-label="Cargo composition">
+            {freightLoad.specialist_kg > 0 && freightLoad.category ? `${w(freightLoad.specialist_kg)} ${FREIGHT_CATEGORIES[freightLoad.category].short}` : ""}
+            {freightLoad.specialist_kg > 0 && freightLoad.air_mail_kg > 0 ? " + " : ""}
+            {freightLoad.air_mail_kg > 0 || freightLoad.specialist_kg === 0 ? `${w(freightLoad.air_mail_kg)} Air Mail` : ""}
+          </p>}
         </div>
       </div>}
       <div className="mt-3 flex h-3 w-full overflow-hidden rounded-sm border border-border bg-background" role="img" aria-label={`Takeoff weight ${load}% of MTOW`}>

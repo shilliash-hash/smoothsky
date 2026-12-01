@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fuelProjection, fuelCapacity, validateEconomyValue, aircraftSchema, DEFAULT_SHORT_HOP_THRESHOLDS_BY_TIER } from "./admin-rules";
+import { fuelProjection, fuelCapacity, validateEconomyValue, aircraftSchema, DEFAULT_SHORT_HOP_THRESHOLDS_BY_TIER, validateFreightSupplyRange } from "./admin-rules";
 describe("airport fuel and admin validation", () => {
   it("accepts 75% dispatch range and configurable 5% steps, rejecting invalid fractions", () => {
     expect(validateEconomyValue("dispatch_usable_range_pct", 0.75)).toBe(0.75);
@@ -54,6 +54,26 @@ describe("per-tier short-hop thresholds", () => {
       expect(() => validateEconomyValue("short_hop_threshold_by_tier", value)).toThrow();
     }
     expect(validateEconomyValue("short_hop_threshold_by_tier", [10, 20, 30, 40, 50, 60, 2000])).toHaveLength(7);
+  });
+});
+
+describe("dynamic freight admin rules", () => {
+  it("accepts the 12-hour cycle and rejects values outside 4–48 hours", () => {
+    expect(validateEconomyValue("freight_cycle_hours", 12)).toBe(12);
+    for (const value of [3, 49, 12.5, "12"]) expect(() => validateEconomyValue("freight_cycle_hours", value)).toThrow();
+  });
+  it("keeps specialist supply inside 0–100% and minimum at or below maximum", () => {
+    expect(validateEconomyValue("freight_supply_min_pct", 0.30)).toBe(0.30);
+    expect(validateEconomyValue("freight_supply_max_pct", 0.95)).toBe(0.95);
+    expect(validateFreightSupplyRange(0.30, 0.95)).toEqual([0.30, 0.95]);
+    expect(() => validateFreightSupplyRange(0.96, 0.95)).toThrow("Minimum specialist supply cannot exceed maximum");
+    expect(() => validateEconomyValue("freight_supply_max_pct", 1.25)).toThrow();
+  });
+  it("allows 20% match and 25% boom caps but rejects excessive bonuses", () => {
+    expect(validateEconomyValue("freight_high_demand_bonus", 0.20)).toBe(0.20);
+    expect(validateEconomyValue("freight_boom_rate_bonus", 0.25)).toBe(0.25);
+    expect(() => validateEconomyValue("freight_high_demand_bonus", 0.41)).toThrow();
+    expect(() => validateEconomyValue("freight_boom_rate_bonus", 0.51)).toThrow();
   });
 });
 

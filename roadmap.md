@@ -1,5 +1,11 @@
 # Roadmap
 
+## CR-18 — Dynamic freight supply & demand
+- [x] Add replayable manual SQL 0095: staggered 12h supply/demand cycles, capped specialist pool, dynamic match/boom bonus, greedy Air Mail top-up and dispatch freezing.
+- [x] Add compact Dispatch supply/demand bars and specialist/Air Mail load breakdown; keep legacy quote fallback before SQL deployment.
+- [x] Add Admin Economy controls and focused isolated SQL/TypeScript tests; 134 tests and TypeScript/build checks passed, no browser checks or live player database changes.
+- [ ] Manual DEV/PROD deployment of docs/sql/0095_cr18_dynamic_freight_market.sql and signed-in visual verification remain with the user.
+
 ## Per-tier short-hop thresholds
 - [x] Add replayable manual SQL 0094 with T1–T7 defaults 90/150/240/320/350/450/600 NM and legacy global fallback.
 - [x] Add independent Admin Economy controls, validation and missing-setting upsert without changing frozen historical quotes.

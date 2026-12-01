@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { getOperations } from "./operations.functions";
 import type { CharterSnapshot, DemandSnapshot } from "./dispatch-engine";
+import type { FreightLoad, FreightMarket } from "./freight-market";
 export const operationsQuery = queryOptions({
   queryKey: ["operations"],
   queryFn: async () => {
@@ -57,6 +58,11 @@ export type Quote = {
   cargo_capacity_kg?: number;
   cargo_revenue?: number;
   ticket_revenue?: number;
+  freight_market?: FreightMarket;
+  freight_load?: FreightLoad;
+  freight_match?: boolean;
+  freight_bonus_pct?: number;
+  freight_bonus?: number;
   all_cargo?: boolean;
   mission_category?: string;
   weight_budget?: { empty_weight_kg: number; mtow_kg: number; trip_fuel_gal: number; reserve_fuel_gal: number; planned_fuel_kg: number; available_payload_kg: number; passenger_weight_kg: number; fuel_billing_floor_pct: number; landing_fee_per_ton_mtow: number; payload_kg?: number; takeoff_weight_kg?: number; remaining_payload_kg?: number; planned_fuel_gal?: number; min_safe_fuel_gal?: number; fuel_capacity_gal?: number; fuel_kg_per_gal?: number };

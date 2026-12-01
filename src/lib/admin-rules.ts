@@ -3,6 +3,38 @@ import { recruitmentSchema } from "./recruitment-rules";
 
 export const DEFAULT_SHORT_HOP_THRESHOLDS_BY_TIER = [90, 150, 240, 320, 350, 450, 600];
 
+export const freightMarketFields: Record<string, { label: string; min: number; max: number; step: number; integer?: boolean }> = {
+  freight_cycle_hours: { label: "Freight Market Cycle (hours)", min: 4, max: 48, step: 1, integer: true },
+  freight_supply_min_pct: { label: "Minimum Specialist Supply (fraction)", min: 0, max: 1, step: 0.01 },
+  freight_supply_max_pct: { label: "Maximum Specialist Supply (fraction)", min: 0, max: 1, step: 0.01 },
+  freight_high_demand_bonus: { label: "Maximum Industry Match Bonus (fraction)", min: 0, max: 0.4, step: 0.01 },
+  freight_boom_rate_bonus: { label: "Maximum Production Boom Bonus (fraction)", min: 0, max: 0.5, step: 0.01 },
+  freight_boom_duration_hours: { label: "Production Boom Duration (hours)", min: 12, max: 168, step: 1, integer: true },
+  freight_max_multiplier: { label: "Maximum Dynamic Bonus Multiplier", min: 1, max: 2, step: 0.05 },
+  freight_multiplier_air_mail: { label: "Air Mail Rate Multiplier", min: 0.8, max: 1.5, step: 0.05 },
+  freight_multiplier_perishable: { label: "Perishables Rate Multiplier", min: 1, max: 2, step: 0.05 },
+  freight_multiplier_mining: { label: "Heavy Industry Rate Multiplier", min: 1, max: 2.5, step: 0.05 },
+  freight_multiplier_electronics: { label: "Electronics Rate Multiplier", min: 1, max: 2.5, step: 0.05 },
+  freight_multiplier_aerospace: { label: "Aero & Auto Rate Multiplier", min: 1, max: 2, step: 0.05 },
+  freight_multiplier_pharma: { label: "Pharma Rate Multiplier", min: 1, max: 3, step: 0.05 },
+  freight_multiplier_ecommerce: { label: "E-Commerce Rate Multiplier", min: 1, max: 2, step: 0.05 },
+};
+export const isFreightMarketKey = (key: string) => key in freightMarketFields;
+export const freightEconomyDefaults: Record<string, number> = {
+  freight_cycle_hours: 12, freight_supply_min_pct: 0.30, freight_supply_max_pct: 0.95,
+  freight_high_demand_bonus: 0.20, freight_boom_rate_bonus: 0.25, freight_boom_duration_hours: 48,
+  freight_max_multiplier: 1.50, freight_multiplier_air_mail: 1, freight_multiplier_perishable: 1.25,
+  freight_multiplier_mining: 1.35, freight_multiplier_electronics: 1.40, freight_multiplier_aerospace: 1.30,
+  freight_multiplier_pharma: 1.50, freight_multiplier_ecommerce: 1.20,
+};
+export const freightEconomySettings = Object.entries(freightEconomyDefaults).map(([key, value]) => ({
+  key, value, description: freightMarketFields[key]?.label ?? key,
+}));
+export function validateFreightSupplyRange(min: number, max: number) {
+  if (min > max) throw new Error("Minimum specialist supply cannot exceed maximum");
+  return [min, max];
+}
+
 export const aircraftSchema = z.object({
   id: z.string().regex(/^[A-Z0-9_-]{2,20}$/),
   tier: z.number().int().min(1).max(7),
@@ -65,6 +97,11 @@ export const maintenanceFields: Record<string, { label: string; min: number; max
 };
 export const isMaintenanceKey = (key: string) => key in maintenanceTierFields || key in maintenanceFields;
 export function validateEconomyValue(key: string, value: unknown) {
+  const freight = freightMarketFields[key];
+  if (freight) {
+    const schema = z.number().finite().min(freight.min).max(freight.max);
+    return (freight.integer ? schema.int() : schema).parse(value);
+  }
   if (maintenanceTierFields[key]) return z.array(z.number().finite().nonnegative()).length(7).parse(value);
   const mx = maintenanceFields[key];
   if (mx) return z.number().finite().min(mx.min).max(mx.max).parse(value);

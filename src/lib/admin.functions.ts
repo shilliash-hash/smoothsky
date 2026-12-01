@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
-import { aircraftSchema, assertAircraftMasses, DEFAULT_SHORT_HOP_THRESHOLDS_BY_TIER, fuelRuleSchema, validateEconomyValue } from "./admin-rules";
+import { aircraftSchema, assertAircraftMasses, DEFAULT_SHORT_HOP_THRESHOLDS_BY_TIER, freightEconomyDefaults, freightEconomySettings, fuelRuleSchema, isFreightMarketKey, validateEconomyValue, validateFreightSupplyRange } from "./admin-rules";
 import { defaultRecruitment } from "./recruitment-rules";
 import { DEFAULT_SPOT_RENTAL_MULTIPLIER } from "./market-rules";
 
@@ -46,6 +46,7 @@ export const getAdminData = createServerFn({ method: "GET" })
         ...(economy.data?.some(row => row.key === fuelVolatilitySetting.key) ? [] : [fuelVolatilitySetting]),
         ...(economy.data?.some(row => row.key === dispatchRangeSetting.key) ? [] : [dispatchRangeSetting]),
         ...(economy.data?.some(row => row.key === shortHopTierSetting.key) ? [] : [shortHopTierSetting]),
+        ...freightEconomySettings.filter(setting => !economy.data?.some(row => row.key === setting.key)),
         ...(economy.data?.some(row => row.key === "recruitment_commissions") ? [] : [{ key: "recruitment_commissions", value: defaultRecruitment, description: "Pilot commission as a percentage of net flight profit." }]),
         ...(economy.data?.some(row => row.key === "spot_rental_multiplier") ? [] : [{ key: "spot_rental_multiplier", value: DEFAULT_SPOT_RENTAL_MULTIPLIER, description: "Single-flight rental as a fraction of the weekly rate (0.20 = 20%). No deposit or weekly commitments." }]),
       ],
@@ -101,6 +102,21 @@ export const saveAdminData = createServerFn({ method: "POST" })
     if (access.error || !access.data) throw new Error("Administrator access required");
     if (data.kind === "economy") {
       const value = validateEconomyValue(data.key, data.value);
+      if (isFreightMarketKey(data.key)) {
+        if (data.key === "freight_supply_min_pct" || data.key === "freight_supply_max_pct") {
+          const otherKey = data.key === "freight_supply_min_pct" ? "freight_supply_max_pct" : "freight_supply_min_pct";
+          const other = await db.from("economy_config").select("value").eq("key", otherKey).maybeSingle();
+          if (other.error) throw new Error(other.error.message);
+          const otherValue = Number(other.data?.value ?? freightEconomyDefaults[otherKey] ?? 0);
+          const min = data.key === "freight_supply_min_pct" ? Number(value) : otherValue;
+          const max = data.key === "freight_supply_max_pct" ? Number(value) : otherValue;
+          validateFreightSupplyRange(min, max);
+        }
+        const setting = freightEconomySettings.find(item => item.key === data.key);
+        const result = await db.from("economy_config").upsert({ key: data.key, value, description: setting?.description ?? data.key }, { onConflict: "key" });
+        if (result.error) throw new Error(result.error.message);
+        return { saved: true };
+      }
       if (data.key === fuelVolatilitySetting.key) {
         const result = await db.from("economy_config").upsert({ ...fuelVolatilitySetting, value }, { onConflict: "key" });
         if (result.error) throw new Error(result.error.message);

@@ -384,7 +384,7 @@ function Dispatch() {
                   <Suspense fallback={<div className="h-[300px] border border-border" />}><DispatchMiniMap origin={origin} pins={destinations} top={topDeals} selected={destination} onSelect={setDestination} /></Suspense>
                 </ClientOnly>
               </div>}
-              {origin && <FreightProfileCard origin={origin} destination={destinations.find(a => a.icao === destination) ?? d.airports.find(a => a.icao === destination) ?? null} />}
+              {origin && <FreightProfileCard origin={origin} destination={destinations.find(a => a.icao === destination) ?? d.airports.find(a => a.icao === destination) ?? null} market={quote?.freight_market ?? null} />}
               <label htmlFor="flight-number" className="block text-xs uppercase text-muted-foreground">Flight number</label>
               <Input id="flight-number" className="mb-5 mt-2 readout" value={flightNumber ?? d.nextFlightNumber ?? ""} maxLength={12} onChange={(e) => setFlightNumber(e.target.value.toUpperCase())} aria-invalid={!numberValid} />
               {!numberValid && <p role="alert" className="mb-4 text-sm text-destructive">Flight number must contain 3–12 letters or digits and start with a letter.</p>}
@@ -418,7 +418,7 @@ function Dispatch() {
                   </div>
                   {quote.demand && !quote.all_cargo && quote.demand.factor < 1 && <p className="mt-1 text-xs text-amber">Passengers: {quote.passengers}/{quote.demand.raw_passengers} (-{Math.round((1 - quote.demand.factor) * 100)}% local demand to Size {quote.demand.destination_size})</p>}
                   {quote.tank && <FuelTankPanel tank={quote.tank} value={targetFuel ?? quote.tank.target_fuel_gal} onChange={setTargetFuel} kgPerLitre={fuelDensity} market={quote.fuel_market} {...(quote.weight_budget ? { reserveGal: quote.weight_budget.reserve_fuel_gal } : {})} />}
-                  {quote.weight_budget && <WeightBalancePanel {...(selected?.location_icao ? { originIcao: selected.location_icao } : {})} budget={quote.weight_budget} passengers={quote.passengers} cargoKg={quote.cargo_kg ?? 0} canAutoLoad={!ferry && planning !== null} onAutoLoad={() => {
+                  {quote.weight_budget && <WeightBalancePanel {...(selected?.location_icao ? { originIcao: selected.location_icao } : {})} budget={quote.weight_budget} passengers={quote.passengers} cargoKg={quote.cargo_kg ?? 0} freightLoad={quote.freight_load} canAutoLoad={!ferry && planning !== null} onAutoLoad={() => {
                     if (!confirmedQuote) return;
                     const mix = bestPayloadMix(confirmedQuote, flightMode, targetFuel);
                     setPassengers(mix.passengers); setCargoKg(mix.cargoKg);
