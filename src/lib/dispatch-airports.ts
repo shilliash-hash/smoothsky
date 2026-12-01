@@ -17,8 +17,12 @@ export function sortDestinationDeals<T extends DealEstimate>(rows: readonly T[],
   });
 }
 
-export function topDestinationDeals(rows: readonly DealEstimate[]): Set<string> {
-  return new Set(sortDestinationDeals(rows.filter(row => row.estimated_margin !== null && row.estimated_margin > 0), "best").slice(0, 3).map(row => row.icao));
+/** One exceptional passenger-only route; cargo and All-Cargo quotes never affect this signal. */
+export function passengerTopRoute(rows: readonly DealEstimate[], minimumLeadPct = 0.15): string | null {
+  const [leader, runnerUp] = sortDestinationDeals(rows.filter(row => row.estimated_margin !== null), "best");
+  if (!leader || !runnerUp || (leader.estimated_margin ?? 0) <= 0) return null;
+  const second = runnerUp.estimated_margin ?? 0;
+  return second <= 0 || (leader.estimated_margin ?? 0) >= second * (1 + minimumLeadPct) ? leader.icao : null;
 }
 
 export function dispatchAirportTiers(aircraftTier: number, explicit: readonly number[] | null): number[] {

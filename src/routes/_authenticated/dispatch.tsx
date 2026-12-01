@@ -4,7 +4,7 @@ import { useQuery, useSuspenseQuery, useQueryClient } from "@tanstack/react-quer
 import { useServerFn } from "@tanstack/react-start";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import type { RouteWaypoint } from "@/lib/route-waypoints";
-import { Plane, Play, Check, X, Radar, TrendingUp, Navigation } from "lucide-react";
+import { Plane, Play, Check, X, Radar, TrendingUp, Navigation, Diamond, Package } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/game/AppShell";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,7 @@ import { useDispatchMetricPreference, dispatchMetricLabel, dispatchMetricValue, 
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { fuelLabel, plannedFuel } from "@/lib/fleet-rules";
 import { flightNumberSchema } from "@/lib/flight-number";
-import { dispatchAirportTiers, sortDestinationDeals, topDestinationDeals, type DealSort } from "@/lib/dispatch-airports";
+import { dispatchAirportTiers, passengerTopRoute, sortDestinationDeals, type DealSort } from "@/lib/dispatch-airports";
 import { useDispatchDeals } from "@/lib/dispatch-deals";
 import { DestinationAlternatives } from "@/components/game/DestinationAlternatives";
 import { RouteError } from "@/components/game/RouteError";
@@ -31,6 +31,7 @@ import type { SimbriefPlan } from "@/lib/pilot.functions";
 import { simbriefRampToGallons } from "@/lib/fuel-units";
 import { adminAccessQuery } from '@/lib/admin';
 import { FreightProfileCard } from "@/components/game/FreightProfileCard";
+import { FREIGHT_CATEGORIES, industryMatch, industryProfile, type FreightCategory } from "@/lib/freight-matrix";
 import { acarsLinkLabel, simulationControlsVisible } from '@/lib/acars-status';
 import { FlightDebrief } from '@/components/game/FlightDebrief';
 import { FlightBriefing } from '@/components/game/FlightBriefing';
@@ -76,6 +77,17 @@ export const Route = createFileRoute("/_authenticated/dispatch")({
   }),
   component: Dispatch,
 });
+
+function RouteSignals({ paxTop, categories }: { paxTop: boolean; categories: readonly FreightCategory[] }) {
+  if (!paxTop && categories.length === 0) return null;
+  const paxLabel = "PAX Top Route — best passenger-only estimate, at least 15% ahead of the next route. Cargo settings do not change this marker.";
+  const freightLabel = `Industry Match: ${categories.map(c => FREIGHT_CATEGORIES[c].label).join(", ")}. Specialist cargo can earn a demand-scaled bonus.`;
+  return <>
+    {paxTop && <span role="img" aria-label={paxLabel} title={paxLabel} className="inline-flex shrink-0 text-amber"><Diamond className="h-3.5 w-3.5" /></span>}
+    {categories.length > 0 && <span role="img" aria-label={freightLabel} title={freightLabel} className="inline-flex shrink-0 text-primary"><Package className="h-3.5 w-3.5" /></span>}
+  </>;
+}
+
 function Dispatch() {
   const { data: d } = useSuspenseQuery(operationsQuery);
   const { data: overview } = useSuspenseQuery(fleetOverviewQuery);
@@ -98,6 +110,7 @@ function Dispatch() {
   const [explicitTiers, setTiers] = useState<number[] | null>(null);
   const [metric, setMetric] = useDispatchMetricPreference();
   const [dealSort, setDealSort] = useState<DealSort>("best");
+  const [industryOnly, setIndustryOnly] = useState(false);
   const [quoteResult, setQuoteResult] = useState<{ key: string; context: string; value: Quote } | null>(null);
   const [busy, setBusy] = useState(false);
   const webSimAllowed = d.rules["web_simulation_enabled"] === true;
@@ -206,13 +219,32 @@ function Dispatch() {
       active = false;
     };
   }, [selected?.id, selected?.status, destination, action, quoteKey]);
-  const deals = useDispatchDeals(selected?.status === "AVAILABLE" ? selected.id : undefined, origin?.icao, tiers, filter, payload.cargoKg, payload.allCargo, rulesKey, quotePassengers, targetQuoteFuel);
+  const availableAircraftId = selected?.status === "AVAILABLE" ? selected.id : undefined;
+  const deals = useDispatchDeals(availableAircraftId, origin?.icao, tiers, filter, payload.cargoKg, payload.allCargo, rulesKey, quotePassengers, targetQuoteFuel);
+  // A separate zero-cargo commercial baseline keeps the passenger signal stable while payload sliders move.
+  const paxDeals = useDispatchDeals(availableAircraftId, origin?.icao, tiers, filter, 0, false, rulesKey, null, targetQuoteFuel);
+  const originIndustry = useMemo(() => origin ? industryProfile(origin) : null, [origin]);
+  const industryMatches = useMemo(() => {
+    const matches = new Map<string, FreightCategory[]>();
+    if (!originIndustry) return matches;
+    for (const airport of deals.data ?? []) matches.set(airport.icao, industryMatch(originIndustry, industryProfile(airport)));
+    return matches;
+  }, [deals.data, originIndustry]);
   const destinations = useMemo(() => {
     const rows = tiers.length ? deals.data ?? [] : [];
-    const ranked = rows.map(row => ({ ...row, estimated_margin: dispatchMetricValue(row.estimated_margin, routeAirMinutes(row.distance_nm, selected?.type?.cruise_kts ?? 0), metric), original: row }));
+    const visibleRows = industryOnly ? rows.filter(row => (industryMatches.get(row.icao)?.length ?? 0) > 0) : rows;
+    const ranked = visibleRows.map(row => ({ ...row, estimated_margin: dispatchMetricValue(row.estimated_margin, routeAirMinutes(row.distance_nm, selected?.type?.cruise_kts ?? 0), metric), original: row }));
     return sortDestinationDeals(ranked, dealSort).map(row => row.original);
-  }, [deals.data, dealSort, tiers.length, metric, selected?.type?.cruise_kts]);
-  const topDeals = useMemo(() => topDestinationDeals(destinations.map(row => ({ ...row, estimated_margin: dispatchMetricValue(row.estimated_margin, routeAirMinutes(row.distance_nm, selected?.type?.cruise_kts ?? 0), metric) }))), [destinations, metric, selected?.type?.cruise_kts]);
+  }, [deals.data, dealSort, tiers.length, metric, selected?.type?.cruise_kts, industryOnly, industryMatches]);
+  const paxTopRoute = useMemo(() => passengerTopRoute((paxDeals.data ?? []).map(row => ({
+    ...row,
+    estimated_margin: dispatchMetricValue(row.estimated_margin, routeAirMinutes(row.distance_nm, selected?.type?.cruise_kts ?? 0), metric),
+  }))), [paxDeals.data, metric, selected?.type?.cruise_kts]);
+  const paxTopSet = useMemo(() => new Set(paxTopRoute ? [paxTopRoute] : []), [paxTopRoute]);
+  const selectedDestination = deals.data?.find(a => a.icao === destination) ?? d.airports.find(a => a.icao === destination) ?? null;
+  const selectedMatches = originIndustry && selectedDestination
+    ? industryMatches.get(selectedDestination.icao) ?? industryMatch(originIndustry, industryProfile(selectedDestination))
+    : [];
   const activeRoute = route && route[0]?.ident === origin?.icao && route[route.length - 1]?.ident === destination ? route : null;
   async function run(kind: "dispatch" | "start" | "settle" | "cancel" | "divert", flight?: string, alternate?: string) {
     setBusy(true);
@@ -321,10 +353,16 @@ function Dispatch() {
                 <Button size="sm" variant={metric === "bh" ? "default" : "outline"} aria-pressed={metric === "bh"} onClick={() => setMetric("bh")}>Ⓢ/BH</Button>
                 <InfoHint label="Block hour estimate">Estimated contribution margin per block hour: airborne estimate + 18 min for ground operations. Weekly lease costs are excluded.</InfoHint>
               </div>
-              <div className="mt-3 flex items-center gap-2" role="group" aria-label="Destination sorting">
+              <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Destination sorting and freight filter">
                 <Button size="sm" variant={dealSort === "best" ? "default" : "outline"} aria-pressed={dealSort === "best"} onClick={() => setDealSort("best")}><TrendingUp className="h-3 w-3" />Best Deals</Button>
                 <Button size="sm" variant={dealSort === "nearest" ? "default" : "outline"} aria-pressed={dealSort === "nearest"} onClick={() => setDealSort("nearest")}><Navigation className="h-3 w-3" />Nearest</Button>
-                {(deals.isFetching || deals.searchPending) && <span className="text-xs text-muted-foreground" role="status">Updating…</span>}
+                <Button size="sm" variant={industryOnly ? "default" : "outline"} aria-pressed={industryOnly} onClick={() => setIndustryOnly(value => !value)}><Package className="h-3 w-3" />Industry Match</Button>
+                <InfoHint label="Passenger and freight route signals">
+                  <p><span className="text-amber">◆ PAX Top Route</span> marks the strongest zero-cargo passenger estimate when it leads the next route by at least 15%. It stays independent of PAX/cargo sliders and sorting.</p>
+                  <p><span className="text-primary">▣ Industry Match</span> means the destination imports an origin export. The filter shows only these routes; specialist cargo can earn a demand-scaled bonus.</p>
+                  <p>Passenger ticket sales remain the core income in Commercial mode. Freight is an optional boost, not a requirement for a profitable route.</p>
+                </InfoHint>
+                {(deals.isFetching || deals.searchPending || paxDeals.isFetching) && <span className="text-xs text-muted-foreground" role="status">Updating…</span>}
               </div>
               <div aria-label="Destination results" aria-busy={deals.isFetching || deals.searchPending} className="mt-3 max-h-[440px] overflow-y-auto divide-y divide-border">
                 {destinations.map((a) => (
@@ -336,7 +374,12 @@ function Dispatch() {
                     className={`h-auto w-full justify-between gap-3 rounded-none py-3 text-left ${destination === a.icao ? "bg-accent" : ""}`}
                   >
                     <span className="min-w-0 whitespace-normal">
-                      <span className="flex flex-wrap items-center gap-2"><span className="readout text-primary">{a.icao}</span><span aria-label={`Airport tier ${a.size}`} className={cn(badgeVariants({ variant: "outline" }), "readout shrink-0 rounded-sm border-border bg-muted px-1.5 py-0 text-[10px] leading-4 text-muted-foreground")}>T{a.size}</span>{topDeals.has(a.icao) && <span className="readout text-[10px] text-amber">TOP DEAL</span>}{a.is_fbo && <span className="text-[10px] text-primary">Company FBO</span>}</span>
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="readout text-primary">{a.icao}</span>
+                        <span aria-label={`Airport tier ${a.size}`} className={cn(badgeVariants({ variant: "outline" }), "readout shrink-0 rounded-sm border-border bg-muted px-1.5 py-0 text-[10px] leading-4 text-muted-foreground")}>T{a.size}</span>
+                        <RouteSignals paxTop={paxTopRoute === a.icao} categories={industryMatches.get(a.icao) ?? []} />
+                        {a.is_fbo && <span className="text-[10px] text-primary">Company FBO</span>}
+                      </span>
                       <span className="block whitespace-normal text-xs text-muted-foreground">
                         {a.name}{a.city && ` · ${a.city}`}
                       </span>
@@ -351,7 +394,7 @@ function Dispatch() {
                 ))}
                 {deals.error && <p role="alert" className="py-4 text-destructive">Airport search unavailable. Please try again.</p>}
                 {destinations.length === 0 && (
-                  <p className="py-8 text-muted-foreground">{deals.isFetching || deals.searchPending ? "Loading destinations…" : "No matching reachable airports."}</p>
+                  <p className="py-8 text-muted-foreground">{deals.isFetching || deals.searchPending ? "Loading destinations…" : industryOnly ? "No Industry Match in these results. Turn off the filter to see all passenger routes." : "No matching reachable airports."}</p>
                 )}
               </div>
               <div className="mt-4">
@@ -381,10 +424,10 @@ function Dispatch() {
               {!activeRoute && origin && <div className="mb-5">
                 <p className="mb-2 readout text-xs uppercase text-muted-foreground">{destination ? `${origin.icao} → ${destination} · great circle` : "Destinations map · click a pin to select"}</p>
                 <ClientOnly fallback={<div className="h-[300px] border border-border" />}>
-                  <Suspense fallback={<div className="h-[300px] border border-border" />}><DispatchMiniMap origin={origin} pins={destinations} top={topDeals} selected={destination} onSelect={setDestination} /></Suspense>
+                  <Suspense fallback={<div className="h-[300px] border border-border" />}><DispatchMiniMap origin={origin} pins={destinations} top={paxTopSet} selected={destination} onSelect={setDestination} /></Suspense>
                 </ClientOnly>
               </div>}
-              {origin && <FreightProfileCard origin={origin} destination={destinations.find(a => a.icao === destination) ?? d.airports.find(a => a.icao === destination) ?? null} market={quote?.freight_market ?? null} />}
+              {origin && <FreightProfileCard origin={origin} destination={selectedDestination} market={quote?.freight_market ?? null} />}
               <label htmlFor="flight-number" className="block text-xs uppercase text-muted-foreground">Flight number</label>
               <Input id="flight-number" className="mb-5 mt-2 readout" value={flightNumber ?? d.nextFlightNumber ?? ""} maxLength={12} onChange={(e) => setFlightNumber(e.target.value.toUpperCase())} aria-invalid={!numberValid} />
               {!numberValid && <p role="alert" className="mb-4 text-sm text-destructive">Flight number must contain 3–12 letters or digits and start with a letter.</p>}
@@ -397,8 +440,9 @@ function Dispatch() {
                 </div> : allCargo ? <p className="mt-3 text-xs text-muted-foreground">All-Cargo: +{Math.round(cargoBonus * 100)}% capacity · −{Math.round(Number(overview.rules.cargo_airport_fee_discount ?? 0.4) * 100)}% airport fees</p> : null}
               </div>
               <p className="readout text-xs uppercase text-amber">Pre-flight estimate</p>
-              <h2 className="readout mt-2 border-y border-border bg-panel py-3 text-2xl text-primary">
-                {origin?.icao ?? "—"} → {destination || "—"}
+              <h2 className="readout mt-2 flex flex-wrap items-center gap-2 border-y border-border bg-panel py-3 text-2xl text-primary">
+                <span>{origin?.icao ?? "—"} → {destination || "—"}</span>
+                <RouteSignals paxTop={paxTopRoute === destination} categories={selectedMatches} />
               </h2>
               {quoteError && (
                 <p role="alert" className="mt-4 text-destructive">

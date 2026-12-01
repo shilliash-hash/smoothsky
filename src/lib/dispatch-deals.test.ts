@@ -2,7 +2,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { sortDestinationDeals, topDestinationDeals } from './dispatch-airports';
+import { passengerTopRoute, sortDestinationDeals } from './dispatch-airports';
 
 const db = new PGlite();
 const owner = '00000000-0000-4000-8000-000000000001';
@@ -151,6 +151,19 @@ describe('instant local deal sorting', () => {
     expect(rows[0]?.icao).toBe('A');
   });
   it('sorts Nearest by distance regardless of profit', () => { expect(sortDestinationDeals(rows,'nearest').map(row => row.icao)).toEqual(['E','A','D','C','B','F']); });
-  it('marks only the top three positive opportunities in either sort mode', () => { expect([...topDestinationDeals(rows)]).toEqual(['C','B','D']); });
-  it('does not mark zero or negative margin as a top opportunity', () => { expect(topDestinationDeals([{ icao:'A',distance_nm:1,estimated_margin:0 },{ icao:'B',distance_nm:2,estimated_margin:-1 }]).size).toBe(0); });
+  it('marks one passenger top route only when it leads the runner-up by at least 15%', () => {
+    expect(passengerTopRoute(rows)).toBe('C');
+    expect(passengerTopRoute([{ icao:'A',distance_nm:1,estimated_margin:114.99 },{ icao:'B',distance_nm:2,estimated_margin:100 }])).toBeNull();
+    expect(passengerTopRoute([{ icao:'A',distance_nm:1,estimated_margin:115 },{ icao:'B',distance_nm:2,estimated_margin:100 }])).toBe('A');
+  });
+  it('does not mark zero or negative margins as a passenger top route', () => {
+    expect(passengerTopRoute([{ icao:'A',distance_nm:1,estimated_margin:0 },{ icao:'B',distance_nm:2,estimated_margin:-1 }])).toBeNull();
+    expect(passengerTopRoute([{ icao:'A',distance_nm:1,estimated_margin:-1 },{ icao:'B',distance_nm:2,estimated_margin:-2 }])).toBeNull();
+  });
+  it('requires a second estimate instead of inventing an exceptional route from one result', () => {
+    expect(passengerTopRoute([{ icao:'A',distance_nm:1,estimated_margin:500 }])).toBeNull();
+  });
+  it('marks a positive passenger leader when every other estimate is non-positive', () => {
+    expect(passengerTopRoute([{ icao:'A',distance_nm:1,estimated_margin:100 },{ icao:'B',distance_nm:2,estimated_margin:0 }])).toBe('A');
+  });
 });

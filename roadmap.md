@@ -1,5 +1,11 @@
 # Roadmap
 
+## CR-18 — Dispatch route signals
+- [x] Add a local Industry Match filter based on deterministic origin exports and destination imports, without additional airport catalogue queries or economy changes.
+- [x] Replace TOP DEAL labels with compact Diamond (passenger-only leader at least 15% ahead) and Package (industry match) signals on destination cards, the selected estimate and mini-map; explain that passenger tickets remain core Commercial income.
+- [x] 24 focused deal/industry tests passed, including exact 15% boundaries; latest preview TypeScript/build check OK, no live database changes or automated browser checks.
+- [ ] Manual signed-in Dispatch visual and interaction check remains with the user.
+
 ## CR-18 — Market display correction
 - [x] Remove market-cycle countdowns and misleading destination-full text; preserve boom status and administrator-tuned bonuses.
 - [x] Prepare manual SQL 0096 separating specialist demand from destination fullness; 15 isolated SQL/freight tests passed, including quote freezing and replay; preview compilation OK, no browser checks or live database changes.

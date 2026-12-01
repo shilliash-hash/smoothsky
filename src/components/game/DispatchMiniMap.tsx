@@ -44,14 +44,16 @@ export default function DispatchMiniMap({ origin, pins, top, selected, onSelect 
     for (const p of pins) {
       if (p.icao === origin.icao) continue;
       const isSel = p.icao === selected, isTop = top.has(p.icao);
-      const color = isSel ? fg : isTop ? amber : p.is_fbo ? primary : muted;
-      const est = p.estimated_margin === null ? "" : ` · Est. ${p.estimated_margin >= 0 ? "+" : ""}${formatCr(p.estimated_margin)}`;
       const dp = industryProfile({ ...p, size: p.size ?? 3 }), match = industryMatch(op, dp);
-      const ind = `<br/>Demands: ${dp.imports.map(c => FREIGHT_CATEGORIES[c].short).join(", ")}${match.length ? " · ★ INDUSTRY MATCH" : ""}`;
-      L.circleMarker([p.lat, p.lon], { radius: isSel ? 7 : isTop ? 6 : 4, color, fillColor: color, fillOpacity: 0.8, weight: isSel ? 3 : 1 })
-        .bindTooltip(`<b>${esc(p.icao)}</b> ${esc(p.name ?? "")}<br/>${Math.round(p.distance_nm)} NM${esc(est)}${isTop ? " · TOP DEAL" : ""}${p.is_fbo ? " · FBO" : ""}${ind}`)
-        .on("click", () => pick.current(p.icao))
-        .addTo(g);
+      const color = isSel ? fg : isTop ? amber : match.length ? primary : p.is_fbo ? primary : muted;
+      const est = p.estimated_margin === null ? "" : ` · Est. ${p.estimated_margin >= 0 ? "+" : ""}${formatCr(p.estimated_margin)}`;
+      const ind = `<br/>Demands: ${dp.imports.map(c => FREIGHT_CATEGORIES[c].short).join(", ")}${match.length ? " · ▣ INDUSTRY MATCH" : ""}`;
+      const tooltip = `<b>${esc(p.icao)}</b> ${esc(p.name ?? "")}<br/>${Math.round(p.distance_nm)} NM${esc(est)}${isTop ? " · ◆ PAX TOP ROUTE" : ""}${p.is_fbo ? " · FBO" : ""}${ind}`;
+      const glyph = `${isTop ? "◆" : ""}${match.length ? "▣" : ""}`;
+      const marker = glyph
+        ? L.marker([p.lat, p.lon], { icon: L.divIcon({ className: "dispatch-route-signal", html: `<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;color:${color};font-size:${isSel ? 17 : 14}px;font-weight:700;line-height:1">${glyph}</span>`, iconSize: [glyph.length > 1 ? 30 : 20, 20], iconAnchor: [glyph.length > 1 ? 15 : 10, 10] }) })
+        : L.circleMarker([p.lat, p.lon], { radius: isSel ? 7 : 4, color, fillColor: color, fillOpacity: 0.8, weight: isSel ? 3 : 1 });
+      marker.bindTooltip(tooltip).on("click", () => pick.current(p.icao)).addTo(g);
     }
     L.circleMarker([origin.lat, origin.lon], { radius: 7, color: fg, fillColor: primary, fillOpacity: 1, weight: 2 }).bindTooltip(`<b>${esc(origin.icao)}</b> · Origin`).addTo(g);
     const pts: [number, number][] = dest ? [[origin.lat, origin.lon], [dest.lat, dest.lon]] : [[origin.lat, origin.lon], ...pins.map(p => [p.lat, p.lon] as [number, number])];
