@@ -21,14 +21,15 @@ export const ledgerQuery = (companyId: string) =>
     queryFn: async () => {
       const { data, error } = await supabase
         .from("company_ledger")
-        .select("*")
+        .select("balance_after")
         .eq("company_id", companyId)
         .order("id", { ascending: false })
-        .limit(100);
+        .limit(1);
       if (error) throw error;
       return data;
     },
   });
+
 
 export const transactionHistoryQuery = (companyId: string, aircraftId: string | null) =>
   queryOptions({
