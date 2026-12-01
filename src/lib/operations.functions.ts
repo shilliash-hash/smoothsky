@@ -38,9 +38,9 @@ export const getOperations = createServerFn({ method: "GET" })
     if (ce) throw ce;
     const [r, f, l, t, n, bases] = await Promise.all([
       db.from("economy_config").select("*"),
-      db.from("flights").select(OPERATION_FLIGHT_COLUMNS).order("created_at", { ascending: false }).limit(100),
+      db.from("flights").select(OPERATION_FLIGHT_COLUMNS).order("created_at", { ascending: false }).limit(20),
       db.from("fleet_aircraft").select("*, type:aircraft_types(*)").is("returned_at", null),
-      db.from("company_ledger").select("*").order("id", { ascending: false }).limit(1),
+      db.from("company_ledger").select("balance_after").order("id", { ascending: false }).limit(1),
       db.rpc("next_flight_number"),
       db.from("company_fobs").select("*").is("closed_at", null),
     ]);
