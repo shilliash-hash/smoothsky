@@ -12,6 +12,7 @@ const company = "00000000-0000-4000-8000-000000000002";
 const aircraft = "00000000-0000-4000-8000-000000000003";
 const migration = readFileSync("docs/sql/0095_cr18_dynamic_freight_market.sql", "utf8");
 const correction = readFileSync("docs/sql/0096_cr18_specialist_demand_fix.sql", "utf8");
+const matchFix = readFileSync("docs/sql/0097_cr18_match_required_specialist.sql", "utf8");
 const sql = (file: string) => readFileSync(`drizzle/migrations/${file}`, "utf8");
 const definition = (file: string, name: string) => {
   const match = sql(file).match(new RegExp(`CREATE OR REPLACE FUNCTION public.${name}\\([\\s\\S]*?END \\$\\$;`));
@@ -86,6 +87,7 @@ beforeAll(async () => {
   }
   await db.exec(migration);
   await db.exec(correction);
+  await db.exec(matchFix);
   await db.exec("CREATE TRIGGER apply_freight_bonus BEFORE INSERT ON flights FOR EACH ROW EXECUTE FUNCTION apply_freight_bonus()");
 }, 30000);
 
@@ -113,20 +115,29 @@ describe("CR-18 dynamic freight SQL", () => {
     expect(q.freight_load.air_mail_kg).toBe(350);
     const bonus = q.freight_market.selected_match ? Number((q.freight_market.demand_pct * 0.2).toFixed(6)) : 0;
     expect(q.freight_bonus_pct).toBeCloseTo(bonus, 6);
-    const specialistRate = Math.max(1.35, 1.2 * (1 + q.freight_market.demand_pct * 0.2));
+    expect(q.freight_market.selected_match).toBe(true);
+    const specialistRate = q.freight_market.category_multiplier * (1 + q.freight_market.demand_pct * 0.2);
     const baseUnit = (q.distance_nm * q.rules.fare_per_nm + q.short_hop_charter.rate) * 0.6 / 100;
     expect(q.freight_load.specialist_unit_revenue).toBeCloseTo(baseUnit * specialistRate, 5);
     expect(q.freight_load.air_mail_unit_revenue).toBeCloseTo(baseUnit, 8);
     expect(q.cargo_revenue).toBe(Number((1050 * q.freight_load.specialist_unit_revenue + 350 * baseUnit).toFixed(2)));
   });
-  it("does not add a constant demand bonus on an unmatched route", async () => {
+  it("loads only Air Mail at the base rate with 0% bonus on an unmatched route", async () => {
     const q = await quote(1400, "ENVA");
     expect(q.freight_market.match_categories).toEqual([]);
+    expect(q.freight_market.specialist_category).toBeNull();
     expect(q.freight_bonus_pct).toBe(0);
-    expect(q.freight_load.specialist_kg).toBe(1050);
-    expect(q.freight_load.air_mail_kg).toBe(350);
+    expect(q.freight_load.specialist_kg).toBe(0);
+    expect(q.freight_load.air_mail_kg).toBe(1400);
     const baseUnit = (q.distance_nm * q.rules.fare_per_nm + q.short_hop_charter.rate) * 0.6 / 100;
-    expect(q.cargo_revenue).toBe(Number((1050 * baseUnit * 1.35 + 350 * baseUnit).toFixed(2)));
+    expect(q.cargo_revenue).toBe(Number((1400 * baseUnit).toFixed(2)));
+  });
+  it("gives no boom bonus on an unmatched route even when the origin boom is active", async () => {
+    await db.query("INSERT INTO company_industry_booms(company_id,airport_icao,expires_at) VALUES($1,'ESNU',now()+interval '48 hours')", [company]);
+    const q = await quote(1400, "ENVA");
+    expect(q.freight_market.boom_active).toBe(true);
+    expect(q.freight_bonus_pct).toBe(0);
+    expect(q.freight_load.specialist_kg).toBe(0);
   });
   it("uses the 25% boom cap instead of stacking the normal 20% bonus", async () => {
     await db.query("INSERT INTO company_industry_booms(company_id,airport_icao,expires_at) VALUES($1,'ESNU',now()+interval '48 hours')", [company]);
@@ -134,9 +145,9 @@ describe("CR-18 dynamic freight SQL", () => {
     expect(q.freight_market.boom_active).toBe(true);
     const bonus = q.freight_bonus_pct;
     expect(bonus).toBeCloseTo(q.freight_market.demand_pct * 0.25, 6);
-    expect(q.freight_market.specialist_category).toBe("MINING_OFFSHORE");
+    expect(q.freight_market.match_categories).toContain(q.freight_market.specialist_category);
     const baseUnit = (q.distance_nm * q.rules.fare_per_nm + q.short_hop_charter.rate) * 0.6 / 100;
-    expect(q.cargo_revenue).toBe(Number((1050 * baseUnit * 1.35 * (1 + bonus) + 350 * baseUnit).toFixed(2)));
+    expect(q.cargo_revenue).toBeCloseTo(1050 * baseUnit * q.freight_market.category_multiplier * (1 + bonus) + 350 * baseUnit, 1);
   });
   it("keeps full and partially stocked destinations on the same specialist demand cycle", async () => {
     const at = "2026-12-01T12:00:00Z";

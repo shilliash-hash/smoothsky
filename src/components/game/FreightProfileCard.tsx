@@ -54,20 +54,20 @@ export function FreightProfileCard({ origin, destination, market = null }: { ori
   return (
     <div className="mb-5 border border-border bg-panel p-3 text-sm">
       <p className="readout mb-2 flex items-center gap-2 text-xs uppercase text-muted-foreground"><Package className="h-3 w-3" />Air freight matrix</p>
-      {originBoom && <p className="mb-2 rounded-sm border border-amber px-2 py-1 text-xs text-amber">BOOM ACTIVE at {origin.icao}: {market ? `up to +${Math.round(cfg.boomRate * 100)}% × destination demand` : `+${Math.round(cfg.boomRate * 100)}% on outbound freight`} · {hoursLeft(originBoom.expires_at)}h left</p>}
+      {originBoom && <p className="mb-2 rounded-sm border border-amber px-2 py-1 text-xs text-amber">BOOM ACTIVE at {origin.icao}: {market ? `up to +${Math.round(cfg.boomRate * 100)}% on matched exports` : `+${Math.round(cfg.boomRate * 100)}% on outbound freight`} · {hoursLeft(originBoom.expires_at)}h left</p>}
       <div className="flex flex-wrap items-center gap-1.5"><span className="readout w-28 text-xs">{origin.icao} exports</span>{o.exports.map(c => <Chip key={c} c={c} tone={match.includes(c) ? "amber" : "primary"} />)}<span className="readout text-[10px] text-muted-foreground">+ Air Mail {o.airMailKg[0]}–{o.airMailKg[1]} kg</span></div>
       {d && destination && <div className="mt-1.5 flex flex-wrap items-center gap-1.5"><span className="readout w-28 text-xs">{destination.icao} demands</span>{d.imports.map(c => <Chip key={c} c={c} tone={match.includes(c) ? "amber" : "muted"} />)}{destBoom && <span className="readout text-[10px] text-amber">boom {hoursLeft(destBoom.expires_at)}h</span>}</div>}
       {market && destination && <div className="mt-3 border-y border-border py-1.5">
         <MarketBar label={`${origin.icao} supply`} pct={market.supply_pct} detail={`${market.specialist_available_kg.toLocaleString()} kg specialist`} />
-        <MarketBar label={`${destination.icao} demand`} pct={market.demand_pct} tone={market.demand_pct >= 0.75 ? "amber" : "primary"} detail={`Specialist · +${(market.demand_bonus_pct * 100).toFixed(1)}% bonus`} />
+        <MarketBar label={`${destination.icao} demand`} pct={market.demand_pct} tone={market.demand_pct >= 0.75 ? "amber" : "primary"} detail={market.selected_match ? `Specialist · +${(market.demand_bonus_pct * 100).toFixed(1)}% bonus` : "No match · 0% bonus"} />
       </div>}
       {selectedCategory && <p className="mt-2 text-xs text-primary">Highest-value load: {selectedCategory.label} · {market?.category_multiplier.toFixed(2)}× base rate</p>}
       {!market && d && (match.length
         ? <p className="mt-2 text-xs text-amber">Industry match: {match.map(c => FREIGHT_CATEGORIES[c].short).join(", ")} · up to +{Math.round(cfg.highDemand * 100)}% cargo rate and a {hours}h Production Boom at {destination?.icao} on arrival.</p>
         : <p className="mt-2 text-xs text-muted-foreground">Regular cargo — any freight is accepted at standard rates.</p>)}
-      {market && d && <p className="mt-2 text-xs text-muted-foreground">{market.match_categories.length > 0 ? `Industry match: ${market.match_categories.map(c => FREIGHT_CATEGORIES[c].short).join(", ")} · ` : "Open freight: every destination accepts cargo · "}{market.selected_match ? `Matched delivery starts a ${hours}h Production Boom.` : "No delivery restriction; Air Mail remains available."}</p>}
+      {market && d && <p className="mt-2 text-xs text-muted-foreground">{market.selected_match ? `Industry match: ${market.match_categories.map(c => FREIGHT_CATEGORIES[c].short).join(", ")} · Matched delivery starts a ${hours}h Production Boom.` : "No industry match · Universal Air Mail only (1.00× base rate)."}</p>}
       {pct > 0 && <p className="mt-1 readout text-xs text-primary">{market ? `Dynamic specialist bonus: +${(pct * 100).toFixed(1)}% (${pctLabel(market.demand_pct)} demand) · locked at dispatch` : `Cargo bonus on this flight: +${Math.round(pct * 100)}% (locked at dispatch)`}</p>}
-      <p className="mt-1 text-[10px] text-muted-foreground">{market ? "Specialist freight loads first; Air Mail tops up the hold. Bonuses apply to specialist cargo only; special missions are excluded." : "Bonuses apply to cargo revenue only; special missions are excluded."}</p>
+      <p className="mt-1 text-[10px] text-muted-foreground">{market ? "Specialist freight loads only on matched routes, then Air Mail tops up the hold. Bonuses apply to specialist cargo only; special missions are excluded." : "Bonuses apply to cargo revenue only; special missions are excluded."}</p>
     </div>
   );
 }
