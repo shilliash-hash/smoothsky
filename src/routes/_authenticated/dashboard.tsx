@@ -51,6 +51,7 @@ function Dashboard() {
   const { data: overview } = useSuspenseQuery(fleetOverviewQuery);
   const [selected, setSelected] = useState<string | null>(null);
   const [ledgerAircraft, setLedgerAircraft] = useState<string | null>(null);
+  const [txLimit, setTxLimit] = useState(20);
   const { data: company } = useSuspenseQuery(companyQuery);
   const { data: economy } = useQuery(economyQuery);
   const c = company;
