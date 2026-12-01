@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { getMissions } from "./missions.functions";
-export const missionsQuery = queryOptions({ queryKey: ["missions"], queryFn: () => getMissions(), refetchInterval: 30000 });
+export const missionsQuery = queryOptions({ queryKey: ["missions"], queryFn: () => getMissions(), staleTime: 2 * 60_000, refetchInterval: false });
+
 export type Mission = Awaited<ReturnType<typeof getMissions>>["missions"][number];
 
 /** Late delivery halves the fixed payout. */
