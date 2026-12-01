@@ -512,7 +512,7 @@ function EconomyRow({
     >
       <div>
         <label htmlFor={row.key} className="text-sm font-medium capitalize">
-          {saturationField?.label ?? (row.key === "fuel_price_volatility_pct" ? "Fuel Price Volatility (±fraction)" : row.key === "dispatch_usable_range_pct" ? "Dispatch Usable Range (fraction)" : row.key === "charter_by_tier" ? "Stepped Charter Surcharge" : row.key === "spot_rental_multiplier" ? "Spot Rental Rate Multiplier" : row.key === "short_hop_threshold_nm" ? "Short-Hop Threshold (NM)" : row.key === "short_hop_min_multiplier" ? "Short-Hop Minimum Charter Multiplier" : row.key === "demand_factor_by_size" ? "Passenger Demand by Destination Size" : row.key === "hub_fare_bonus_by_size" ? "Hub Fare Bonus by Destination Size" : displayTerminology(row.key.replaceAll("_", " ")))}
+          {saturationField?.label ?? (row.key === "fuel_price_volatility_pct" ? "Fuel Price Volatility (±fraction)" : row.key === "dispatch_usable_range_pct" ? "Dispatch Usable Range (fraction)" : row.key === "charter_by_tier" ? "Stepped Charter Surcharge" : row.key === "short_hop_threshold_by_tier" ? "Short-Hop Threshold by Tier (NM)" : row.key === "spot_rental_multiplier" ? "Spot Rental Rate Multiplier" : row.key === "short_hop_threshold_nm" ? "Short-Hop Threshold (NM)" : row.key === "short_hop_min_multiplier" ? "Short-Hop Minimum Charter Multiplier" : row.key === "demand_factor_by_size" ? "Passenger Demand by Destination Size" : row.key === "hub_fare_bonus_by_size" ? "Hub Fare Bonus by Destination Size" : displayTerminology(row.key.replaceAll("_", " ")))}
         </label>
         <p className="mt-1 text-xs text-muted-foreground">{displayTerminology(row.description)}</p>
       </div>
@@ -526,12 +526,13 @@ function EconomyRow({
         <div className="grid grid-cols-4 gap-2">
           {(JSON.parse(value) as number[]).slice(0, row.key === "charter_by_tier" ? 5 : undefined).map((item, index) => (
             <label key={index} className="text-[10px] text-muted-foreground">
-              {row.key === "charter_by_tier" ? `Tier ${index === 4 ? "5–7" : index + 1} · SC/pax` : `Size ${index + 1}`}
+              {row.key === "charter_by_tier" ? `Tier ${index === 4 ? "5–7" : index + 1} · SC/pax` : row.key === "short_hop_threshold_by_tier" ? `Tier ${index + 1} · NM` : `Size ${index + 1}`}
               <Input
-                aria-label={`${displayTerminology(row.key.replaceAll("_", " "))} ${index + 1}`}
+                aria-label={row.key === "short_hop_threshold_by_tier" ? `Short-hop threshold Tier ${index + 1}` : `${displayTerminology(row.key.replaceAll("_", " "))} ${index + 1}`}
                 type="number"
-                min="0"
-                step={row.key === "charter_by_tier" ? "1" : "0.05"}
+                min={row.key === "short_hop_threshold_by_tier" ? "10" : "0"}
+                max={row.key === "short_hop_threshold_by_tier" ? "2000" : undefined}
+                step={row.key === "charter_by_tier" ? "1" : row.key === "short_hop_threshold_by_tier" ? "5" : "0.05"}
                 className="readout mt-1 px-2"
                 value={item}
                 onChange={(e) => {

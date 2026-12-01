@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { recruitmentSchema } from "./recruitment-rules";
 
+export const DEFAULT_SHORT_HOP_THRESHOLDS_BY_TIER = [90, 150, 240, 320, 350, 450, 600];
+
 export const aircraftSchema = z.object({
   id: z.string().regex(/^[A-Z0-9_-]{2,20}$/),
   tier: z.number().int().min(1).max(7),
@@ -86,7 +88,8 @@ export function validateEconomyValue(key: string, value: unknown) {
   if (key === "spot_rental_multiplier") return z.number().finite().min(0.01).max(1).parse(value);
   if (key === "dispatch_timeout_hours") return z.number().int().min(1).max(168).parse(value);
   if (key === "dispatch_telemetry_grace_minutes") return z.number().int().min(5).max(120).parse(value);
-  if (key === "short_hop_threshold_nm") return z.number().int().min(10).max(300).parse(value);
+  if (key === "short_hop_threshold_nm") return z.number().int().min(10).max(2000).parse(value);
+  if (key === "short_hop_threshold_by_tier") return z.array(z.number().int().min(10).max(2000)).length(7).parse(value);
   if (key === "short_hop_min_multiplier") return z.number().finite().min(0).max(1).parse(value);
   if (key === "web_simulation_enabled") return z.boolean().parse(value);
   if (key === "demand_factor_by_size") return z.array(z.number().finite().min(0).max(1)).length(7).parse(value);

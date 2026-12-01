@@ -6,7 +6,7 @@ const db = new PGlite();
 const owner = '00000000-0000-4000-8000-000000000001';
 const company = '00000000-0000-4000-8000-000000000002';
 const aircraft = '00000000-0000-4000-8000-000000000003';
-type Quote = { revenue: number; ticket_revenue: number; cargo_revenue: number; handling_fee: number; landing_fee: number; distance_nm: number; short_hop_charter: { rate: number; multiplier: number; reduced: boolean }; rules: unknown };
+type Quote = { revenue: number; ticket_revenue: number; cargo_revenue: number; handling_fee: number; landing_fee: number; distance_nm: number; short_hop_charter: { rate: number; multiplier: number; reduced: boolean; threshold_nm: number }; rules: unknown };
 const sql = (file: string) => readFileSync(`drizzle/migrations/${file}`, 'utf8');
 const definition = (file: string, name: string) => {
   const match = sql(file).match(new RegExp(`CREATE OR REPLACE FUNCTION public.${name}\\([\\s\\S]*?END \\$\\$;`));
@@ -28,7 +28,7 @@ beforeAll(async () => {
     CREATE TABLE aircraft_types(id text,tier int,pax int,cargo_kg numeric,range_nm int,minimum_runway_ft int,cruise_kts numeric,fuel_burn_gph numeric,fuel_type text,fuel_capacity_gal numeric);
     CREATE TABLE airports(icao text PRIMARY KEY,iata text,name text,city text,size int,lat double precision,lon double precision,longest_runway_ft int,fuel_100ll_available boolean,fuel_jeta_available boolean);
     CREATE TABLE company_fobs(id uuid,company_id uuid,airport_icao text,has_fuel_contract boolean,has_handling_desk boolean,has_maintenance_bay boolean,closed_at timestamptz);
-    CREATE TABLE economy_config(key text PRIMARY KEY,value jsonb);
+    CREATE TABLE economy_config(key text PRIMARY KEY,value jsonb,description text);
     CREATE TABLE operating_rules(singleton boolean,cargo_airport_fee_discount numeric,cargo_pax_rate_ratio numeric,all_cargo_capacity_bonus numeric);
     CREATE TABLE special_missions(id uuid,accepted_by uuid,status text,origin_icao text,destination_icao text,cargo_kg numeric,category text,payout numeric);
     CREATE FUNCTION economy_number(text) RETURNS numeric LANGUAGE sql AS $$ SELECT (value #>> '{}')::numeric FROM economy_config WHERE key=$1 $$;
@@ -52,6 +52,7 @@ beforeAll(async () => {
   await db.exec(sql('0040_company_fbo_free_handling.sql'));
   await db.exec(sql('0045_short_hop_charter_reduction.sql'));
   await db.exec(sql('0049_short_hop_linear_ramp.sql').replace(/^INSERT[\s\S]*?WHERE key='short_hop_charter_multiplier';/,''));
+  await db.exec(readFileSync('docs/sql/0094_short_hop_thresholds_by_tier.sql', 'utf8'));
   const bounded = sql('0041_bounded_dispatch_and_radar_airports.sql');
   await db.exec(bounded.slice(bounded.indexOf('CREATE OR REPLACE FUNCTION public.airport_distance_nm'), bounded.indexOf('DO $migration$')));
   await db.exec(sql('0042_airport_search_nullable_code_ordering.sql'));
@@ -60,6 +61,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await db.exec(`SELECT set_config('test.user','${owner}',false); SELECT set_config('test.distance','',false); SELECT set_config('smoothsky.cargo','',false);
     TRUNCATE company_fobs; UPDATE aircraft_types SET tier=1;
+    DELETE FROM economy_config WHERE key='short_hop_threshold_by_tier';
     INSERT INTO economy_config VALUES('short_hop_threshold_nm','80'),('short_hop_charter_multiplier','0.5'),('short_hop_min_multiplier','0.2') ON CONFLICT(key) DO UPDATE SET value=excluded.value;`);
 });
 afterAll(() => db.close());
@@ -123,6 +125,32 @@ describe('production short-hop charter pricing', () => {
       expect(Number(row?.estimated_margin)).toBe(net.net);
       expect(q.short_hop_charter.reduced).toBe(true);
     }
+  });
+  it.each([[1,90],[2,150],[3,240],[4,320],[5,350],[6,450],[7,600]])('uses the configured threshold for tier %s: %s NM', async (tier, threshold) => {
+    await db.query('UPDATE aircraft_types SET tier=$1', [tier]);
+    await db.exec(`INSERT INTO economy_config VALUES('short_hop_threshold_by_tier','[90,150,240,320,350,450,600]') ON CONFLICT(key) DO UPDATE SET value=excluded.value`);
+    const below = await quote(threshold - 0.001);
+    expect(below.short_hop_charter).toMatchObject({ threshold_nm: threshold, reduced: true });
+    const atThreshold = await quote(threshold);
+    expect(atThreshold.short_hop_charter).toMatchObject({ threshold_nm: threshold, multiplier: 1, reduced: false });
+  });
+  it('uses a 240 NM tier-three ramp instead of the legacy 80 NM global threshold', async () => {
+    await db.exec(`UPDATE aircraft_types SET tier=3; INSERT INTO economy_config VALUES('short_hop_threshold_by_tier','[90,150,240,320,350,450,600]') ON CONFLICT(key) DO UPDATE SET value=excluded.value`);
+    const q = await quote(148);
+    expect(q.short_hop_charter.threshold_nm).toBe(240);
+    expect(q.short_hop_charter.multiplier).toBeCloseTo(0.6933, 4);
+    expect(q.short_hop_charter.rate).toBeCloseTo(24.2655, 4);
+    expect((await quote(240)).short_hop_charter.rate).toBe(35);
+  });
+  it('keeps the legacy global threshold as a fallback when a tier entry is absent', async () => {
+    await db.exec(`UPDATE aircraft_types SET tier=3; UPDATE economy_config SET value='140' WHERE key='short_hop_threshold_nm'; INSERT INTO economy_config VALUES('short_hop_threshold_by_tier','[90,150,null,320,350,450,600]') ON CONFLICT(key) DO UPDATE SET value=excluded.value`);
+    expect((await quote(139.999)).short_hop_charter).toMatchObject({ threshold_nm: 140, reduced: true });
+    expect((await quote(140)).short_hop_charter).toMatchObject({ threshold_nm: 140, multiplier: 1, reduced: false });
+  });
+  it('replays the manual migration without overwriting tuned thresholds', async () => {
+    await db.exec(`UPDATE aircraft_types SET tier=3; INSERT INTO economy_config VALUES('short_hop_threshold_by_tier','[90,150,260,320,350,450,600]') ON CONFLICT(key) DO UPDATE SET value=excluded.value`);
+    await db.exec(readFileSync('docs/sql/0094_short_hop_thresholds_by_tier.sql', 'utf8'));
+    expect((await quote(250)).short_hop_charter).toMatchObject({ threshold_nm: 260, reduced: true });
   });
   it('makes alternatives and margin differences match reduced/full target quotes', async () => {
     const rows = (await db.query<{ airport: { icao: string }; estimated_margin: string; margin_diff_vs_target: string }>('SELECT * FROM get_destination_alternatives($1,\'SHORT\',150,ARRAY[1])', [aircraft])).rows;

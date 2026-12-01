@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fuelProjection, fuelCapacity, validateEconomyValue, aircraftSchema } from "./admin-rules";
+import { fuelProjection, fuelCapacity, validateEconomyValue, aircraftSchema, DEFAULT_SHORT_HOP_THRESHOLDS_BY_TIER } from "./admin-rules";
 describe("airport fuel and admin validation", () => {
   it("accepts 75% dispatch range and configurable 5% steps, rejecting invalid fractions", () => {
     expect(validateEconomyValue("dispatch_usable_range_pct", 0.75)).toBe(0.75);
@@ -43,6 +43,18 @@ describe("airport fuel and admin validation", () => {
     expect(aircraftSchema.shape.purchase_price.safeParse(-1).success).toBe(false));
   it("a configured purchase price of 50000 SC is accepted", () =>
     expect(aircraftSchema.shape.purchase_price.parse(50000)).toBe(50000));
+});
+
+describe("per-tier short-hop thresholds", () => {
+  it("accepts the seven configured defaults 90/150/240/320/350/450/600 NM", () => {
+    expect(validateEconomyValue("short_hop_threshold_by_tier", DEFAULT_SHORT_HOP_THRESHOLDS_BY_TIER)).toEqual([90, 150, 240, 320, 350, 450, 600]);
+  });
+  it("requires exactly seven integer thresholds between 10 and 2000 NM", () => {
+    for (const value of [[90, 150], [9, 150, 240, 320, 350, 450, 600], [90, 150, 240, 320, 350, 450, 2001], [90, 150.5, 240, 320, 350, 450, 600]]) {
+      expect(() => validateEconomyValue("short_hop_threshold_by_tier", value)).toThrow();
+    }
+    expect(validateEconomyValue("short_hop_threshold_by_tier", [10, 20, 30, 40, 50, 60, 2000])).toHaveLength(7);
+  });
 });
 
 describe("hub-and-spoke economy arrays", () => {

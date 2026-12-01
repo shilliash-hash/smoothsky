@@ -1,5 +1,10 @@
 # Roadmap
 
+## Per-tier short-hop thresholds
+- [x] Add replayable manual SQL 0094 with T1–T7 defaults 90/150/240/320/350/450/600 NM and legacy global fallback.
+- [x] Add independent Admin Economy controls, validation and missing-setting upsert without changing frozen historical quotes.
+- [x] 52 focused PGlite/admin tests and TypeScript check passed; no browser or live player database changes. Manual DEV/PROD deployment of docs/sql/0094 remains with the user.
+
 ## CR-21 / CR-25 / Dispatch BH
 - [x] Prepare manual SQL (docs/sql/0092): bounded reconnect fuel recovery and adaptive GPS windows.
 - [x] Reduce live radar polling to 15 seconds; add browser-local Total Net / SC per Block Hour preference in Dispatch.
