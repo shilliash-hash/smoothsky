@@ -37,6 +37,7 @@ export type Database = {
           unpaved_capable: boolean
           weekly_rate: number
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           cargo_kg: number
@@ -89,6 +90,7 @@ export type Database = {
           cargo_pool_kg: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           airport_icao: string
           cargo_pool_kg?: number
@@ -116,6 +118,7 @@ export type Database = {
           stock_gal: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           airport_icao: string
           fuel_type: string
@@ -146,6 +149,7 @@ export type Database = {
           refill_per_hour: number
           size: number
         }
+        ComputedFields: never
         Insert: {
           capacity_gal: number
           development_multiplier?: number
@@ -167,6 +171,7 @@ export type Database = {
           request_id: number | null
           source: string
         }
+        ComputedFields: never
         Insert: {
           request_id?: number | null
           source: string
@@ -184,6 +189,7 @@ export type Database = {
           stock: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           airport_icao: string
           last_departure_at?: string
@@ -226,6 +232,7 @@ export type Database = {
           runway_surface: string | null
           size: number
         }
+        ComputedFields: never
         Insert: {
           airport_type?: string
           city: string
@@ -284,6 +291,7 @@ export type Database = {
           stake_offer_pct: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           freelance_commission_pct?: number
@@ -341,6 +349,7 @@ export type Database = {
           id: string
           next_payment_due: string
         }
+        ComputedFields: never
         Insert: {
           airport_icao: string
           base_type: string
@@ -390,6 +399,7 @@ export type Database = {
           source_flight_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           airport_icao: string
           company_id: string
@@ -436,6 +446,7 @@ export type Database = {
           idempotency_key: string
           reference: string | null
         }
+        ComputedFields: never
         Insert: {
           amount: number
           balance_after: number
@@ -486,6 +497,7 @@ export type Database = {
           sale_price: number | null
           sold_at: string | null
         }
+        ComputedFields: never
         Insert: {
           acquired_at?: string
           company_id: string
@@ -529,17 +541,18 @@ export type Database = {
         Row: {
           description: string
           key: string
-          value: Json
+          value: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           description?: string
           key: string
-          value: Json
+          value: NonNullable<Json>
         }
         Update: {
           description?: string
           key?: string
-          value?: Json
+          value?: NonNullable<Json>
         }
         Relationships: []
       }
@@ -570,6 +583,7 @@ export type Database = {
           status: string
           weekly_rate: number
         }
+        ComputedFields: never
         Insert: {
           aircraft_type_id: string
           airframe_hours?: number
@@ -658,7 +672,7 @@ export type Database = {
           destination_icao: string
           distance_nm: number
           divert_state: Json | null
-          estimate: Json
+          estimate: NonNullable<Json>
           estimated_minutes: number
           execution_source: string
           flight_number: string | null
@@ -672,11 +686,14 @@ export type Database = {
           pilot_id: string | null
           pilot_mode: string | null
           route_waypoints: Json | null
-          rules_snapshot: Json
+          rules_snapshot: NonNullable<Json>
           settlement: Json | null
           status: string
           telemetry: Json | null
+          acars_flight_json: Json | null
+          cancel_continuation: undefined | null
         }
+        ComputedFields: "acars_flight_json" | "cancel_continuation"
         Insert: {
           acars_tracking_required?: boolean
           aircraft_id: string
@@ -688,7 +705,7 @@ export type Database = {
           destination_icao: string
           distance_nm: number
           divert_state?: Json | null
-          estimate: Json
+          estimate: NonNullable<Json>
           estimated_minutes: number
           execution_source?: string
           flight_number?: string | null
@@ -702,7 +719,7 @@ export type Database = {
           pilot_id?: string | null
           pilot_mode?: string | null
           route_waypoints?: Json | null
-          rules_snapshot: Json
+          rules_snapshot: NonNullable<Json>
           settlement?: Json | null
           status?: string
           telemetry?: Json | null
@@ -718,7 +735,7 @@ export type Database = {
           destination_icao?: string
           distance_nm?: number
           divert_state?: Json | null
-          estimate?: Json
+          estimate?: NonNullable<Json>
           estimated_minutes?: number
           execution_source?: string
           flight_number?: string | null
@@ -732,7 +749,7 @@ export type Database = {
           pilot_id?: string | null
           pilot_mode?: string | null
           route_waypoints?: Json | null
-          rules_snapshot?: Json
+          rules_snapshot?: NonNullable<Json>
           settlement?: Json | null
           status?: string
           telemetry?: Json | null
@@ -774,6 +791,7 @@ export type Database = {
           rank: number
           week_start: string
         }
+        ComputedFields: never
         Insert: {
           company_id: string
           rank: number
@@ -809,6 +827,7 @@ export type Database = {
           termination_status: string | null
           weekly_rate: number
         }
+        ComputedFields: never
         Insert: {
           aircraft_id: string
           base_weekly_rate: number
@@ -873,6 +892,7 @@ export type Database = {
           smooth_landing_min_fpm: number
           smooth_tip_rate: number
         }
+        ComputedFields: never
         Insert: {
           all_cargo_capacity_bonus?: number
           avgas_kg_per_litre?: number
@@ -921,6 +941,7 @@ export type Database = {
           id: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           balance_after: number
@@ -964,6 +985,7 @@ export type Database = {
           simbrief_username: string | null
           type_ratings: number[]
         }
+        ComputedFields: never
         Insert: {
           acars_api_key?: string
           acars_last_seen?: string | null
@@ -1018,6 +1040,7 @@ export type Database = {
           suffix_length: number
           suffix_pattern: string
         }
+        ComputedFields: never
         Insert: {
           alphabet?: string
           country: string
@@ -1058,6 +1081,7 @@ export type Database = {
           payout: number
           status: string
         }
+        ComputedFields: never
         Insert: {
           accepted_at?: string | null
           accepted_by?: string | null
@@ -1142,6 +1166,7 @@ export type Database = {
           seller_company_id: string | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           aircraft_type_id: string
           airframe_hours: number
@@ -1219,6 +1244,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           role?: Database["public"]["Enums"]["app_role"]
           user_id: string
@@ -1236,13 +1262,21 @@ export type Database = {
     Functions: {
       acars_connect: { Args: { p_key: string }; Returns: Json }
       acars_flight_json: {
-        Args: { f: Database["public"]["Tables"]["flights"]["Row"] }
+        Args: {
+          f: Omit<
+            Database["public"]["Tables"]["flights"]["Row"],
+            Database["public"]["Tables"]["flights"]["ComputedFields"]
+          >
+        }
         Returns: Json
       }
       acars_invalidate: {
         Args: {
           evidence: Json
-          f: Database["public"]["Tables"]["flights"]["Row"]
+          f: Omit<
+            Database["public"]["Tables"]["flights"]["Row"],
+            Database["public"]["Tables"]["flights"]["ComputedFields"]
+          >
           reason: string
         }
         Returns: Json
@@ -1264,7 +1298,7 @@ export type Database = {
         Returns: undefined
       }
       admin_company_supporters: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           company_id: string
           is_supporter: boolean
@@ -1276,7 +1310,7 @@ export type Database = {
         Returns: Json
       }
       admin_players: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           balance: number
           company_name: string
@@ -1328,7 +1362,10 @@ export type Database = {
         Args: { p_tier: number }
         Returns: undefined
       }
-      assert_company_investment: { Args: never; Returns: undefined }
+      assert_company_investment: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       buy_personal_aircraft: {
         Args: { p_registration?: string; p_type: string }
         Returns: string
@@ -1337,7 +1374,12 @@ export type Database = {
       buy_type_rating: { Args: { p_group: string }; Returns: undefined }
       buy_used_aircraft: { Args: { p_listing: string }; Returns: string }
       cancel_continuation: {
-        Args: { f: Database["public"]["Tables"]["flights"]["Row"] }
+        Args: {
+          f: Omit<
+            Database["public"]["Tables"]["flights"]["Row"],
+            Database["public"]["Tables"]["flights"]["ComputedFields"]
+          >
+        }
         Returns: undefined
       }
       cancel_special_mission: {
@@ -1358,7 +1400,7 @@ export type Database = {
       }
       company_balance: { Args: { p_company: string }; Returns: number }
       company_daily_results: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           cash_flow: number
           day: string
@@ -1367,7 +1409,10 @@ export type Database = {
           revenue: number
         }[]
       }
-      company_financial_health: { Args: never; Returns: Json }
+      company_financial_health: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       company_net_worth: { Args: { p_company: string }; Returns: number }
       company_post: {
         Args: {
@@ -1449,7 +1494,10 @@ export type Database = {
         }
         Returns: string
       }
-      dispatch_usable_range_pct: { Args: never; Returns: number }
+      dispatch_usable_range_pct: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       divert_action: {
         Args: { p_action: string; p_flight: string; p_target_fuel_gal?: number }
         Returns: Json
@@ -1457,7 +1505,10 @@ export type Database = {
       divert_leg_quote: {
         Args: {
           dest: string
-          f: Database["public"]["Tables"]["flights"]["Row"]
+          f: Omit<
+            Database["public"]["Tables"]["flights"]["Row"],
+            Database["public"]["Tables"]["flights"]["ComputedFields"]
+          >
           landing_only?: boolean
           target?: number
         }
@@ -1469,7 +1520,7 @@ export type Database = {
         Returns: number
       }
       ensure_my_profile: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           acars_api_key: string
           acars_last_seen: string | null
@@ -1664,6 +1715,14 @@ export type Database = {
           is_fbo: boolean
         }[]
       }
+      get_dispatch_fuel_signals: {
+        Args: { p_aircraft: string; p_destinations: string[] }
+        Returns: {
+          destination_fuel_available: boolean
+          icao: string
+          tankering_savings_per_gal: number
+        }[]
+      }
       get_dispatch_nearby_airports: {
         Args: { p_aircraft_id: string; p_tiers?: number[] }
         Returns: {
@@ -1673,7 +1732,7 @@ export type Database = {
         }[]
       }
       get_live_radar_flights: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           aircraft_model: string
           airline_name: string
@@ -1701,7 +1760,7 @@ export type Database = {
         }[]
       }
       get_pilot_leaderboard: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           career_role: string
           earned: number
@@ -1716,7 +1775,7 @@ export type Database = {
         Returns: Json
       }
       get_public_leaderboard: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           company_name: string
           flight_count: number
@@ -1732,7 +1791,7 @@ export type Database = {
         }[]
       }
       get_radar_world_activity: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           flights_7d: number
           grounded_aircraft_count: number
@@ -1740,7 +1799,7 @@ export type Database = {
         }[]
       }
       hiring_companies: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           company_id: string
           fleet_count: number
@@ -1751,11 +1810,11 @@ export type Database = {
           roster_commission_pct: number
         }[]
       }
-      is_admin: { Args: never; Returns: boolean }
+      is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_company_code_available: { Args: { p_code: string }; Returns: boolean }
       join_roster: { Args: { p_company: string }; Returns: undefined }
       leaderboard_totals: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           company_id: string
           company_name: string
@@ -1774,7 +1833,7 @@ export type Database = {
         Args: { p_aircraft_id: string }
         Returns: Json
       }
-      leave_roster: { Args: never; Returns: undefined }
+      leave_roster: { Args: Record<PropertyKey, never>; Returns: undefined }
       list_used_aircraft: {
         Args: { p_aircraft: string; p_price: number }
         Returns: string
@@ -1801,9 +1860,9 @@ export type Database = {
       mx_cfg: { Args: { p_default: number; p_key: string }; Returns: number }
       mx_tier_cost: { Args: { p_key: string; p_tier: number }; Returns: number }
       mx_wear_rate: { Args: { p_rel: number }; Returns: number }
-      my_pilot_profile: { Args: never; Returns: Json }
-      new_acars_key: { Args: never; Returns: string }
-      next_flight_number: { Args: never; Returns: string }
+      my_pilot_profile: { Args: Record<PropertyKey, never>; Returns: Json }
+      new_acars_key: { Args: Record<PropertyKey, never>; Returns: string }
+      next_flight_number: { Args: Record<PropertyKey, never>; Returns: string }
       passenger_capacity: { Args: { p_airport: string }; Returns: number }
       passenger_landing_tip: {
         Args: {
@@ -1836,7 +1895,7 @@ export type Database = {
         Args: { p_aircraft: string; p_user: string }
         Returns: string
       }
-      pilot_operations: { Args: never; Returns: Json }
+      pilot_operations: { Args: Record<PropertyKey, never>; Returns: Json }
       pilot_post: {
         Args: {
           p_amount: number
@@ -1846,15 +1905,21 @@ export type Database = {
         }
         Returns: number
       }
-      process_due_obligations: { Args: never; Returns: undefined }
-      process_due_obligations_core: { Args: never; Returns: undefined }
+      process_due_obligations: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      process_due_obligations_core: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       purchase_aircraft: {
         Args: { p_registration?: string; p_type: string }
         Returns: string
       }
       radar_airport_metrics:
         | {
-            Args: never
+            Args: Record<PropertyKey, never>
             Returns: {
               avgas_capacity: number
               avgas_stock: number
@@ -1880,19 +1945,37 @@ export type Database = {
             }[]
           }
       ramp_fuel_adjust: { Args: { p: Json; p_flight: string }; Returns: Json }
-      recall_stale_dispatches: { Args: never; Returns: number }
+      recall_stale_dispatches: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       record_divert: {
         Args: {
           dest: string
           evidence: Json
-          f: Database["public"]["Tables"]["flights"]["Row"]
+          f: Omit<
+            Database["public"]["Tables"]["flights"]["Row"],
+            Database["public"]["Tables"]["flights"]["ComputedFields"]
+          >
         }
         Returns: Json
       }
-      recruitment_commission_settings: { Args: never; Returns: Json }
-      refresh_special_missions: { Args: never; Returns: undefined }
-      regenerate_acars_key: { Args: never; Returns: string }
-      release_stale_special_missions: { Args: never; Returns: number }
+      recruitment_commission_settings: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      refresh_special_missions: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      regenerate_acars_key: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      release_stale_special_missions: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       rent_aircraft: {
         Args: {
           p_airport_icao?: string
@@ -1901,9 +1984,15 @@ export type Database = {
         }
         Returns: string
       }
-      replenish_broker_market: { Args: never; Returns: undefined }
-      reset_airports_state: { Args: never; Returns: Json }
-      restructure_company: { Args: never; Returns: undefined }
+      replenish_broker_market: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      reset_airports_state: { Args: Record<PropertyKey, never>; Returns: Json }
+      restructure_company: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       route_saturation: {
         Args: {
           p_apply?: boolean
@@ -1958,7 +2047,10 @@ export type Database = {
           persistent: boolean
         }[]
       }
-      settle_due_test_flights: { Args: never; Returns: undefined }
+      settle_due_test_flights: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       settle_flight: {
         Args: { p_flight: string; p_telemetry?: Json }
         Returns: Json
@@ -2001,7 +2093,7 @@ export type Database = {
       }
       spot_rental_price: { Args: { p_weekly: number }; Returns: number }
       stake_market: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           company_id: string
           icao_code: string
@@ -2013,7 +2105,10 @@ export type Database = {
         }[]
       }
       start_test_flight: { Args: { p_flight: string }; Returns: undefined }
-      sync_lease_payments: { Args: never; Returns: undefined }
+      sync_lease_payments: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       terminate_lease_early: { Args: { p_aircraft_id: string }; Returns: Json }
       test_divert: {
         Args: { p_airport: string; p_flight: string }
@@ -2059,7 +2154,7 @@ export type Database = {
         }[]
       }
       used_market: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           aircraft_type_id: string
           airframe_hours: number
@@ -2080,7 +2175,7 @@ export type Database = {
         }[]
       }
       world_registration_defaults: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           alphabet: string
           country: string
@@ -2090,7 +2185,7 @@ export type Database = {
           suffix_pattern: string
         }[]
       }
-      world_telemetry: { Args: never; Returns: Json }
+      world_telemetry: { Args: Record<PropertyKey, never>; Returns: Json }
     }
     Enums: {
       app_role: "admin" | "user"
