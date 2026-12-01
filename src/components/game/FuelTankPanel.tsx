@@ -79,7 +79,13 @@ function FuelMarket({ market, persistent, unit }: { market: Quote["fuel_market"]
       <p className="readout">Departure · {market.departure_icao}<br /><span className="text-primary">{price(market.departure_price)}</span> <FuelTrend trend={market.departure_trend} /> <span className="text-muted-foreground">({deviation(market.departure_deviation_pct)})</span>{market.departure_fbo_discount > 0 && <span className="block text-muted-foreground">FBO −{Math.round(market.departure_fbo_discount * 100)}% included</span>}</p>
       <p className="readout">Destination · {market.destination_icao}<br />{market.destination_fuel_available ? <><span className="text-primary">{price(market.destination_price)}</span> <FuelTrend trend={market.destination_trend} /> <span className="text-muted-foreground">({deviation(market.destination_deviation_pct)})</span></> : <span className="text-amber">No {market.fuel_type === "Jet-A" ? "Jet-A1" : market.fuel_type} available</span>}{market.destination_fbo_discount > 0 && <span className="block text-muted-foreground">FBO −{Math.round(market.destination_fbo_discount * 100)}% included</span>}</p>
     </div>
-    {persistent && (!market.destination_fuel_available || market.tankering_savings_per_gal > 0) && <p className="mt-2 border-l-2 border-primary bg-primary/10 px-2 py-2 text-primary">{market.destination_fuel_available ? `Tankering opportunity: save ~${price(market.tankering_savings_per_gal)} vs destination` : "Tankering opportunity: carry extra fuel — none available at destination"}</p>}
+    {!market.destination_fuel_available
+      ? <p className="mt-2 border-l-2 border-amber bg-amber/10 px-2 py-2 text-amber">No fuel at destination: {market.destination_icao} has no fuel for this aircraft type. Carry enough fuel for your next departure.</p>
+      : persistent && market.tankering_savings_per_gal > 0
+        ? <p className="mt-2 border-l-2 border-primary bg-primary/10 px-2 py-2 text-primary">Tankering opportunity: fuel is ~{price(market.tankering_savings_per_gal)} cheaper at {market.departure_icao} than at {market.destination_icao}. Consider topping up before departure to avoid expensive refueling on your next leg.</p>
+        : market.destination_price < market.departure_price
+          ? <p className="mt-2 border-l-2 border-border bg-muted/40 px-2 py-2 text-muted-foreground">Fuel is cheaper at {market.destination_icao}{market.destination_fbo_discount > 0 ? ` (Company FBO −${Math.round(market.destination_fbo_discount * 100)}%)` : ""}. Minimize uplift here and refuel after arrival.</p>
+          : null}
   </div>;
 }
 

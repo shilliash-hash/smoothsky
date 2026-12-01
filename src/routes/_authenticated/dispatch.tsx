@@ -115,7 +115,6 @@ function Dispatch() {
   const [metric, setMetric] = useDispatchMetricPreference();
   const [dealSort, setDealSort] = useState<DealSort>("best");
   const [industryOnly, setIndustryOnly] = useState(false);
-  const [fuelOnly, setFuelOnly] = useState(false);
   const [quoteResult, setQuoteResult] = useState<{ key: string; context: string; value: Quote } | null>(null);
   const [busy, setBusy] = useState(false);
   const webSimAllowed = d.rules["web_simulation_enabled"] === true;
@@ -240,10 +239,10 @@ function Dispatch() {
   const destinations = useMemo(() => {
     const rows = tiers.length ? deals.data ?? [] : [];
     const industryRows = industryOnly ? rows.filter(row => (industryMatches.get(row.icao)?.length ?? 0) > 0) : rows;
-    const visibleRows = fuelOnly ? industryRows.filter(row => fuelSignal(fuelSignals.data?.get(row.icao)) !== null) : industryRows;
+    const visibleRows = industryRows;
     const ranked = visibleRows.map(row => ({ ...row, estimated_margin: dispatchMetricValue(row.estimated_margin, routeAirMinutes(row.distance_nm, selected?.type?.cruise_kts ?? 0), metric), original: row }));
     return sortDestinationDeals(ranked, dealSort).map(row => row.original);
-  }, [deals.data, dealSort, tiers.length, metric, selected?.type?.cruise_kts, industryOnly, industryMatches, fuelOnly, fuelSignals.data]);
+  }, [deals.data, dealSort, tiers.length, metric, selected?.type?.cruise_kts, industryOnly, industryMatches]);
   const paxTopRoute = useMemo(() => passengerTopRoute((paxDeals.data ?? []).map(row => ({
     ...row,
     estimated_margin: dispatchMetricValue(row.estimated_margin, routeAirMinutes(row.distance_nm, selected?.type?.cruise_kts ?? 0), metric),
@@ -365,11 +364,11 @@ function Dispatch() {
                 <Button size="sm" variant={dealSort === "best" ? "default" : "outline"} aria-pressed={dealSort === "best"} onClick={() => setDealSort("best")}><TrendingUp className="h-3 w-3" />Best Deals</Button>
                 <Button size="sm" variant={dealSort === "nearest" ? "default" : "outline"} aria-pressed={dealSort === "nearest"} onClick={() => setDealSort("nearest")}><Navigation className="h-3 w-3" />Nearest</Button>
                 <Button size="sm" variant={industryOnly ? "default" : "outline"} aria-pressed={industryOnly} onClick={() => setIndustryOnly(value => !value)}><Package className="h-3 w-3" />Industry Match</Button>
-                <Button size="sm" variant={fuelOnly ? "default" : "outline"} aria-pressed={fuelOnly} onClick={() => setFuelOnly(value => !value)}><Droplet className="h-3 w-3" />Fuel Advantage</Button>
+                
                 <InfoHint label="Passenger and freight route signals">
                   <p><span className="text-amber">◆ PAX Top Route</span> marks the strongest zero-cargo passenger estimate when it leads the next route by at least 15%. It stays independent of PAX/cargo sliders and sorting.</p>
                   <p><span className="text-primary">▣ Industry Match</span> means the destination imports an origin export. The filter shows only these routes; specialist cargo can earn a demand-scaled bonus.</p>
-                  <p><span className="text-primary">💧 Tankering Advantage</span> — fuel is cheaper at origin than at the destination; carrying extra fuel avoids expensive refueling on your next leg. <span className="text-amber">Amber drop</span> — no fuel service at destination for this aircraft type. Fuel Advantage shows only these routes.</p>
+                  <p><span className="text-primary">💧 Tankering Advantage</span> — fuel is cheaper at origin than at the destination; carrying extra fuel avoids expensive refueling on your next leg. <span className="text-amber">Amber drop</span> — no fuel service at destination for this aircraft type. Drops appear automatically on route cards.</p>
                   <p>Passenger ticket sales remain the core income in Commercial mode. Freight is an optional boost, not a requirement for a profitable route.</p>
                 </InfoHint>
                 {(deals.isFetching || deals.searchPending || paxDeals.isFetching) && <span className="text-xs text-muted-foreground" role="status">Updating…</span>}
