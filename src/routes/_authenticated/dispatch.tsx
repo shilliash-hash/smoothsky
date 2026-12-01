@@ -22,7 +22,7 @@ import { fleetOverviewQuery } from "@/lib/fleet";
 import { fuelLabel, plannedFuel } from "@/lib/fleet-rules";
 import { flightNumberSchema } from "@/lib/flight-number";
 import { dispatchAirportTiers, passengerTopRoute, sortDestinationDeals, type DealSort } from "@/lib/dispatch-airports";
-import { useDispatchDeals, useDispatchFuelSignals, fuelSignal, type FuelSignal } from "@/lib/dispatch-deals";
+import { useDispatchDeals, useDispatchFuelSignals, fuelSignal, type FuelSignal, type FuelSignalRow } from "@/lib/dispatch-deals";
 import { DestinationAlternatives } from "@/components/game/DestinationAlternatives";
 import { RouteError } from "@/components/game/RouteError";
 import { TierPills } from "@/components/game/TierPills";
@@ -240,6 +240,12 @@ function Dispatch() {
   }, [deals.data, originIndustry]);
   const dealIcaos = useMemo(() => (deals.data ?? []).map(a => a.icao), [deals.data]);
   const fuelSignals = useDispatchFuelSignals(availableAircraftId, dealIcaos);
+  const selectedFuelRow = useMemo<FuelSignalRow | undefined>(() => {
+    const m = quote?.fuel_market;
+    if (!m || !destination || m.destination_icao !== destination) return undefined;
+    return { icao: destination, tankering_savings_per_gal: Number(m.tankering_savings_per_gal), destination_fuel_available: !!m.destination_fuel_available };
+  }, [quote?.fuel_market, destination]);
+  const fuelRowFor = (icao: string) => (icao === selectedFuelRow?.icao ? selectedFuelRow : fuelSignals.data?.get(icao));
   const destinations = useMemo(() => {
     const rows = tiers.length ? deals.data ?? [] : [];
     const industryRows = industryOnly ? rows.filter(row => (industryMatches.get(row.icao)?.length ?? 0) > 0) : rows;
@@ -390,7 +396,7 @@ function Dispatch() {
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="readout text-primary">{a.icao}</span>
                         <span aria-label={`Airport tier ${a.size}`} className={cn(badgeVariants({ variant: "outline" }), "readout shrink-0 rounded-sm border-border bg-muted px-1.5 py-0 text-[10px] leading-4 text-muted-foreground")}>T{a.size}</span>
-                        <RouteSignals paxTop={paxTopRoute === a.icao} categories={industryMatches.get(a.icao) ?? []} fuel={fuelSignal(fuelSignals.data?.get(a.icao))} savings={fuelSignals.data?.get(a.icao)?.tankering_savings_per_gal} />
+                        <RouteSignals paxTop={paxTopRoute === a.icao} categories={industryMatches.get(a.icao) ?? []} fuel={fuelSignal(fuelRowFor(a.icao))} savings={fuelRowFor(a.icao)?.tankering_savings_per_gal} />
                         {a.is_fbo && <span className="text-[10px] text-primary">Company FBO</span>}
                       </span>
                       <span className="block whitespace-normal text-xs text-muted-foreground">
@@ -455,7 +461,7 @@ function Dispatch() {
               <p className="readout text-xs uppercase text-amber">Pre-flight estimate</p>
               <h2 className="readout mt-2 flex flex-wrap items-center gap-2 border-y border-border bg-panel py-3 text-2xl text-primary">
                 <span>{origin?.icao ?? "—"} → {destination || "—"}</span>
-                <RouteSignals paxTop={paxTopRoute === destination} categories={selectedMatches} />
+                <RouteSignals paxTop={paxTopRoute === destination} categories={selectedMatches} fuel={fuelSignal(selectedFuelRow)} savings={selectedFuelRow?.tankering_savings_per_gal} />
               </h2>
               {quoteError && (
                 <p role="alert" className="mt-4 text-destructive">
