@@ -110,10 +110,16 @@ function Dashboard() {
       <OperationalFlightsBoard companyId={c.id} />
       </div>
 
-      <section className="mt-8">
+           <section className="mt-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">Transaction history</h2>
-          <Select value={ledgerAircraft ?? "all"} onValueChange={(value) => setLedgerAircraft(value === "all" ? null : value)}>
+          <Select
+            value={ledgerAircraft ?? "all"}
+            onValueChange={(value) => {
+              setLedgerAircraft(value === "all" ? null : value);
+              setTxLimit(20);
+            }}
+          >
             <SelectTrigger aria-label="Filter transactions by aircraft" className="w-full sm:w-64"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All aircraft & company entries</SelectItem>
@@ -128,7 +134,7 @@ function Dashboard() {
             </thead>
             <tbody className="readout">
               {(historyPending || historyError || transactions.length === 0) && <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">{historyPending ? "Loading transactions…" : historyError ? "Unable to load transactions." : "No transactions for this aircraft."}</td></tr>}
-              {transactions.map((e) => (
+              {transactions.slice(0, txLimit).map((e) => (
                 <tr key={e.id} className="border-b border-border/50 last:border-0">
                   <td className="p-3 text-muted-foreground">{new Date(e.created_at).toLocaleString("en-US")}</td>
                   <td className="p-3">{typeLabel[e.entry_type] ?? e.entry_type}</td>
@@ -141,6 +147,13 @@ function Dashboard() {
             </tbody>
           </table>
         </div>
+        {transactions.length > txLimit && (
+          <div className="mt-3 flex justify-center">
+            <Button variant="outline" size="sm" onClick={() => setTxLimit((prev) => prev + 20)}>
+              Show more ({transactions.length - txLimit} remaining)
+            </Button>
+          </div>
+        )}
       </section>
       {selected && (() => { const f = overview.fleet.find(f => f.id === selected); return f ? <AircraftDetails aircraft={f.id} registration={f.registration} baseRate={Number(f.type?.weekly_rate ?? f.weekly_rate)} renewalDiscount={Number(overview.rules.renewal_discount)} onClose={() => setSelected(null)} /> : null; })()}
       <Dialog open={restructure} onOpenChange={open => { if (!recovering) setRestructure(open); }}><DialogContent><DialogTitle>Controlled company restructuring</DialogTitle><DialogDescription>All aircraft will be returned or liquidated at their recorded purchase value. All FBOs will close without refunds. Cash will restart at the current starting-capital setting; company identity and transaction history remain. Finish or cancel active flights first.</DialogDescription><label className="text-sm">Type RESTRUCTURE to confirm<Input aria-label="Restructuring confirmation" value={confirmation} onChange={e => setConfirmation(e.target.value)} className="mt-2" /></label><div className="flex justify-end gap-3"><Button variant="outline" disabled={recovering} onClick={() => setRestructure(false)}>Cancel</Button><Button variant="destructive" disabled={recovering || confirmation !== "RESTRUCTURE"} onClick={async () => { setRecovering(true); try { await recover({ data: { action: "restructure", confirmation: "RESTRUCTURE" } }); setRestructure(false); setConfirmation(""); await qc.invalidateQueries(); toast.success("Company restructured — history retained"); } catch (e) { toast.error(e instanceof Error ? displayTerminology(e.message) : "Restructuring failed"); } finally { setRecovering(false); } }}>Confirm restructuring</Button></div></DialogContent></Dialog>
