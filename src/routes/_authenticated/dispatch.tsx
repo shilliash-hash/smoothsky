@@ -121,6 +121,7 @@ function Dispatch() {
   const [industryOnly, setIndustryOnly] = useState(false);
   const [quoteResult, setQuoteResult] = useState<{ key: string; context: string; value: Quote } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [opsLimit, setOpsLimit] = useState(10);
   const webSimAllowed = d.rules["web_simulation_enabled"] === true;
   const [simulation, setSimulation] = useState(webSimAllowed);
   useEffect(() => { if (!webSimAllowed) setSimulation(false); }, [webSimAllowed]);
@@ -559,7 +560,8 @@ function Dispatch() {
         </span>
         <p className="mt-2 text-xs text-muted-foreground">Unstarted dispatches auto-recall after {String(d.rules["dispatch_timeout_hours"] ?? 3)} h without ACARS activity for {String(d.rules["dispatch_telemetry_grace_minutes"] ?? 30)} min. Departed, en-route and diverted flights are never auto-recalled.</p>
         <div className="mt-3 divide-y divide-border border-y border-border">
-          {d.flights.map((f) => {
+          {d.flights.slice(0, opsLimit).map((f) => {
+
             const details = activeFlightDetailMap.get(f.id);
             const telemetry = details?.telemetry ?? null;
             const estimate = details?.estimate ?? null;
@@ -648,6 +650,13 @@ function Dispatch() {
           {d.flights.length === 0 && (
             <p className="py-8 text-muted-foreground">No flights dispatched yet.</p>
           )}
+                  {d.flights.length > opsLimit && (
+          <div className="mt-3 flex justify-center">
+            <Button variant="outline" size="sm" onClick={() => setOpsLimit((prev) => prev + 10)}>
+              Show more ({d.flights.length - opsLimit} remaining)
+            </Button>
+          </div>
+        )}
         </div>
       </section>
     </AppShell>
