@@ -28,7 +28,7 @@ export function AppShell({
   // Authorization comes from user_roles, never from company ownership.
   const { data: isAdmin } = useQuery(adminAccessQuery);
   const loadPilot = useServerFn(getPilotProfile);
-  const { data: pilot } = useQuery({ queryKey: ["pilot-profile"], queryFn: () => loadPilot(), staleTime: 60_000, refetchInterval: 90_000 });
+  const { data: pilot } = useQuery({ queryKey: ["pilot-profile"], queryFn: () => loadPilot(), staleTime: 15 * 60_000, refetchInterval: false });
   const [now, setNow] = useState(0);
   useEffect(() => { setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(t); }, []);
   const online = acarsOnline(pilot?.lastSeen, now);
