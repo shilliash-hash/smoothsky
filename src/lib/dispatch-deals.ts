@@ -30,8 +30,8 @@ export function useDispatchDeals(aircraftId: string | undefined, originIcao: str
   const result = useQuery({
     queryKey: ["dispatch-deals", aircraftId, originIcao, tiers.join(","), query.length >= MIN_SEARCH_CHARS ? query : "", cargoKg, allCargo, rulesKey, passengers, targetFuel],
     enabled: !!aircraftId && tiers.length > 0,
-    staleTime: 15_000,
-    refetchInterval: 30_000,
+    staleTime: 5 * 60_000,
+    refetchInterval: false,
     refetchIntervalInBackground: false,
     queryFn: async (): Promise<DestinationDeal[]> => {
       if (!aircraftId) return [];
