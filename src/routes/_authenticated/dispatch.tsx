@@ -387,13 +387,7 @@ function Dispatch() {
                 onKeyDown={(e) => { if (e.key === "Enter") handleUpdateRoutes(); }}
                 placeholder="ICAO, airport or city"
               />
-              <div className="mt-3"><TierPills tiers={tiers} onChange={setTiers} /></div>
-              <div className="mt-3 flex items-center gap-2">
-                <Button size="sm" variant={isFilterDirty ? "default" : "outline"} disabled={cooldownSeconds > 0} onClick={handleUpdateRoutes}>
-                  <RefreshCw className="h-3 w-3" />{isFilterDirty ? "Apply filters" : "Update routes"}{cooldownSeconds > 0 ? ` (${cooldownSeconds}s)` : ""}
-                </Button>
-                <InfoHint label="Route list">The route list is a passenger-only estimate frozen until you update it. Fuel and payload changes re-price only the selected route.</InfoHint>
-              </div>
+                            <div className="mt-3"><TierPills tiers={tiers} onChange={setTiers} /></div>
               <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Income metric">
                 <Button size="sm" variant={metric === "total" ? "default" : "outline"} aria-pressed={metric === "total"} onClick={() => setMetric("total")}>Ⓢ Total Net</Button>
                 <Button size="sm" variant={metric === "bh" ? "default" : "outline"} aria-pressed={metric === "bh"} onClick={() => setMetric("bh")}>Ⓢ/BH</Button>
@@ -403,15 +397,21 @@ function Dispatch() {
                 <Button size="sm" variant={dealSort === "best" ? "default" : "outline"} aria-pressed={dealSort === "best"} onClick={() => setDealSort("best")}><TrendingUp className="h-3 w-3" />Best Deals</Button>
                 <Button size="sm" variant={dealSort === "nearest" ? "default" : "outline"} aria-pressed={dealSort === "nearest"} onClick={() => setDealSort("nearest")}><Navigation className="h-3 w-3" />Nearest</Button>
                 <Button size="sm" variant={industryOnly ? "default" : "outline"} aria-pressed={industryOnly} onClick={() => setIndustryOnly(value => !value)}><Package className="h-3 w-3" />Industry Match</Button>
-                
                 <InfoHint label="Passenger and freight route signals">
                   <p><span className="text-amber">◆ PAX Top Route</span> marks the strongest zero-cargo passenger estimate when it leads the next route by at least 15%. It stays independent of PAX/cargo sliders and sorting.</p>
                   <p><span className="text-primary">▣ Industry Match</span> means the destination imports an origin export. The filter shows only these routes; specialist cargo can earn a demand-scaled bonus.</p>
                   <p><span className="text-primary">💧 Tankering Advantage</span> — fuel is cheaper at origin than at the destination; carrying extra fuel avoids expensive refueling on your next leg. <span className="text-amber">Amber drop</span> — no fuel service at destination for this aircraft type. Drops appear automatically on route cards.</p>
                   <p>Passenger ticket sales remain the core income in Commercial mode. Freight is an optional boost, not a requirement for a profitable route.</p>
                 </InfoHint>
-                {(deals.isFetching || deals.searchPending) && <span className="text-xs text-muted-foreground" role="status">Updating…</span>}
+                <div className="ml-auto flex items-center gap-2">
+                  {(deals.isFetching || deals.searchPending) && <span className="text-xs text-muted-foreground" role="status">Updating…</span>}
+                  <Button size="sm" variant={isFilterDirty ? "default" : "outline"} disabled={cooldownSeconds > 0} onClick={handleUpdateRoutes}>
+                    <RefreshCw className={`h-3 w-3 ${cooldownSeconds > 0 ? "animate-spin" : ""}`} />{isFilterDirty ? "Apply filters" : "Update routes"}{cooldownSeconds > 0 ? ` (${cooldownSeconds}s)` : ""}
+                  </Button>
+                  <InfoHint label="Route list">The route list is a passenger-only estimate frozen until you update it. Fuel and payload changes re-price only the selected route.</InfoHint>
+                </div>
               </div>
+
               <div aria-label="Destination results" aria-busy={deals.isFetching || deals.searchPending} className="mt-3 max-h-[440px] overflow-y-auto divide-y divide-border">
                 {destinations.map((a) => (
                   <Button
