@@ -377,15 +377,16 @@ function Dispatch() {
             </Link>
           </Button>
           <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Show Dispatch Quick Guide"
-            title="Show Dispatch Quick Guide"
-            onClick={handleShowTips}
-          >
-            <CircleHelp className="h-4 w-4" />
-          </Button>
+  type="button"
+  variant="outline"
+  aria-label={tipsHidden ? "Show Dispatch Quick Guide" : "Hide Dispatch Quick Guide"}
+  title={tipsHidden ? "Show Dispatch Quick Guide" : "Hide Dispatch Quick Guide"}
+  className="border-amber/60 bg-amber/10 text-amber hover:bg-amber/20 hover:text-amber"
+  onClick={() => (tipsHidden ? handleShowTips() : handleHideTips())}
+>
+  <CircleHelp className="h-4 w-4" />
+  <span className="readout text-xs font-semibold tracking-wider">GUIDE</span>
+</Button>
         </div>
       </div>
       {!tipsHidden && (
