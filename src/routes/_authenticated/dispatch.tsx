@@ -488,10 +488,11 @@ function Dispatch() {
                 </InfoHint>
                 <div className="ml-auto flex items-center gap-2">
                   {(deals.isFetching || deals.searchPending) && <span className="text-xs text-muted-foreground" role="status">Updating…</span>}
+                  <InfoHint label="Route list">The route list is a passenger-only estimate frozen until you update it. Fuel and payload changes re-price only the selected route.</InfoHint>
                   <Button size="sm" variant={isFilterDirty ? "default" : "outline"} disabled={cooldownSeconds > 0} onClick={handleUpdateRoutes}>
                     <RefreshCw className={`h-3 w-3 ${cooldownSeconds > 0 ? "animate-spin" : ""}`} />{isFilterDirty ? "Apply filters" : "Update routes"}{cooldownSeconds > 0 ? ` (${cooldownSeconds}s)` : ""}
                   </Button>
-                  <InfoHint label="Route list">The route list is a passenger-only estimate frozen until you update it. Fuel and payload changes re-price only the selected route.</InfoHint>
+                  
                 </div>
               </div>
 
