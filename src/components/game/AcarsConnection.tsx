@@ -12,7 +12,7 @@ export function AcarsConnection() {
   const load = useServerFn(getPilotProfile);
   const regen = useServerFn(regenerateAcarsKey);
   const qc = useQueryClient();
-  const { data } = useQuery({ queryKey: ["pilot-profile"], queryFn: () => load(), refetchInterval: 30_000 });
+  const { data } = useQuery({ queryKey: ["pilot-profile"], queryFn: () => load(), staleTime: 5 * 60_000, refetchInterval: false });
   const [show, setShow] = useState(false);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
