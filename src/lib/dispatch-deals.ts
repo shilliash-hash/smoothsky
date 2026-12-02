@@ -57,8 +57,8 @@ export function useDestinationAlternatives(aircraftId: string | undefined, origi
   return useQuery({
     queryKey: ["dispatch-alternatives", aircraftId, originIcao, target, tiers.join(","), cargoKg, allCargo, rulesKey, passengers, targetFuel],
     enabled: !!aircraftId && !!target && tiers.length > 0,
-    staleTime: 15_000,
-    refetchInterval: 30_000,
+    staleTime: 5 * 60_000,
+    refetchInterval: false,
     refetchIntervalInBackground: false,
     queryFn: async (): Promise<DestinationAlternative[]> => {
       if (!aircraftId || !target) return [];
