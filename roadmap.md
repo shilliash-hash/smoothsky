@@ -1,5 +1,9 @@
 # Roadmap
 
+## Dispatch Quick Guide — Etap 2
+- [x] Add an SSR-safe three-step Master–Detail guide with Next/Done, persistent Hide tips and a header help button; browser storage only, no SQL or game-logic changes.
+- [ ] Manual signed-in visual and interaction check remains with the user; no automated browser checks.
+
 ## Egress optimization — 49,000-airport production catalogue
 - [x] Add a global two-minute idle guard through TanStack Query focusManager; pause every polling query while idle or hidden and resume on activity.
 - [x] Replace full-catalogue Onboarding and Crew reads with debounced, server-side searches capped at 25 airports.

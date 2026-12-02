@@ -4,7 +4,7 @@ import { useQuery, useSuspenseQuery, useQueryClient } from "@tanstack/react-quer
 import { useServerFn } from "@tanstack/react-start";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import type { RouteWaypoint } from "@/lib/route-waypoints";
-import { Plane, Play, Check, X, Radar, TrendingUp, Navigation, Diamond, Package, Droplet, RefreshCw } from "lucide-react";
+import { Plane, Play, Check, X, Radar, TrendingUp, Navigation, Diamond, Package, Droplet, RefreshCw, CircleHelp } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/game/AppShell";
 import { Button } from "@/components/ui/button";
@@ -45,6 +45,21 @@ import { ContinuationFuelNotice } from '@/components/game/ContinuationFuelNotice
 import { RecallFlightButton } from '@/components/game/RecallFlightButton';
 const RoutePreviewMap = lazy(() => import("@/components/game/RoutePreviewMap"));
 const DispatchMiniMap = lazy(() => import("@/components/game/DispatchMiniMap"));
+const DISPATCH_TIPS_KEY = "smoothsky_dispatch_tips_hidden";
+const DISPATCH_GUIDE_STEPS = [
+  {
+    title: "Filter & Update",
+    body: "Set airport tiers or search ICAO, then click Update routes to refresh the list.",
+  },
+  {
+    title: "Select a Route",
+    body: "Click an airport on the left (or the map) to open its detailed planning panel.",
+  },
+  {
+    title: "Fine-tune & Dispatch",
+    body: "Adjust PAX, cargo and fuel sliders (updates only this specific flight), then dispatch.",
+  },
+] as const;
 import { dispatchMaintenanceBlock } from '@/lib/maintenance';
 import { canDispatchPayload, commercialRangeError, flightModePayload, flightModeRange, type FlightMode } from '@/lib/flight-mode';
 import { activeFlightDetailsQuery } from '@/lib/flight-details';
@@ -123,6 +138,8 @@ function Dispatch() {
   const [metric, setMetric] = useDispatchMetricPreference();
   const [dealSort, setDealSort] = useState<DealSort>("best");
   const [industryOnly, setIndustryOnly] = useState(false);
+  const [tipsHidden, setTipsHidden] = useState(true);
+  const [guideStep, setGuideStep] = useState(1);
   const [quoteResult, setQuoteResult] = useState<{ key: string; context: string; value: Quote } | null>(null);
   const [busy, setBusy] = useState(false);
   const [opsLimit, setOpsLimit] = useState(10);
@@ -197,6 +214,33 @@ function Dispatch() {
   }, [targetFuel]);
   useEffect(() => { setTargetFuel(null); setTargetQuoteFuel(null); }, [selected?.id, destination]);
   useEffect(() => { setPassengers(null); setQuotePassengers(null); setCargoKg(0); setCargoQuoteKg(0); }, [selected?.id]);
+  useEffect(() => {
+    try {
+      setTipsHidden(localStorage.getItem(DISPATCH_TIPS_KEY) === "true");
+    } catch {
+      setTipsHidden(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (destination) setGuideStep(3);
+  }, [destination]);
+  const handleHideTips = () => {
+    setTipsHidden(true);
+    try {
+      localStorage.setItem(DISPATCH_TIPS_KEY, "true");
+    } catch {
+      // The guide can still be dismissed for this visit when browser storage is unavailable.
+    }
+  };
+  const handleShowTips = () => {
+    setGuideStep(destination ? 3 : 1);
+    setTipsHidden(false);
+    try {
+      localStorage.removeItem(DISPATCH_TIPS_KEY);
+    } catch {
+      // Showing the guide does not depend on browser storage being available.
+    }
+  };
   useEffect(() => {
     if (!pendingRamp || !quote?.tank) return;
     const gal = simbriefRampToGallons(pendingRamp.value, pendingRamp.unit, fuelDensity);
@@ -325,13 +369,51 @@ function Dispatch() {
           <p className="readout text-xs uppercase text-amber">Operations · Flight planning</p>
           <h1 className="mt-1 text-3xl font-semibold">Dispatch</h1>
         </div>
-        <Button asChild variant="outline">
-          <Link to="/radar">
-            <Radar className="h-4 w-4" />
-            Open radar
-          </Link>
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button asChild variant="outline">
+            <Link to="/radar">
+              <Radar className="h-4 w-4" />
+              Open radar
+            </Link>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Show Dispatch Quick Guide"
+            title="Show Dispatch Quick Guide"
+            onClick={handleShowTips}
+          >
+            <CircleHelp className="h-4 w-4" />
+          </Button>
+        </div>
       </div>
+      {!tipsHidden && (
+        <section aria-label="Dispatch Quick Guide" aria-live="polite" className="mt-5 border border-primary/30 bg-panel px-4 py-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="readout text-xs uppercase text-primary">Dispatch Quick Guide</p>
+                <span className="readout text-[10px] uppercase text-muted-foreground">Step {guideStep} of {DISPATCH_GUIDE_STEPS.length}</span>
+              </div>
+              <p className="mt-2 text-sm"><span className="readout text-amber">{guideStep}. {DISPATCH_GUIDE_STEPS[guideStep - 1]?.title}</span> — {DISPATCH_GUIDE_STEPS[guideStep - 1]?.body}</p>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {guideStep < DISPATCH_GUIDE_STEPS.length ? (
+                <Button size="sm" variant="outline" onClick={() => setGuideStep(step => Math.min(DISPATCH_GUIDE_STEPS.length, step + 1))}>Next</Button>
+              ) : (
+                <Button size="sm" variant="outline" onClick={handleHideTips}>Done</Button>
+              )}
+              <Button size="sm" variant="ghost" onClick={handleHideTips}>Hide tips</Button>
+            </div>
+          </div>
+          <div className="mt-3 flex gap-1.5" aria-hidden="true">
+            {DISPATCH_GUIDE_STEPS.map((step, index) => (
+              <span key={step.title} className={`h-0.5 w-8 ${index + 1 === guideStep ? "bg-primary" : "bg-border"}`} />
+            ))}
+          </div>
+        </section>
+      )}
       {simulationControlsVisible(webSimAllowed, isAdmin) && <div className="mt-5 flex flex-wrap items-center gap-4 border-y border-border py-3">
         <label className="flex items-center gap-2 text-sm"><Switch checked={simulationEnabled} onCheckedChange={setSimulation} disabled={!webSimAllowed} />Simulation without ACARS</label>
         <span className="readout text-xs text-amber">{!webSimAllowed ? "ACARS LIVE MODE · web simulation disabled by administrator" : simulationEnabled ? `WEB TEST · ${String(d.rules["simulation_time_scale"])}×` : "ACARS LIVE MODE"}</span>
