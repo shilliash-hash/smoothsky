@@ -33,7 +33,7 @@ function Crew() {
   const qc = useQueryClient();
   const load = useServerFn(getPilotOps);
   const act = useServerFn(pilotFlight);
-  const { data: ops, refetch } = useQuery({ queryKey: ["pilot-ops"], queryFn: () => load(), refetchInterval: 15_000, refetchIntervalInBackground: false });
+  const { data: ops, refetch } = useQuery({ queryKey: ["pilot-ops"], queryFn: () => load(), staleTime: 5 * 60_000, refetchInterval: false, refetchIntervalInBackground: false });
   const [selectedId, setSelectedId] = useState("");
   const [destination, setDestination] = useState("");
   const [filter, setFilter] = useState("");
