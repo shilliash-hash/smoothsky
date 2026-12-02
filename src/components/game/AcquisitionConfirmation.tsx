@@ -49,8 +49,8 @@ function DeliveryPicker({ type, home, value, disabled, onChange }: { type: strin
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   useEffect(() => { const t = setTimeout(() => setDebounced(query.trim()), 250); return () => clearTimeout(t); }, [query]);
-  const bases = useQuery({ queryKey: ['spot-delivery', type, ''], queryFn: () => fetchOptions({ data: { type, query: '' } }), staleTime: 60_000, refetchInterval: 60_000 });
-  const search = useQuery({ queryKey: ['spot-delivery', type, debounced], queryFn: () => fetchOptions({ data: { type, query: debounced } }), enabled: debounced.length >= 2, staleTime: 60_000 });
+  const bases = useQuery({ queryKey: ['spot-delivery', type, ''], queryFn: () => fetchOptions({ data: { type, query: '' } }), staleTime: 5 * 60_000, refetchInterval: false });
+  const search = useQuery({ queryKey: ['spot-delivery', type, debounced], queryFn: () => fetchOptions({ data: { type, query: debounced } }), enabled: debounced.length >= 2, staleTime: 5 * 60_000 });
   const baseList = (bases.data ?? []).filter(o => o.zone !== 'EXTENDED').sort((a, b) => (a.zone === 'MAIN' ? -1 : 0) - (b.zone === 'MAIN' ? -1 : 0));
   useEffect(() => { if (!value) { const main = baseList.find(o => o.zone === 'MAIN') ?? baseList[0]; if (main) onChange(main); } }, [value, baseList, onChange]);
   const results = (debounced.length >= 2 ? search.data ?? [] : (bases.data ?? []).filter(o => o.zone === 'EXTENDED').slice(0, 8));
