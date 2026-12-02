@@ -4,7 +4,7 @@ import { useQuery, useSuspenseQuery, useQueryClient } from "@tanstack/react-quer
 import { useServerFn } from "@tanstack/react-start";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import type { RouteWaypoint } from "@/lib/route-waypoints";
-import { Plane, Play, Check, X, Radar, TrendingUp, Navigation, Diamond, Package, Droplet } from "lucide-react";
+import { Plane, Play, Check, X, Radar, TrendingUp, Navigation, Diamond, Package, Droplet, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/game/AppShell";
 import { Button } from "@/components/ui/button";
@@ -116,6 +116,10 @@ function Dispatch() {
   const numberValid = flightNumberSchema.safeParse(flightNumber ?? d.nextFlightNumber ?? "").success;
   const [filter, setFilter] = useState("");
   const [explicitTiers, setTiers] = useState<number[] | null>(null);
+  // Route list is frozen on committed filters; payload sliders only re-quote the selected route.
+  const [committedFilter, setCommittedFilter] = useState("");
+  const [committedExplicitTiers, setCommittedExplicitTiers] = useState<number[] | null>(null);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [metric, setMetric] = useDispatchMetricPreference();
   const [dealSort, setDealSort] = useState<DealSort>("best");
   const [industryOnly, setIndustryOnly] = useState(false);
@@ -141,6 +145,8 @@ function Dispatch() {
     d.fleet.find((f) => f.id === aircraft) ?? d.fleet.find((f) => f.status === "AVAILABLE");
   const origin = d.airports.find((a) => a.icao === selected?.location_icao);
   const tiers = dispatchAirportTiers(selected?.type?.tier ?? 1, explicitTiers);
+  const committedTiers = dispatchAirportTiers(selected?.type?.tier ?? 1, committedExplicitTiers);
+  const isFilterDirty = filter !== committedFilter || JSON.stringify(explicitTiers) !== JSON.stringify(committedExplicitTiers);
   const marketDay = Math.floor(now / 300_000);
   const rulesKey = JSON.stringify([d.rules, d.bases, overview.rules, marketDay]);
   const usableRangePct = 1;
@@ -229,9 +235,25 @@ function Dispatch() {
     };
   }, [selected?.id, selected?.status, destination, action, quoteKey]);
   const availableAircraftId = selected?.status === "AVAILABLE" ? selected.id : undefined;
-  const deals = useDispatchDeals(availableAircraftId, origin?.icao, tiers, filter, payload.cargoKg, payload.allCargo, rulesKey, quotePassengers, targetQuoteFuel);
-  // A separate zero-cargo commercial baseline keeps the passenger signal stable while payload sliders move.
-  const paxDeals = useDispatchDeals(availableAircraftId, origin?.icao, tiers, filter, 0, false, rulesKey, null, targetQuoteFuel);
+  const [listRulesKey, setListRulesKey] = useState(rulesKey);
+  // Passenger-only baseline list: also serves as the PAX Top Route reference (no duplicate query).
+  const deals = useDispatchDeals(availableAircraftId, origin?.icao, committedTiers, committedFilter, 0, false, listRulesKey, null, null);
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const t = setTimeout(() => setCooldownSeconds(s => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldownSeconds]);
+  const handleUpdateRoutes = () => {
+    if (cooldownSeconds > 0) return;
+    setListRulesKey(rulesKey);
+    if (isFilterDirty) {
+      setCommittedFilter(filter);
+      setCommittedExplicitTiers(explicitTiers);
+    } else {
+      void deals.refetch();
+    }
+    setCooldownSeconds(5);
+  };
   const originIndustry = useMemo(() => origin ? industryProfile(origin) : null, [origin]);
   const industryMatches = useMemo(() => {
     const matches = new Map<string, FreightCategory[]>();
@@ -247,16 +269,16 @@ function Dispatch() {
   }, [quote?.fuel_market, destination]);
   const fuelRowFor = (icao: string) => (icao === selectedFuelRow?.icao ? selectedFuelRow : fuelRowFromDeal(dealsByIcao.get(icao)));
   const destinations = useMemo(() => {
-    const rows = tiers.length ? deals.data ?? [] : [];
+    const rows = committedTiers.length ? deals.data ?? [] : [];
     const industryRows = industryOnly ? rows.filter(row => (industryMatches.get(row.icao)?.length ?? 0) > 0) : rows;
     const visibleRows = industryRows;
     const ranked = visibleRows.map(row => ({ ...row, estimated_margin: dispatchMetricValue(row.estimated_margin, routeAirMinutes(row.distance_nm, selected?.type?.cruise_kts ?? 0), metric), original: row }));
     return sortDestinationDeals(ranked, dealSort).map(row => row.original);
-  }, [deals.data, dealSort, tiers.length, metric, selected?.type?.cruise_kts, industryOnly, industryMatches]);
-  const paxTopRoute = useMemo(() => passengerTopRoute((paxDeals.data ?? []).map(row => ({
+  }, [deals.data, dealSort, committedTiers.length, metric, selected?.type?.cruise_kts, industryOnly, industryMatches]);
+  const paxTopRoute = useMemo(() => passengerTopRoute((deals.data ?? []).map(row => ({
     ...row,
     estimated_margin: dispatchMetricValue(row.estimated_margin, routeAirMinutes(row.distance_nm, selected?.type?.cruise_kts ?? 0), metric),
-  }))), [paxDeals.data, metric, selected?.type?.cruise_kts]);
+  }))), [deals.data, metric, selected?.type?.cruise_kts]);
   const paxTopSet = useMemo(() => new Set(paxTopRoute ? [paxTopRoute] : []), [paxTopRoute]);
   const selectedDestination = deals.data?.find(a => a.icao === destination) ?? d.airports.find(a => a.icao === destination) ?? null;
   const selectedMatches = originIndustry && selectedDestination
@@ -362,9 +384,16 @@ function Dispatch() {
                 aria-label="Search destinations"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") handleUpdateRoutes(); }}
                 placeholder="ICAO, airport or city"
               />
               <div className="mt-3"><TierPills tiers={tiers} onChange={setTiers} /></div>
+              <div className="mt-3 flex items-center gap-2">
+                <Button size="sm" variant={isFilterDirty ? "default" : "outline"} disabled={cooldownSeconds > 0} onClick={handleUpdateRoutes}>
+                  <RefreshCw className="h-3 w-3" />{isFilterDirty ? "Apply filters" : "Update routes"}{cooldownSeconds > 0 ? ` (${cooldownSeconds}s)` : ""}
+                </Button>
+                <InfoHint label="Route list">The route list is a passenger-only estimate frozen until you update it. Fuel and payload changes re-price only the selected route.</InfoHint>
+              </div>
               <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Income metric">
                 <Button size="sm" variant={metric === "total" ? "default" : "outline"} aria-pressed={metric === "total"} onClick={() => setMetric("total")}>Ⓢ Total Net</Button>
                 <Button size="sm" variant={metric === "bh" ? "default" : "outline"} aria-pressed={metric === "bh"} onClick={() => setMetric("bh")}>Ⓢ/BH</Button>
@@ -381,7 +410,7 @@ function Dispatch() {
                   <p><span className="text-primary">💧 Tankering Advantage</span> — fuel is cheaper at origin than at the destination; carrying extra fuel avoids expensive refueling on your next leg. <span className="text-amber">Amber drop</span> — no fuel service at destination for this aircraft type. Drops appear automatically on route cards.</p>
                   <p>Passenger ticket sales remain the core income in Commercial mode. Freight is an optional boost, not a requirement for a profitable route.</p>
                 </InfoHint>
-                {(deals.isFetching || deals.searchPending || paxDeals.isFetching) && <span className="text-xs text-muted-foreground" role="status">Updating…</span>}
+                {(deals.isFetching || deals.searchPending) && <span className="text-xs text-muted-foreground" role="status">Updating…</span>}
               </div>
               <div aria-label="Destination results" aria-busy={deals.isFetching || deals.searchPending} className="mt-3 max-h-[440px] overflow-y-auto divide-y divide-border">
                 {destinations.map((a) => (
@@ -417,7 +446,7 @@ function Dispatch() {
                 )}
               </div>
               <div className="mt-4">
-                <DestinationAlternatives aircraftId={selected?.id} originIcao={origin?.icao} target={destination} tiers={tiers} cargoKg={payload.cargoKg} allCargo={payload.allCargo} rulesKey={rulesKey} passengers={quotePassengers} targetFuel={targetQuoteFuel} metric={metric} cruiseKts={selected?.type?.cruise_kts ?? 0} selectedMinutes={quote?.minutes ?? null} selectedMargin={payloadPending ? null : quote?.net ?? null} onSelect={setDestination} />
+                <DestinationAlternatives aircraftId={selected?.id} originIcao={origin?.icao} target={destination} tiers={committedTiers} cargoKg={0} allCargo={false} rulesKey={listRulesKey} passengers={null} targetFuel={null} metric={metric} cruiseKts={selected?.type?.cruise_kts ?? 0} selectedMinutes={quote?.minutes ?? null} selectedMargin={payloadPending ? null : quote?.net ?? null} onSelect={setDestination} />
               </div>
             </section>
             <section className="border-t border-border pt-4 lg:border-t-0 lg:pt-0">
