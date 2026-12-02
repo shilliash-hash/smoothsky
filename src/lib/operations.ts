@@ -9,10 +9,16 @@ export const operationsQuery = queryOptions({
     if (!r) throw new Error("Operations data unavailable");
     return r;
   },
-  staleTime: 15000,
-  refetchInterval: 15000,
+  staleTime: 60_000,
+  refetchInterval: (query) =>
+    query.state.data?.flights?.some((f) =>
+      ["DISPATCHED", "EN_ROUTE", "DIVERTED"].includes(f.status),
+    )
+      ? 30_000
+      : false,
   refetchIntervalInBackground: false,
 });
+
 export type Operations = Awaited<ReturnType<typeof getOperations>>;
 export type Airport = Operations["airports"][number];
 export type Flight = Operations["flights"][number];
