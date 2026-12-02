@@ -1,4 +1,4 @@
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -40,6 +40,7 @@ function Market() {
   const action = useServerFn(leaseAction);
   const buy = useServerFn(purchaseAircraft);
   const rent = useServerFn(rentAircraft);
+  const navigate = useNavigate();
   const { data: career } = useSuspenseQuery(rentalCareerQuery);
   const { data: registrationRules } = useSuspenseQuery(registrationRulesQuery);
   const [mode, setMode] = useState<AcquisitionMode>("lease");
@@ -79,11 +80,19 @@ function Market() {
     setBusy(purchaseType.id);
     try {
       if (mode === 'lease') await action({ data: { action: 'sign', type: purchaseType.id, weeks } });
-      else if (mode === 'rent') await rent({ data: { type: purchaseType.id, registration, ...(delivery ? { airport: delivery.icao } : {}) } });
+      else if (mode === 'rent') {
+        const rented: unknown = await rent({ data: { type: purchaseType.id, registration, ...(delivery ? { airport: delivery.icao } : {}) } });
+        const rentalId = typeof rented === 'string' ? rented : rented && typeof rented === 'object' && 'id' in rented && typeof (rented as { id: unknown }).id === 'string' ? (rented as { id: string }).id : null;
+        setPurchasing(null);
+        await qc.invalidateQueries();
+        toast.success(`Single-flight rental delivered to ${delivery?.icao ?? 'your home base'}`);
+        void navigate({ to: '/dispatch', search: rentalId ? { aircraft: rentalId } : {} } as never);
+        return;
+      }
       else await buy({ data: { type: purchaseType.id, registration } });
       setPurchasing(null);
       await qc.invalidateQueries();
-      toast.success(mode === 'rent' ? `Single-flight rental delivered to ${delivery?.icao ?? 'your home base'}` : mode === 'lease' ? 'Lease signed — aircraft at your home base' : 'Aircraft purchased — delivered to your home base');
+      toast.success(mode === 'lease' ? 'Lease signed — aircraft at your home base' : 'Aircraft purchased — delivered to your home base');
     } catch (e) { toast.error(e instanceof Error ? e.message : 'Acquisition failed'); }
     finally { setBusy(null); }
   }

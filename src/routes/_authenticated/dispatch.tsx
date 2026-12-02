@@ -158,8 +158,10 @@ function Dispatch() {
   const simulationEnabled = simulation && webSimAllowed;
   const [quoteError, setQuoteError] = useState("");
   const [now, setNow] = useState(d.serverTime);
+  const activeSpotRental = d.fleet.find((f) => f.ownership === "RENTAL" && f.status === "AVAILABLE");
   const selected =
-    d.fleet.find((f) => f.id === aircraft) ?? d.fleet.find((f) => f.status === "AVAILABLE");
+    d.fleet.find((f) => f.id === aircraft) ?? activeSpotRental ?? d.fleet.find((f) => f.status === "AVAILABLE");
+  const selectedIsRental = selected?.ownership === "RENTAL";
   const origin = d.airports.find((a) => a.icao === selected?.location_icao);
   const tiers = dispatchAirportTiers(selected?.type?.tier ?? 1, explicitTiers);
   const committedTiers = dispatchAirportTiers(selected?.type?.tier ?? 1, committedExplicitTiers);
@@ -440,10 +442,21 @@ function Dispatch() {
             .filter((f) => f.status === "AVAILABLE" || f.id === selected?.id)
             .map((f) => (
               <option key={f.id} value={f.id}>
-                {f.registration} · {f.type?.model} · {f.location_icao}{f.status !== "AVAILABLE" ? ` · ${f.status.replaceAll("_", " ")}` : ""}
+                {f.ownership === "RENTAL" ? "[SPOT RENTAL] " : ""}{f.registration} · {f.type?.model} · {f.location_icao}{f.status !== "AVAILABLE" ? ` · ${f.status.replaceAll("_", " ")}` : ""}
               </option>
             ))}
         </select>
+        {activeSpotRental && !selectedIsRental && (
+          <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-sm border border-destructive/60 bg-destructive/10 p-3 text-sm text-destructive">
+            <span><strong>Unused Spot Rental:</strong> {activeSpotRental.registration} · {activeSpotRental.type?.model} at {activeSpotRental.location_icao} is waiting. Fly the aircraft you dispatch — the flight is settled for the selected airframe.</span>
+            <Button type="button" size="sm" variant="destructive" onClick={() => { setAircraft(activeSpotRental.id); setDestination(""); setFlightMode("commercial"); setCargoKg(0); setCargoQuoteKg(0); }}>Switch to Spot Rental</Button>
+          </div>
+        )}
+        {selectedIsRental && (
+          <div className="mt-3 rounded-sm border border-amber/60 bg-amber/10 p-3 text-sm text-amber">
+            <strong>SPOT RENTAL · 1 FLIGHT</strong> — {selected?.registration} · {selected?.type?.model}. This airframe is valid for a single flight and returns after arrival; load it in your simulator before connecting ACARS.
+          </div>
+        )}
         <div className="mt-3 flex flex-wrap gap-5 text-sm text-muted-foreground">
           <span>{origin?.name ?? "No available aircraft"}</span>
           <span>{ferry ? `${Math.floor(rangeNm)} NM ferry limit (100%) · empty repositioning` : `Max range ${Math.floor(rangeNm)} NM · payload & fuel bounded by MTOW`}</span>
