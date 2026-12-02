@@ -553,13 +553,13 @@ function Dispatch() {
                 </ClientOnly>
                 <p className="mt-1 text-[11px] text-muted-foreground">Visual only — prices and fuel use the direct distance.</p>
               </div>}
-              {!activeRoute && origin && <div className="mb-5">
-                <p className="mb-2 readout text-xs uppercase text-muted-foreground">{destination ? `${origin.icao} → ${destination} · great circle` : "Destinations map · click a pin to select"}</p>
-                <ClientOnly fallback={<div className="h-[300px] border border-border" />}>
-                  <Suspense fallback={<div className="h-[300px] border border-border" />}><DispatchMiniMap origin={origin} pins={destinations} top={paxTopSet} selected={destination} onSelect={setDestination} /></Suspense>
-                </ClientOnly>
-              </div>}
-              {origin && <FreightProfileCard origin={origin} destination={selectedDestination} market={quote?.freight_market ?? null} />}
+              {!activeRoute && origin && <div className="relative z-0 isolate mb-5">
+               <p className="mb-2 readout text-xs uppercase text-muted-foreground">{destination ? `${origin.icao} → ${destination} · great circle` : "Destinations map · click a pin to select"}</p>
+               <ClientOnly fallback={<div className="h-[300px] border border-border" />}>
+               <Suspense fallback={<div className="h-[300px] border border-border" />}><DispatchMiniMap origin={origin} pins={destinations} top={paxTopSet} selected={destination} onSelect={setDestination} /></Suspense>
+              </ClientOnly>
+               </div>}
+               {origin && <FreightProfileCard origin={origin} destination={selectedDestination} market={quote?.freight_market ?? null} />}
               <label htmlFor="flight-number" className="block text-xs uppercase text-muted-foreground">Flight number</label>
               <Input id="flight-number" className="mb-5 mt-2 readout" value={flightNumber ?? d.nextFlightNumber ?? ""} maxLength={12} onChange={(e) => setFlightNumber(e.target.value.toUpperCase())} aria-invalid={!numberValid} />
               {!numberValid && <p role="alert" className="mb-4 text-sm text-destructive">Flight number must contain 3–12 letters or digits and start with a letter.</p>}
