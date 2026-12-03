@@ -257,6 +257,7 @@ export type Database = {
           data_source: string
           development_level: number
           elevation_ft: number | null
+          freight_code: number
           fuel_100ll_available: boolean | null
           fuel_jeta_available: boolean | null
           has_water: boolean
@@ -280,6 +281,7 @@ export type Database = {
           data_source?: string
           development_level?: number
           elevation_ft?: number | null
+          freight_code?: number
           fuel_100ll_available?: boolean | null
           fuel_jeta_available?: boolean | null
           has_water?: boolean
@@ -302,6 +304,7 @@ export type Database = {
           data_source?: string
           development_level?: number
           elevation_ft?: number | null
+          freight_code?: number
           fuel_100ll_available?: boolean | null
           fuel_jeta_available?: boolean | null
           has_water?: boolean
