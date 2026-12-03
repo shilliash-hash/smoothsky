@@ -94,3 +94,28 @@ export function fuelRowFromDeal(d: { icao: string; tankering_savings_per_gal?: n
   if (!d || d.destination_fuel_available === undefined) return undefined;
   return { icao: d.icao, tankering_savings_per_gal: Number(d.tankering_savings_per_gal ?? 0), destination_fuel_available: !!d.destination_fuel_available };
 }
+
+/** Dispatch 2.0 Route Board: 30 hourly contracts per aircraft; cached until the next UTC hour (no polling). */
+export function useRouteBoard(aircraftId: string | undefined, originIcao: string | undefined, hourBucket: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ["route-board", aircraftId, originIcao, hourBucket],
+    enabled: enabled && !!aircraftId,
+    staleTime: Math.max(1_000, 3_600_000 - (Date.now() % 3_600_000)),
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    queryFn: async (): Promise<DestinationDeal[]> => {
+      if (!aircraftId) return [];
+      // RPC from supabase/migrations/0102_dispatch_2_route_board.sql (not yet in generated types).
+      const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: Error | null }>;
+      const { data, error } = await rpc.call(supabase, "get_route_board", { p_aircraft_id: aircraftId });
+      if (error) throw error;
+      return ((data ?? []) as { airport: unknown; distance_nm: number; is_fbo: boolean; estimated_revenue: number | null; estimated_margin: number | null; estimate_error: string | null }[]).map(row => ({
+        ...(row.airport as AirportRow),
+        distance_nm: Number(row.distance_nm), is_fbo: row.is_fbo,
+        estimated_revenue: row.estimated_revenue == null ? null : Number(row.estimated_revenue),
+        estimated_margin: row.estimated_margin == null ? null : Number(row.estimated_margin),
+        estimate_error: row.estimate_error ?? null,
+      }));
+    },
+  });
+}

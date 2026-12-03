@@ -22,7 +22,8 @@ import { fleetOverviewQuery } from "@/lib/fleet";
 import { fuelLabel, plannedFuel } from "@/lib/fleet-rules";
 import { flightNumberSchema } from "@/lib/flight-number";
 import { dispatchAirportTiers, passengerTopRoute, sortDestinationDeals, type DealSort } from "@/lib/dispatch-airports";
-import { useDispatchDeals, fuelRowFromDeal, fuelSignal, type FuelSignal, type FuelSignalRow } from "@/lib/dispatch-deals";
+import { useDispatchDeals, useRouteBoard, fuelRowFromDeal, fuelSignal, type FuelSignal, type FuelSignalRow } from "@/lib/dispatch-deals";
+import { boardCountdownLabel, msUntilNextUtcHour, sortRouteBoard, utcHourBucket } from "@/lib/route-board";
 import { DestinationAlternatives } from "@/components/game/DestinationAlternatives";
 import { RouteError } from "@/components/game/RouteError";
 import { TierPills } from "@/components/game/TierPills";
@@ -138,6 +139,13 @@ function Dispatch() {
   const [metric, setMetric] = useDispatchMetricPreference();
   const [dealSort, setDealSort] = useState<DealSort>("best");
   const [industryOnly, setIndustryOnly] = useState(false);
+  const [boardMode, setBoardMode] = useState<"board" | "adhoc">("board");
+  const [hourBucket, setHourBucket] = useState(() => utcHourBucket(Date.now()));
+  useEffect(() => {
+    // Single timer to the next full UTC hour; the board query key rotates, nothing polls.
+    const t = setTimeout(() => setHourBucket(utcHourBucket(Date.now())), msUntilNextUtcHour(Date.now()) + 500);
+    return () => clearTimeout(t);
+  }, [hourBucket]);
   const [tipsHidden, setTipsHidden] = useState(true);
   const [guideStep, setGuideStep] = useState(1);
   const [quoteResult, setQuoteResult] = useState<{ key: string; context: string; value: Quote } | null>(null);
@@ -283,7 +291,9 @@ function Dispatch() {
   const availableAircraftId = selected?.status === "AVAILABLE" ? selected.id : undefined;
   const [listRulesKey, setListRulesKey] = useState(rulesKey);
   // Passenger-only baseline list: also serves as the PAX Top Route reference (no duplicate query).
-  const deals = useDispatchDeals(availableAircraftId, origin?.icao, committedTiers, committedFilter, 0, false, listRulesKey, null, null);
+  const adhocDeals = useDispatchDeals(boardMode === "adhoc" ? availableAircraftId : undefined, origin?.icao, committedTiers, committedFilter, 0, false, listRulesKey, null, null);
+  const board = useRouteBoard(availableAircraftId, origin?.icao, hourBucket, boardMode === "board");
+  const deals = boardMode === "board" ? { ...board, searchPending: false } : adhocDeals;
   useEffect(() => {
     if (cooldownSeconds <= 0) return;
     const t = setTimeout(() => setCooldownSeconds(s => s - 1), 1000);
@@ -315,12 +325,16 @@ function Dispatch() {
   }, [quote?.fuel_market, destination]);
   const fuelRowFor = (icao: string) => (icao === selectedFuelRow?.icao ? selectedFuelRow : fuelRowFromDeal(dealsByIcao.get(icao)));
   const destinations = useMemo(() => {
+    if (boardMode === "board") {
+      const boardRows = industryOnly ? (deals.data ?? []).filter(row => (industryMatches.get(row.icao)?.length ?? 0) > 0) : deals.data ?? [];
+      return sortRouteBoard(boardRows, selected?.type?.cruise_kts ?? 0);
+    }
     const rows = committedTiers.length ? deals.data ?? [] : [];
     const industryRows = industryOnly ? rows.filter(row => (industryMatches.get(row.icao)?.length ?? 0) > 0) : rows;
     const visibleRows = industryRows;
     const ranked = visibleRows.map(row => ({ ...row, estimated_margin: dispatchMetricValue(row.estimated_margin, routeAirMinutes(row.distance_nm, selected?.type?.cruise_kts ?? 0), metric), original: row }));
     return sortDestinationDeals(ranked, dealSort).map(row => row.original);
-  }, [deals.data, dealSort, committedTiers.length, metric, selected?.type?.cruise_kts, industryOnly, industryMatches]);
+  }, [deals.data, dealSort, committedTiers.length, metric, selected?.type?.cruise_kts, industryOnly, industryMatches, boardMode]);
   const paxTopRoute = useMemo(() => passengerTopRoute((deals.data ?? []).map(row => ({
     ...row,
     estimated_margin: dispatchMetricValue(row.estimated_margin, routeAirMinutes(row.distance_nm, selected?.type?.cruise_kts ?? 0), metric),
@@ -474,6 +488,13 @@ function Dispatch() {
         selected?.status === "AVAILABLE" && (
           <div className="mt-6 grid gap-6 lg:grid-cols-[1.1fr_1fr]">
             <section>
+              <div className="mb-3 flex flex-wrap items-center gap-2" role="tablist" aria-label="Dispatch mode">
+                <Button size="sm" role="tab" aria-selected={boardMode === "board"} variant={boardMode === "board" ? "default" : "outline"} onClick={() => setBoardMode("board")}>Route Board (30)</Button>
+                <Button size="sm" role="tab" aria-selected={boardMode === "adhoc"} variant={boardMode === "adhoc" ? "default" : "outline"} onClick={() => setBoardMode("adhoc")}>Ad-hoc / Custom ICAO</Button>
+                {boardMode === "board" && <BoardCountdown />}
+              </div>
+              {boardMode === "board" && <p className="mb-3 text-xs text-muted-foreground">Contracts for this aircraft, sorted by real Ⓢ/BH with automatic load. Your selected route and its price stay frozen when the board rotates.</p>}
+              {boardMode === "adhoc" && <>
               <label htmlFor="destination-search" className="mb-2 block text-xs uppercase text-muted-foreground">Destinations</label>
               <Input
                 id="destination-search"
@@ -484,14 +505,16 @@ function Dispatch() {
                 placeholder="ICAO, airport or city"
               />
                             <div className="mt-3"><TierPills tiers={tiers} onChange={setTiers} /></div>
+              <p className="mt-2 text-xs text-amber">Ad-hoc routes use the same pricing. Hops under the short-hop threshold for this aircraft tier earn a linearly reduced fare.</p>
+              </>}
               <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Income metric">
                 <Button size="sm" variant={metric === "total" ? "default" : "outline"} aria-pressed={metric === "total"} onClick={() => setMetric("total")}>Ⓢ Total Net</Button>
                 <Button size="sm" variant={metric === "bh" ? "default" : "outline"} aria-pressed={metric === "bh"} onClick={() => setMetric("bh")}>Ⓢ/BH</Button>
                 <InfoHint label="Block hour estimate">Estimated contribution margin per block hour: airborne estimate + 18 min for ground operations. Weekly lease costs are excluded.</InfoHint>
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Destination sorting and freight filter">
-                <Button size="sm" variant={dealSort === "best" ? "default" : "outline"} aria-pressed={dealSort === "best"} onClick={() => setDealSort("best")}><TrendingUp className="h-3 w-3" />Best Deals</Button>
-                <Button size="sm" variant={dealSort === "nearest" ? "default" : "outline"} aria-pressed={dealSort === "nearest"} onClick={() => setDealSort("nearest")}><Navigation className="h-3 w-3" />Nearest</Button>
+                {boardMode === "adhoc" && <><Button size="sm" variant={dealSort === "best" ? "default" : "outline"} aria-pressed={dealSort === "best"} onClick={() => setDealSort("best")}><TrendingUp className="h-3 w-3" />Best Deals</Button>
+                <Button size="sm" variant={dealSort === "nearest" ? "default" : "outline"} aria-pressed={dealSort === "nearest"} onClick={() => setDealSort("nearest")}><Navigation className="h-3 w-3" />Nearest</Button></>}
                 <Button size="sm" variant={industryOnly ? "default" : "outline"} aria-pressed={industryOnly} onClick={() => setIndustryOnly(value => !value)}><Package className="h-3 w-3" />Industry Match</Button>
                 <InfoHint label="Passenger and freight route signals">
                   <p><span className="text-amber">◆ PAX Top Route</span> marks the strongest zero-cargo passenger estimate when it leads the next route by at least 15%. It stays independent of PAX/cargo sliders and sorting.</p>
@@ -501,10 +524,10 @@ function Dispatch() {
                 </InfoHint>
                 <div className="ml-auto flex items-center gap-2">
                   {(deals.isFetching || deals.searchPending) && <span className="text-xs text-muted-foreground" role="status">Updating…</span>}
-                  <InfoHint label="Route list">The route list is a passenger-only estimate frozen until you update it. Fuel and payload changes re-price only the selected route.</InfoHint>
+                  {boardMode === "adhoc" && <><InfoHint label="Route list">The route list is a passenger-only estimate frozen until you update it. Fuel and payload changes re-price only the selected route.</InfoHint>
                   <Button size="sm" variant={isFilterDirty ? "default" : "outline"} disabled={cooldownSeconds > 0} onClick={handleUpdateRoutes}>
                     <RefreshCw className={`h-3 w-3 ${cooldownSeconds > 0 ? "animate-spin" : ""}`} />{isFilterDirty ? "Apply filters" : "Update routes"}{cooldownSeconds > 0 ? ` (${cooldownSeconds}s)` : ""}
-                  </Button>
+                  </Button></>}
                   
                 </div>
               </div>
@@ -523,7 +546,7 @@ function Dispatch() {
                         <span className="readout text-primary">{a.icao}</span>
                         <span aria-label={`Airport tier ${a.size}`} className={cn(badgeVariants({ variant: "outline" }), "readout shrink-0 rounded-sm border-border bg-muted px-1.5 py-0 text-[10px] leading-4 text-muted-foreground")}>T{a.size}</span>
                         <RouteSignals paxTop={paxTopRoute === a.icao} categories={industryMatches.get(a.icao) ?? []} fuel={fuelSignal(fuelRowFor(a.icao))} savings={fuelRowFor(a.icao)?.tankering_savings_per_gal} />
-                        {a.is_fbo && <span className="text-[10px] text-primary">Company FBO</span>}
+                        {a.is_fbo && (boardMode === "board" ? <span className="readout rounded-sm border border-amber/60 bg-amber/10 px-1 text-[10px] text-amber">COMPANY NETWORK</span> : <span className="text-[10px] text-primary">Company FBO</span>)}
                       </span>
                       <span className="block whitespace-normal text-xs text-muted-foreground">
                         {a.name}{a.city && ` · ${a.city}`}
@@ -787,4 +810,10 @@ function Dispatch() {
       </section>
     </AppShell>
   );
+}
+
+function BoardCountdown() {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNowMs(Date.now()), 1000); return () => clearInterval(t); }, []);
+  return <span className="readout ml-auto text-xs text-muted-foreground" role="timer">Board refreshes in {boardCountdownLabel(nowMs)}</span>;
 }
