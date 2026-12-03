@@ -48,6 +48,7 @@ use the editor.
 - Radar metrics expose only aggregate airport activity and stock, never other companies' flight details; pagination covers the entire network.
 - Compute radar-wide supplies with set-based joins and one economy-settings read, not per-airport helper calls; this avoids statement timeouts across the full network.
 - Lease contracts store term/rate snapshots; authenticated SQL synchronizes due weekly ledger payments before operations, caps billing at expiry and excludes returned aircraft from active fleet limits.
+- Lease previews share a display-only progressive-rate helper; buyout valuation comes from an authenticated SQL quote and all confirmations use manage_lease — prevents inferred catalogue prices and client-side money changes.
 - Aircraft P&L aggregates the complete owner ledger by registration/flight reference and accrues lease cost across contract periods; refundable deposits are assets, not expenses.
 - Fuel mass uses editable fuel-specific densities and exact US-gallon/litre and pound/kg conversion constants; planned reserve is separate from billed consumption and never constitutes ACARS validation.
 - Country registration rules live in a read-only catalogue; acquisition serializes allocation and enforces a global normalized unique index, preserving old registrations for ledger references.

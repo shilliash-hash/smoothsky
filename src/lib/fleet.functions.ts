@@ -2,6 +2,47 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 
+export const LEASE_TERMS = [
+  { weeks: 1, pct: 0.05, label: '1w · 5%' },
+  { weeks: 2, pct: 0.06, label: '2w · 6%' },
+  { weeks: 3, pct: 0.07, label: '3w · 7%' },
+  { weeks: 4, pct: 0.09, label: '4w · 9%' },
+] as const;
+
+// Display-only mirror of sign_lease/manage_lease; SQL remains authoritative.
+export function progressiveLeaseRate(purchasePrice: number, weeks: number, fallbackRate: number) {
+  if (!Number.isInteger(weeks) || weeks < 1 || weeks > 52) return fallbackRate;
+  if (!Number.isFinite(purchasePrice) || purchasePrice <= 0) return fallbackRate;
+  const pct = LEASE_TERMS.find(term => term.weeks === weeks)?.pct ?? Math.round(0.0225 * weeks * 10_000) / 10_000;
+  const total = Math.round(purchasePrice * pct * 100) / 100;
+  return Math.round(total / weeks * 100) / 100;
+}
+
+const leaseBuyoutSchema = z.object({
+  catalog_price: z.number(),
+  airframe_hours: z.number().nullable().transform(value => value ?? 0),
+  depreciated_value: z.number(),
+  total_leased_weeks: z.number(),
+  loyalty_discount_pct: z.number(),
+  loyalty_discount_amount: z.number(),
+  discounted_value: z.number(),
+  deposit_credited: z.number().nullable().transform(value => value ?? 0),
+  cash_due: z.number(),
+  company_balance: z.number(),
+  can_afford: z.boolean(),
+  is_expired: z.boolean(),
+});
+export const quoteLeaseBuyout = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ aircraft: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    // CR-24 is deployed manually; keep the ungenerated RPC type local.
+    const rpc = context.supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const result = await rpc.call(context.supabase, "lease_buyout_quote", { p_aircraft: data.aircraft });
+    if (result.error) throw new Error(result.error.message);
+    return leaseBuyoutSchema.parse(result.data);
+  });
+
 export const getFleetOverview = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -20,16 +61,16 @@ export const getFleetOverview = createServerFn({ method: "POST" })
   });
 export const leaseAction = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ action: z.enum(["sign", "renew", "return"]), aircraft: z.string().uuid().optional(), type: z.string().optional(), weeks: z.number().int().min(1).max(52) }))
+  .inputValidator(z.object({ action: z.enum(["sign", "renew", "return", "buyout"]), aircraft: z.string().uuid().optional(), type: z.string().optional(), weeks: z.number().int().min(1).max(52).optional() }))
   .handler(async ({ data, context }) => {
     if (data.action === "sign") {
       if (!data.type) throw new Error("Aircraft type required");
-      const result = await context.supabase.rpc("sign_lease", { p_type: data.type, p_weeks: data.weeks });
+      const result = await context.supabase.rpc("sign_lease", { p_type: data.type, p_weeks: data.weeks ?? 4 });
       if (result.error) throw new Error(result.error.message);
       return result.data;
     }
     if (!data.aircraft) throw new Error("Aircraft required");
-    const result = await context.supabase.rpc("manage_lease", { p_aircraft: data.aircraft, p_action: data.action, p_weeks: data.weeks });
+    const result = await context.supabase.rpc("manage_lease", { p_aircraft: data.aircraft, p_action: data.action, p_weeks: data.weeks ?? 4 });
     if (result.error) throw new Error(result.error.message);
     return result.data;
   });
