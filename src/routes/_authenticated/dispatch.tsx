@@ -496,7 +496,7 @@ function Dispatch() {
               </form>
               {adhocConfirmed && adhocConfirmed === destination && quote && (
                 <div role="status" className="mt-3 rounded-sm border border-primary/60 bg-primary/10 p-3 text-sm text-primary">
-                  <p className="font-medium">Calculation finished — check and adjust PAX/cargo load in the right panel below.</p>
+                  <p className="font-medium">Calculation finished — check and adjust PAX/cargo and fuel load in the right panel below. Optionally you can import your Simbrief flight plan. Confirm/dispatch mission and have a great flight!</p>
                   <p className="readout mt-1 text-xs">{origin?.icao ?? "—"} → {destination} · {Math.round(quote.distance_nm)} NM · {Math.round(quote.minutes)} min · est. net {formatCr(quote.net)}</p>
                 </div>
               )}
