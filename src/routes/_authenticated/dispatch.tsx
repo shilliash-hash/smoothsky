@@ -128,7 +128,9 @@ function Dispatch() {
   const [route, setRoute] = useState<RouteWaypoint[] | null>(null);
   const [routeMode, setRouteMode] = useState<"route" | "direct">("route");
   const numberValid = flightNumberSchema.safeParse(flightNumber ?? d.nextFlightNumber ?? "").success;
-  const [adhocIcao, setAdhocIcao] = useState(search["destination"] ?? "");
+  const [adhocIcao, setAdhocIcao] = useState("");
+  const [adhocRequested, setAdhocRequested] = useState<string | null>(null);
+  const [adhocConfirmed, setAdhocConfirmed] = useState<string | null>(null);
   const [metric, setMetric] = useDispatchMetricPreference();
   const [industryOnly, setIndustryOnly] = useState(false);
   const [boardMode, setBoardMode] = useState<"board" | "adhoc">("board");
@@ -181,6 +183,14 @@ function Dispatch() {
   const confirmedQuote = quoteResult?.context === quoteContext ? quoteResult.value : null;
   const planning = confirmedQuote ? payloadPlanning(confirmedQuote, flightMode, passengers, cargoKg, targetFuel) : null;
   const quote = planning?.quote ?? confirmedQuote;
+  useEffect(() => {
+    if (adhocRequested && confirmedQuote && destination === adhocRequested) {
+      toast.success("Calculation finished — check and adjust PAX/cargo load in the right panel below.");
+      setAdhocConfirmed(adhocRequested);
+      setAdhocRequested(null);
+    }
+  }, [adhocRequested, confirmedQuote, destination]);
+  const myActiveFlight = d.flights.find(f => !f.pilot_mode && (f.status === "DISPATCHED" || f.status === "EN_ROUTE" || f.status === "DIVERTED")) ?? null;
   const payloadPending = cargoKg !== cargoQuoteKg || passengers !== quotePassengers || targetFuel !== targetQuoteFuel || quoteResult?.key !== quoteKey;
   const rangeNm = selected?.type?.range_nm ?? 0;
   const payloadRange = flightModeRange("commercial", rangeNm, usableRangePct);
@@ -430,13 +440,18 @@ function Dispatch() {
         >
           <option value="">Select aircraft</option>
           {d.fleet
-            .filter((f) => f.status === "AVAILABLE" || f.id === selected?.id)
             .map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.ownership === "RENTAL" ? "[SPOT RENTAL] " : ""}{f.registration} · {f.type?.model} · {f.location_icao}{f.status !== "AVAILABLE" ? ` · ${f.status.replaceAll("_", " ")}` : ""}
+              <option key={f.id} value={f.id} disabled={f.status !== "AVAILABLE" && f.id !== selected?.id}>
+                {f.status !== "AVAILABLE" ? `[${f.status === "EN_ROUTE" ? "IN FLIGHT" : f.status.replaceAll("_", " ")}] ` : ""}{f.ownership === "RENTAL" ? "[SPOT RENTAL] " : ""}{f.registration} · {f.type?.model} · {f.location_icao}
               </option>
             ))}
         </select>
+        {myActiveFlight && (
+          <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-sm border border-amber/60 bg-amber/10 p-3 text-sm text-amber">
+            <span>You have an active flight in progress: <strong>{myActiveFlight.flight_number}</strong> ({myActiveFlight.origin_icao} → {myActiveFlight.destination_icao}, {myActiveFlight.status.replace("_", " ")}). Complete, divert, or cancel it before dispatching another flight.</span>
+            <Button type="button" size="sm" variant="outline" onClick={() => document.getElementById(`flight-${myActiveFlight.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}>Go to active flight</Button>
+          </div>
+        )}
         {activeSpotRental && !selectedIsRental && (
           <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-sm border border-destructive/60 bg-destructive/10 p-3 text-sm text-destructive">
             <span><strong>Unused Spot Rental:</strong> {activeSpotRental.registration} · {activeSpotRental.type?.model} at {activeSpotRental.location_icao} is waiting. Fly the aircraft you dispatch — the flight is settled for the selected airframe.</span>
@@ -472,17 +487,23 @@ function Dispatch() {
               </div>
               {boardMode === "board" && <p className="mb-3 text-xs text-muted-foreground">Contracts for this aircraft, sorted by real Ⓢ/BH with automatic load. Your selected route and its price stay frozen when the board rotates.</p>}
               {boardMode === "adhoc" && <>
-              <form onSubmit={(e) => { e.preventDefault(); const icao = adhocIcao.trim().toUpperCase(); if (icao) { setAdhocIcao(icao); setDestination(icao); } }}>
+              <form onSubmit={(e) => { e.preventDefault(); const icao = adhocIcao.trim().toUpperCase(); if (icao) { setAdhocIcao(icao); setDestination(icao); setAdhocConfirmed(null); setAdhocRequested(icao); } }}>
                 <label htmlFor="destination-icao" className="mb-2 block text-xs uppercase text-muted-foreground">Destination ICAO</label>
                 <div className="flex gap-2">
-                  <Input id="destination-icao" aria-label="Destination ICAO" className="readout min-w-0 flex-1" value={adhocIcao} onChange={(e) => setAdhocIcao(e.target.value.toUpperCase())} placeholder="EPWA" autoComplete="off" spellCheck={false} />
+                  <Input id="destination-icao" aria-label="Destination ICAO" className="readout min-w-0 flex-1" value={adhocIcao} onChange={(e) => setAdhocIcao(e.target.value.toUpperCase())} placeholder="e.g. EPWA" autoComplete="off" spellCheck={false} />
                   <Button type="submit" disabled={!adhocIcao.trim()}>Calculate route</Button>
                 </div>
               </form>
+              {adhocConfirmed && adhocConfirmed === destination && quote && (
+                <div role="status" className="mt-3 rounded-sm border border-primary/60 bg-primary/10 p-3 text-sm text-primary">
+                  <p className="font-medium">Calculation finished — check and adjust PAX/cargo load in the right panel below.</p>
+                  <p className="readout mt-1 text-xs">{origin?.icao ?? "—"} → {destination} · {Math.round(quote.distance_nm)} NM · {Math.round(quote.minutes)} min · est. net {formatCr(quote.net)}</p>
+                </div>
+              )}
               {companyBaseIcaos.length > 0 && <div className="mt-4">
                 <p className="mb-2 text-xs uppercase text-muted-foreground">Company bases · HQ / FBO</p>
                 <div className="flex flex-wrap gap-2">
-                  {companyBaseIcaos.map(icao => <Button key={icao} type="button" size="sm" variant={destination === icao ? "default" : "outline"} aria-pressed={destination === icao} disabled={icao === origin?.icao} title={d.airports.find(airport => airport.icao === icao)?.name ?? icao} onClick={() => { setAdhocIcao(icao); setDestination(icao); }}><Navigation className="h-3 w-3" />{icao}{icao === d.company?.home_base_icao && <span className="text-[10px]">HQ</span>}</Button>)}
+                  {companyBaseIcaos.map(icao => <Button key={icao} type="button" size="sm" variant={destination === icao ? "default" : "outline"} aria-pressed={destination === icao} disabled={icao === origin?.icao} title={d.airports.find(airport => airport.icao === icao)?.name ?? icao} onClick={() => { setAdhocIcao(icao); setDestination(icao); setAdhocConfirmed(null); setAdhocRequested(icao); }}><Navigation className="h-3 w-3" />{icao}{icao === d.company?.home_base_icao && <span className="text-[10px]">HQ</span>}</Button>)}
                 </div>
               </div>}
               <p className="mt-2 text-xs text-amber">Ad-hoc routes use the same pricing. Hops under the short-hop threshold for this aircraft tier earn a linearly reduced fare.</p>
@@ -656,9 +677,10 @@ function Dispatch() {
                   <Button
                     className="mt-5 w-full"
                     disabled={
-                      (mxStatus === "AOG" || (mxStatus === "MAJOR_DEFECT" && !ferry)) || busy || payloadPending || rangeError || !canDispatchPayload(flightMode, quote.passengers, quote.cargo_kg ?? 0) || !numberValid
+                      !!myActiveFlight || (mxStatus === "AOG" || (mxStatus === "MAJOR_DEFECT" && !ferry)) || busy || payloadPending || rangeError || !canDispatchPayload(flightMode, quote.passengers, quote.cargo_kg ?? 0) || !numberValid
 
                     }
+                    title={myActiveFlight ? "You already have an active flight — finish it first" : undefined}
                     onClick={() => run("dispatch")}
                   >
                     <Plane className="h-4 w-4" />

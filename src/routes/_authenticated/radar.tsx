@@ -17,6 +17,7 @@ import { useVisibleTiers } from "@/lib/airport-tiers";
 import { TierPills } from "@/components/game/TierPills";
 import { RouteError } from "@/components/game/RouteError";
 import { acarsLinkLabel } from '@/lib/acars-status';
+import { useIdle, RADAR_IDLE_MS } from '@/lib/use-idle';
 import { liveRadarQuery, liveRadarProgress, type LiveRadarFlight } from '@/lib/live-radar';
 const RadarMap = lazy(() => import("@/components/game/RadarMap"));
 export const Route = createFileRoute("/_authenticated/radar")({
@@ -45,7 +46,8 @@ export const Route = createFileRoute("/_authenticated/radar")({
 function Radar() {
   const { data: ownerData } = useSuspenseQuery(operationsQuery);
   const { data: overview } = useSuspenseQuery(fleetOverviewQuery);
-  const { data: liveFlights, isRefetchError, dataUpdatedAt } = useSuspenseQuery(liveRadarQuery);
+  const { idle: radarPaused, resume: resumeRadar } = useIdle(RADAR_IDLE_MS);
+  const { data: liveFlights, isRefetchError, dataUpdatedAt, refetch: refetchRadar } = useSuspenseQuery({ ...liveRadarQuery, refetchInterval: radarPaused ? false : 60000 });
   const [tiers, setTiers] = useVisibleTiers();
   const { data: worldActivity = [], isError: worldError } = useQuery(radarWorldQuery);
   const { data: tierAirports = [], isError: tierError } = useQuery(radarTierQuery(tiers));
@@ -121,6 +123,11 @@ function Radar() {
           {liveFlights.filter((f) => f.status === "EN_ROUTE").length} airborne · {liveFlights.filter(f => f.status === "DISPATCHED").length} dispatched
         </span>
       </div>
+      {radarPaused && (
+        <button type="button" onClick={() => { resumeRadar(); void refetchRadar(); }} className="readout mt-4 w-full rounded-sm border border-amber/60 bg-amber/10 p-3 text-sm text-amber hover:bg-amber/20">
+          Radar paused after 5m inactivity · Click to resume
+        </button>
+      )}
       <div className="my-5 flex flex-wrap items-center gap-4">
         <select
           aria-label="Radar aircraft"

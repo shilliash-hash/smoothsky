@@ -11,8 +11,8 @@ const flight: LiveRadarFlight = {
 };
 describe('world live radar', () => {
   it('polls every 15 seconds and never in background', () => {
-    expect(liveRadarQuery.refetchInterval).toBe(15000);
-    expect(liveRadarQuery.staleTime).toBe(15000);
+    expect(liveRadarQuery.refetchInterval).toBe(60000);
+    expect(liveRadarQuery.staleTime).toBe(60000);
     expect(liveRadarQuery.refetchIntervalInBackground).toBe(false);
   });
   it('places other-company ACARS at GPS regardless of elapsed simulation time', () => {
