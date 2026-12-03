@@ -212,6 +212,42 @@ export type Database = {
           },
         ]
       }
+      airport_runway_overrides: {
+        Row: {
+          has_water: boolean | null
+          icao: string
+          longest_paved_ft: number | null
+          longest_unpaved_ft: number | null
+          notes: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          has_water?: boolean | null
+          icao: string
+          longest_paved_ft?: number | null
+          longest_unpaved_ft?: number | null
+          notes?: string | null
+          updated_at?: string
+        }
+        Update: {
+          has_water?: boolean | null
+          icao?: string
+          longest_paved_ft?: number | null
+          longest_unpaved_ft?: number | null
+          notes?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "airport_runway_overrides_icao_fkey"
+            columns: ["icao"]
+            isOneToOne: true
+            referencedRelation: "airports"
+            referencedColumns: ["icao"]
+          },
+        ]
+      }
       airports: {
         Row: {
           airport_type: string
@@ -223,11 +259,14 @@ export type Database = {
           elevation_ft: number | null
           fuel_100ll_available: boolean | null
           fuel_jeta_available: boolean | null
+          has_water: boolean
           iata: string | null
           icao: string
           lat: number
           lon: number
+          longest_paved_ft: number | null
           longest_runway_ft: number | null
+          longest_unpaved_ft: number | null
           name: string
           runway_surface: string | null
           size: number
@@ -243,11 +282,14 @@ export type Database = {
           elevation_ft?: number | null
           fuel_100ll_available?: boolean | null
           fuel_jeta_available?: boolean | null
+          has_water?: boolean
           iata?: string | null
           icao: string
           lat: number
           lon: number
+          longest_paved_ft?: number | null
           longest_runway_ft?: number | null
+          longest_unpaved_ft?: number | null
           name: string
           runway_surface?: string | null
           size?: number
@@ -262,11 +304,14 @@ export type Database = {
           elevation_ft?: number | null
           fuel_100ll_available?: boolean | null
           fuel_jeta_available?: boolean | null
+          has_water?: boolean
           iata?: string | null
           icao?: string
           lat?: number
           lon?: number
+          longest_paved_ft?: number | null
           longest_runway_ft?: number | null
+          longest_unpaved_ft?: number | null
           name?: string
           runway_surface?: string | null
           size?: number
