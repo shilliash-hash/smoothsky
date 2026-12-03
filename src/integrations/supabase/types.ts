@@ -335,6 +335,10 @@ export type Database = {
           roster_commission_pct: number
           stake_offer_pct: number
           user_id: string
+          vacation_days_used: number
+          vacation_ends_at: string | null
+          vacation_starts_at: string | null
+          vacation_year: number
         }
         ComputedFields: never
         Insert: {
@@ -353,6 +357,10 @@ export type Database = {
           roster_commission_pct?: number
           stake_offer_pct?: number
           user_id: string
+          vacation_days_used?: number
+          vacation_ends_at?: string | null
+          vacation_starts_at?: string | null
+          vacation_year?: number
         }
         Update: {
           created_at?: string
@@ -370,6 +378,10 @@ export type Database = {
           roster_commission_pct?: number
           stake_offer_pct?: number
           user_id?: string
+          vacation_days_used?: number
+          vacation_ends_at?: string | null
+          vacation_starts_at?: string | null
+          vacation_year?: number
         }
         Relationships: [
           {
@@ -1567,6 +1579,7 @@ export type Database = {
         Args: { p_default: number; p_key: string }
         Returns: number
       }
+      end_vacation_early: { Args: Record<PropertyKey, never>; Returns: Json }
       ensure_my_profile: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -1591,6 +1604,10 @@ export type Database = {
         }
       }
       finalize_flight_weight: { Args: { q: Json }; Returns: Json }
+      finish_company_vacation: {
+        Args: { p_company: string; p_end: string }
+        Returns: number
+      }
       flight_fuel_billing: {
         Args: { p_source: string; p_telemetry: Json; q: Json }
         Returns: Json
@@ -1858,6 +1875,7 @@ export type Database = {
           is_fbo: boolean
         }[]
       }
+      get_vacation_status: { Args: Record<PropertyKey, never>; Returns: Json }
       hiring_companies: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -2129,6 +2147,7 @@ export type Database = {
           persistent: boolean
         }[]
       }
+      settle_company_vacation: { Args: { p_company: string }; Returns: boolean }
       settle_due_test_flights: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -2187,6 +2206,7 @@ export type Database = {
         }[]
       }
       start_test_flight: { Args: { p_flight: string }; Returns: undefined }
+      start_vacation: { Args: { p_days: number }; Returns: Json }
       sync_lease_payments: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -2256,6 +2276,8 @@ export type Database = {
           tier: number
         }[]
       }
+      vacation_pool_days: { Args: Record<PropertyKey, never>; Returns: number }
+      vacation_status_json: { Args: { p_company: string }; Returns: Json }
       world_registration_defaults: {
         Args: Record<PropertyKey, never>
         Returns: {
