@@ -509,7 +509,7 @@ function Dispatch() {
         </select>
         {myActiveFlight && (
           <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-sm border border-amber/60 bg-amber/10 p-3 text-sm text-amber">
-            <span>You have an active flight in progress: <strong>{myActiveFlight.flight_number}</strong> ({myActiveFlight.origin_icao} → {myActiveFlight.destination_icao}, {myActiveFlight.status.replace("_", " ")}). Complete, divert, or cancel it before dispatching another flight.</span>
+            <span>You have an active flight in progress: <strong>{myActiveFlight.flight_number}</strong> ({myActiveFlight.origin_icao} → {myActiveFlight.destination_icao}, {myActiveFlight.status.replace("_", " ")}). Complete, divert, or recall it before dispatching another flight.</span>
             <Button type="button" size="sm" variant="outline" onClick={() => document.getElementById(`flight-${myActiveFlight.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}>Go to active flight</Button>
           </div>
         )}
