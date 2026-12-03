@@ -724,6 +724,7 @@ export type Database = {
           fuel_tracking_started: boolean
           id: string
           last_observed_fuel_gal: number | null
+          operator_id: string | null
           origin_icao: string
           passengers: number
           pilot_commission_pct: number | null
@@ -757,6 +758,7 @@ export type Database = {
           fuel_tracking_started?: boolean
           id?: string
           last_observed_fuel_gal?: number | null
+          operator_id?: string | null
           origin_icao: string
           passengers: number
           pilot_commission_pct?: number | null
@@ -787,6 +789,7 @@ export type Database = {
           fuel_tracking_started?: boolean
           id?: string
           last_observed_fuel_gal?: number | null
+          operator_id?: string | null
           origin_icao?: string
           passengers?: number
           pilot_commission_pct?: number | null
