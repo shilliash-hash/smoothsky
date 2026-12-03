@@ -104,6 +104,8 @@ export function useRouteBoard(aircraftId: string | undefined, originIcao: string
     queryKey: ["route-board", aircraftId, originIcao, hourBucket],
     enabled: enabled && !!aircraftId,
     staleTime: Math.max(1_000, 3_600_000 - (Date.now() % 3_600_000)),
+    gcTime: 3_600_000,
+    refetchOnMount: false,
     refetchInterval: false,
     refetchOnWindowFocus: false,
     queryFn: async (): Promise<DestinationDeal[]> => {
@@ -112,13 +114,17 @@ export function useRouteBoard(aircraftId: string | undefined, originIcao: string
       const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: Error | null }>;
       const { data, error } = await rpc.call(supabase, "get_route_board", { p_aircraft_id: aircraftId });
       if (error) throw error;
-      return ((data ?? []) as { airport: unknown; distance_nm: number; is_fbo: boolean; estimated_revenue: number | null; estimated_margin: number | null; estimate_error: string | null }[]).map(row => ({
-        ...(row.airport as AirportRow),
-        distance_nm: Number(row.distance_nm), is_fbo: row.is_fbo,
-        estimated_revenue: row.estimated_revenue == null ? null : Number(row.estimated_revenue),
-        estimated_margin: row.estimated_margin == null ? null : Number(row.estimated_margin),
-        estimate_error: row.estimate_error ?? null,
-      }));
+      return ((data ?? []) as { airport: unknown; distance_nm: number; is_fbo: boolean; estimated_revenue: number | null; estimated_margin: number | null; estimate_error: string | null }[]).map(row => {
+        const ap = row.airport as AirportRow & { freight_branch?: string; industry_match?: boolean };
+        return {
+          ...ap,
+          distance_nm: Number(row.distance_nm), is_fbo: row.is_fbo,
+          estimated_revenue: row.estimated_revenue == null ? null : Number(row.estimated_revenue),
+          estimated_margin: row.estimated_margin == null ? null : Number(row.estimated_margin),
+          estimate_error: row.estimate_error ?? null,
+          ...(ap.freight_branch !== undefined ? { freight_branch: ap.freight_branch, industry_match: Boolean(ap.industry_match) } : {}),
+        };
+      });
     },
   });
 }
