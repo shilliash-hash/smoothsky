@@ -69,3 +69,4 @@ use the editor.
 
 - Dispatch metric preference is browser-local; SC/BH uses quote air minutes (discovery uses distance/cruise) plus an 18-minute display-only allowance, never settlement hours — avoids extra quote calls or economy drift.
 - CR21 recovery and CR25 cadence patch installed key-checking SQL functions in a replayable manual migration, preserving existing pilot/mission guards; HTTP recovery errors expose code and whitelisted fuel targets — matches the desktop client without replacing production logic.
+- Lease term discounts (1w 0%/2w 5%/3w 7%/4w+ 9%) apply only to aircraft_types.weekly_rate via shared src/lib/lease-terms.ts mirrored by SQL lease_term_discount; buyout = depreciated_value minus loyalty minus full deposit, posted as AIRCRAFT_PURCHASE — never derive lease rates from purchase_price.

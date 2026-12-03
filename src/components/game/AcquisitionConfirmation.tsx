@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/compone
 import { Input } from '@/components/ui/input';
 import { acquisitionDue, spotRentalBreakdown, type AcquisitionMode } from '@/lib/market-rules';
 import { formatCr } from '@/lib/rules';
+import { leaseTermDiscount, leaseWeeklyRate } from '@/lib/lease-terms';
 import type { registrationRule } from '@/lib/registration-rules';
 
 type Aircraft = { id: string; manufacturer: string; model: string; tier: number; weekly_rate: number; security_deposit: number; purchase_price: number };
@@ -19,14 +20,15 @@ export function AcquisitionConfirmation({ mode, aircraft, rentalMultiplier, depo
   onRegistration: (value: string) => void; onClose: () => void; onConfirm: () => void;
 }) {
   const rental = spotRentalBreakdown(aircraft.weekly_rate, rentalMultiplier, depositRatio, delivery?.fee_pct ?? 0);
-  const baseDue = mode === 'rent' ? rental.base : acquisitionDue(mode, aircraft, rentalMultiplier);
+  const leaseRate = leaseWeeklyRate(aircraft.weekly_rate, weeks);
+  const baseDue = mode === 'rent' ? rental.base : mode === 'lease' ? aircraft.security_deposit + leaseRate : acquisitionDue(mode, aircraft, rentalMultiplier);
   const fee = mode === 'rent' ? rental.positioning : 0;
   const due = mode === 'rent' ? rental.total : baseDue;
   const deliveryAt = mode === 'rent' && delivery ? delivery.icao : home;
   const shownBlock = block ?? (mode === 'rent' && balance < due ? 'Insufficient funds' : null);
   const rows: [string, string][] = [
     ['Delivery airport', deliveryAt], ['Agreement', mode === 'lease' ? `Weekly Lease · ${weeks} weeks` : mode === 'rent' ? 'Spot Rental · 1 flight' : 'Outright Purchase'],
-    ...(mode === 'lease' ? [['Weekly rate', formatCr(aircraft.weekly_rate)], ['Contract total (excl. deposit)', formatCr(aircraft.weekly_rate * weeks)]] as [string, string][] : []),
+    ...(mode === 'lease' ? [['Weekly rate', `${formatCr(leaseRate)}${leaseTermDiscount(weeks) > 0 ? ` (−${Math.round(leaseTermDiscount(weeks) * 100)}% term discount)` : ''}`], ['Contract total (excl. deposit)', formatCr(leaseRate * weeks)]] as [string, string][] : []),
     ['Refundable deposit', formatCr(mode === 'lease' ? aircraft.security_deposit : mode === 'rent' ? rental.deposit : 0)],
     ...(mode === 'rent' ? [['Weekly commitments', 'None'], ['Return', 'After completion or cancellation'], ['Base rental fee', formatCr(baseDue)], ['Positioning fee', fee > 0 && delivery ? `+${Math.round(delivery.fee_pct * 100)}% · ${formatCr(fee)} · ${Math.round(delivery.distance_nm)} NM from ${delivery.anchor_icao}` : 'Free']] as [string, string][] : []),
   ];

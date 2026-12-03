@@ -19,6 +19,7 @@ import { basesQuery } from "@/lib/bases";
 import { canInvest } from "@/lib/bases-rules";
 import { acquisitionBlock, acquisitionDue, canAcquireWithLicense, DEFAULT_SPOT_RENTAL_MULTIPLIER, spotRentalPrice, spotRentalBreakdown, rentalWarmupRemaining, type AcquisitionMode } from '@/lib/market-rules';
 import { registrationRule } from '@/lib/registration-rules';
+import { leaseTermDiscount, leaseWeeklyRate } from '@/lib/lease-terms';
 
 const rentalCareerQuery = queryOptions({ queryKey: ["career"], queryFn: () => getCareer() });
 
@@ -74,7 +75,7 @@ function Market() {
   const rule = registrationRule(registrationRules, c.home_base?.country);
   const block = acquisitionBlock({ health: bases.health, ...(mode === 'lease' ? { weeks } : {}), busy: busy !== null });
   const purchaseType = types.find(t=>t.id===purchasing);
-  const confirmationBlock = purchaseType ? (!canAcquireWithLicense(mode, purchaseType.tier, career.type_ratings) ? `Requires Tier ${purchaseType.tier} license` : block ?? (mode === 'lease' && full ? 'Fleet limit reached' : mode === 'buy' && purchaseType.purchase_price <= 0 ? 'Not for sale' : balance < acquisitionDue(mode, purchaseType, rentalMultiplier, depositRatio) ? 'Insufficient funds' : null)) : null;
+  const confirmationBlock = purchaseType ? (!canAcquireWithLicense(mode, purchaseType.tier, career.type_ratings) ? `Requires Tier ${purchaseType.tier} license` : block ?? (mode === 'lease' && full ? 'Fleet limit reached' : mode === 'buy' && purchaseType.purchase_price <= 0 ? 'Not for sale' : balance < acquisitionDue(mode, mode === 'lease' ? { ...purchaseType, weekly_rate: leaseWeeklyRate(purchaseType.weekly_rate, weeks) } : purchaseType, rentalMultiplier, depositRatio) ? 'Insufficient funds' : null)) : null;
   async function confirmAcquisition() {
     if (!purchaseType || busy || confirmationBlock) return;
     setBusy(purchaseType.id);
@@ -125,7 +126,8 @@ function Market() {
       </div>
       <div className="mt-6 grid gap-4 md:grid-cols-3">
         {visibleTypes.map((t) => {
-          const afford = canAffordLease(balance, t);
+          const leaseRate = leaseWeeklyRate(t.weekly_rate, weeks);
+          const afford = canAffordLease(balance, { ...t, weekly_rate: leaseRate });
           const reason = !canAcquireWithLicense(mode, t.tier, career.type_ratings) ? `Requires Tier ${t.tier} license` : block ?? (mode === 'lease' && full ? 'Fleet limit reached' : mode === 'buy' && t.purchase_price <= 0 ? 'Not for sale' : (mode === 'lease' ? !afford : balance < acquisitionDue(mode, t, rentalMultiplier, depositRatio)) ? 'Insufficient funds' : null);
           return (
             <div key={t.id} className="instrument flex flex-col p-5">
@@ -142,10 +144,10 @@ function Market() {
                 <dt className="text-muted-foreground">Cruise</dt><dd className="text-right">{t.cruise_kts} kt</dd>
               </dl>
               {mode === "lease" ? <div className="readout mt-4 space-y-1 border-t border-border pt-4 text-sm">
-                <div className="flex justify-between"><span className="text-muted-foreground">Contract total (excl. deposit)</span><span>{formatCr(t.weekly_rate * weeks)}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Contract total (excl. deposit)</span><span>{formatCr(leaseRate * weeks)}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">Deposit</span><span>{formatCr(t.security_deposit)}</span></div>
-                <div className="flex justify-between"><span className="text-muted-foreground">Weekly rate</span><span className="text-amber">{formatCr(t.weekly_rate)}</span></div>
-                <div className="flex justify-between font-semibold"><span>Upfront total</span><span className="text-primary">{formatCr(leaseUpfrontCost(t))}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Weekly rate</span><span className="text-amber">{formatCr(leaseRate)}{leaseTermDiscount(weeks) > 0 ? ` · −${Math.round(leaseTermDiscount(weeks) * 100)}%` : ""}</span></div>
+                <div className="flex justify-between font-semibold"><span>Upfront total</span><span className="text-primary">{formatCr(leaseUpfrontCost({ ...t, weekly_rate: leaseRate }))}</span></div>
               </div> : mode === "rent" ? <div className="readout mt-4 space-y-2 border-t border-border pt-4 text-sm"><div className="flex justify-between gap-2"><span className="text-muted-foreground">Single-flight rental</span><span className="text-primary">{formatCr(spotRentalPrice(t.weekly_rate, rentalMultiplier))}</span></div><div className="flex justify-between gap-2"><span className="text-muted-foreground">Refundable deposit</span><span>{formatCr(spotRentalBreakdown(t.weekly_rate, rentalMultiplier, depositRatio).deposit)}</span></div><p className="text-xs text-amber">SPOT RENTAL · 1 FLIGHT</p></div> : <div className="readout mt-4 border-t border-border pt-4"><p className="text-xs text-muted-foreground">Purchase price · no weekly lease</p><p className="mt-2 text-xl text-primary">{formatCr(t.purchase_price)}</p></div>}
               <Button className="mt-5" title={reason ?? undefined} disabled={reason !== null} onClick={() => { setPurchasing(t.id); setRegistration(""); setDelivery(null); }}>{reason ?? (mode === 'lease' ? 'Lease aircraft' : mode === 'rent' ? 'Rent for 1 Flight' : 'Buy aircraft')}</Button>
             </div>
