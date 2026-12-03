@@ -49,7 +49,11 @@ function Radar() {
   const { idle: radarPaused, resume: resumeRadar } = useIdle(RADAR_IDLE_MS);
   const { data: liveFlights, isRefetchError, dataUpdatedAt, refetch: refetchRadar } = useSuspenseQuery({ ...liveRadarQuery, refetchInterval: radarPaused ? false : 60000 });
   const [tiers, setTiers] = useVisibleTiers();
-  const { data: worldActivity = [], isError: worldError } = useQuery(radarWorldQuery);
+ const { data: worldActivity = [], isError: worldError } = useQuery({
+   ...radarWorldQuery,
+   refetchInterval: radarPaused ? false : 60000,
+    refetchIntervalInBackground: false,
+  });
   const { data: tierAirports = [], isError: tierError } = useQuery(radarTierQuery(tiers));
   const priorityCodes = useMemo(() => radarPortCodes(ownerData.airports.map(a => a.icao), [
     ...liveFlights.flatMap(f => [f.origin_icao, f.destination_icao]),
