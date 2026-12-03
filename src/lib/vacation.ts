@@ -4,6 +4,12 @@ const DAY_MS = 86_400_000;
 
 export type VacationStatus = { pool_days: number; year: number; days_used: number; days_remaining: number; active: boolean; starts_at: string | null; ends_at: string | null };
 
+/** Do not even start operational reads for a paused company. */
+export async function loadDispatchWhenOpen(status: VacationStatus | null, load: () => Promise<unknown>): Promise<void> {
+  if (status?.active) return;
+  await load();
+}
+
 export function vacationDaysRemaining(daysUsed: number, usedYear: number, nowYear: number, pool = VACATION_POOL_DAYS): number {
   return usedYear !== nowYear ? pool : Math.max(0, pool - daysUsed);
 }

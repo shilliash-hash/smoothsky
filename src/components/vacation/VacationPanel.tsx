@@ -5,17 +5,17 @@ import { toast } from "sonner";
 import { Palmtree } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { endVacationEarly, getVacationStatus, startVacation } from "@/lib/vacation.functions";
+import { endVacationEarly, startVacation } from "@/lib/vacation.functions";
+import { vacationQuery } from "@/lib/vacation-query";
 
 const fmt = (iso: string | null) => (iso ? new Date(iso).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "—");
 
 /** CR-30 Company Vacation Mode (60-day annual pool). No polling: reads once, refreshes after actions. */
 export function VacationPanel({ compact = false }: { compact?: boolean }) {
   const qc = useQueryClient();
-  const getStatus = useServerFn(getVacationStatus);
   const start = useServerFn(startVacation);
   const end = useServerFn(endVacationEarly);
-  const status = useQuery({ queryKey: ["vacation-status"], queryFn: () => getStatus(), staleTime: 5 * 60_000, refetchInterval: false });
+  const status = useQuery(vacationQuery);
   const [days, setDays] = useState(7);
   const done = (msg: string) => { toast.success(msg); void qc.invalidateQueries(); };
   const startM = useMutation({ mutationFn: () => start({ data: { days } }), onSuccess: () => done(`Vacation started for ${days} day(s). Lease payments and FBO upkeep are frozen.`), onError: (e: Error) => toast.error(e.message) });

@@ -62,6 +62,9 @@ const DISPATCH_GUIDE_STEPS = [
 import { dispatchMaintenanceBlock } from '@/lib/maintenance';
 import { canDispatchPayload, commercialRangeError, flightModePayload, flightModeRange, type FlightMode } from '@/lib/flight-mode';
 import { activeFlightDetailsQuery } from '@/lib/flight-details';
+import { vacationQuery } from '@/lib/vacation-query';
+import { loadDispatchWhenOpen } from '@/lib/vacation';
+import { VacationPanel } from '@/components/vacation/VacationPanel';
 export const Route = createFileRoute("/_authenticated/dispatch")({
   validateSearch: (
     search: Record<string, unknown>,
@@ -70,8 +73,11 @@ export const Route = createFileRoute("/_authenticated/dispatch")({
     destination: typeof search["destination"] === "string" ? search["destination"] : undefined,
   }),
   loader: async ({ context }) => {
-    const [d] = await Promise.all([context.queryClient.ensureQueryData(operationsQuery), context.queryClient.ensureQueryData(fleetOverviewQuery)]);
-    if (!(d?.company ?? null)) throw redirect({ to: "/onboarding" });
+    const vacation = await context.queryClient.fetchQuery({ ...vacationQuery, staleTime: 0 });
+    await loadDispatchWhenOpen(vacation, async () => {
+      const [d] = await Promise.all([context.queryClient.ensureQueryData(operationsQuery), context.queryClient.ensureQueryData(fleetOverviewQuery)]);
+      if (!(d?.company ?? null)) throw redirect({ to: "/onboarding" });
+    });
   },
   errorComponent: RouteError,
   head: () => ({
@@ -90,8 +96,28 @@ export const Route = createFileRoute("/_authenticated/dispatch")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: Dispatch,
+  component: DispatchGate,
 });
+
+function DispatchGate() {
+  const { data: vacation } = useSuspenseQuery(vacationQuery);
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!vacation?.active || !vacation.ends_at) return;
+    const delay = new Date(vacation.ends_at).getTime() - Date.now();
+    // One expiry refresh, not polling; long vacations are handled in bounded timers.
+    const timer = setTimeout(() => { void qc.invalidateQueries({ queryKey: vacationQuery.queryKey }); }, Math.max(0, Math.min(delay + 500, 2_147_483_647)));
+    return () => clearTimeout(timer);
+  }, [vacation, qc]);
+  if (vacation?.active) {
+    return <AppShell>
+      <p className="readout text-xs uppercase text-amber">Operations paused</p>
+      <h1 className="mt-1 mb-6 text-3xl font-semibold">Company on vacation</h1>
+      <VacationPanel compact />
+    </AppShell>;
+  }
+  return <Dispatch />;
+}
 
 function RouteSignals({ paxTop, categories, fuel, savings }: { paxTop: boolean; categories: readonly FreightCategory[]; fuel?: FuelSignal; savings?: number | undefined }) {
   if (!paxTop && categories.length === 0 && !fuel) return null;

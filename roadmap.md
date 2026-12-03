@@ -1,5 +1,12 @@
 # Roadmap
 
+## CR-30 — Company-wide vacation dispatch gate
+- [x] Check vacation before any Dispatch operations/fleet reads; unmount planning while paused and retain End Vacation Early.
+- [x] Reject owner quote/dispatch server actions before obligation/quote work; share the vacation cache and refresh once at expiry without polling.
+- [x] Prepare replayable manual SQL 0105: block company-wide board/quotes/pilot reservations and remove paused aircraft from the pilot planning fleet.
+- [x] 23 local vacation/dispatch/route-board tests passed; preview compilation OK; no browser tests or live data mutations.
+- [ ] Run docs/sql/0105_cr30_vacation_dispatch_gate.sql manually on DEV and PROD after 0104 — requires the user's deployment.
+
 ## Dispatch 2.0 — UI refinement
 - [x] Increase Route Board list max height to 800px / 880px on large screens.
 - [x] Replace legacy Ad-hoc discovery with explicit ICAO submission and cached HQ/FBO shortcuts; remove list filters, refresh and alternative-route queries.

@@ -6,6 +6,7 @@ import { flightNumberSchema } from "./flight-number";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { OPERATION_FLIGHT_COLUMNS, RADAR_AIRPORT_COLUMNS, RADAR_POOL_COLUMNS } from "./airport-projections";
+import type { VacationStatus } from "./vacation";
 
 async function airportContext(db: SupabaseClient<Database>, codes: string[]) {
   const chunks: string[][] = [];
@@ -85,6 +86,13 @@ export const flightAction = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const db = context.supabase;
+    if (data.action === "quote" || data.action === "dispatch") {
+      const status = await db.rpc("get_vacation_status" as never);
+      if (status.error) throw new Error(status.error.message);
+      if ((status.data as VacationStatus | null)?.active) {
+        throw new Error("Company is on vacation — end vacation early to plan or dispatch flights.");
+      }
+    }
     const sync = await db.rpc("process_due_obligations");
     if (sync.error) throw new Error(sync.error.message);
     if (data.action === "quote" || data.action === "dispatch") {
