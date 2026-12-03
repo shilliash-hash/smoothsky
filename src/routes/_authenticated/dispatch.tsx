@@ -197,7 +197,7 @@ function Dispatch() {
     ...(d.company?.home_base_icao ? [d.company.home_base_icao] : []),
     ...d.bases.map(base => base.airport_icao),
   ])], [d.company?.home_base_icao, d.bases]);
-  const marketDay = Math.floor(now / 300_000);
+  const marketDay = hourBucket;
   const rulesKey = JSON.stringify([d.rules, d.bases, overview.rules, marketDay]);
   const usableRangePct = 1;
   const ferry = flightMode === "ferry";
