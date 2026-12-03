@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { VacationPanel } from "@/components/vacation/VacationPanel";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
@@ -83,6 +84,7 @@ function Profile() {
   return <AppShell company={company ?? null}>
     <p className="readout flex items-center gap-2 text-xs uppercase text-amber"><UserRound className="h-4 w-4" /> Crew room</p>
     <h1 className="mt-2 text-3xl font-semibold">Pilot profile</h1>
+    {role === "ENTREPRENEUR" && company && <div className="mt-6"><VacationPanel /></div>}
 
     <div className="mt-6 grid gap-6 lg:grid-cols-3">
       <div className="instrument p-5">

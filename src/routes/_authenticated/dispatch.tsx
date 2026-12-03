@@ -107,6 +107,8 @@ function RouteSignals({ paxTop, categories, fuel, savings }: { paxTop: boolean; 
   </>;
 }
 
+type RouteTileData = { icao: string; size: number; name: string; city?: string | null; is_fbo?: boolean; estimate_error?: string | null; distance_nm: number; estimated_margin: number | null; estimated_revenue: number | null };
+
 function Dispatch() {
   const { data: d } = useSuspenseQuery(operationsQuery);
   const { data: overview } = useSuspenseQuery(fleetOverviewQuery);
@@ -317,6 +319,34 @@ function Dispatch() {
     estimated_margin: dispatchMetricValue(row.estimated_margin, routeAirMinutes(row.distance_nm, selected?.type?.cruise_kts ?? 0), metric),
   }))), [deals.data, metric, selected?.type?.cruise_kts]);
   const paxTopSet = useMemo(() => new Set(paxTopRoute ? [paxTopRoute] : []), [paxTopRoute]);
+  const renderRouteTile = (a: RouteTileData) => (
+                  <Button
+                    key={a.icao}
+                    variant="ghost"
+                    aria-pressed={destination === a.icao}
+                    onClick={() => setDestination(a.icao)}
+                    type="button"
+                    className={`h-auto w-full justify-between gap-3 rounded-none py-3 text-left ${destination === a.icao ? "bg-accent" : ""}`}
+                  >
+                    <span className="min-w-0 whitespace-normal">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="readout text-primary">{a.icao}</span>
+                        <span aria-label={`Airport tier ${a.size}`} className={cn(badgeVariants({ variant: "outline" }), "readout shrink-0 rounded-sm border-border bg-muted px-1.5 py-0 text-[10px] leading-4 text-muted-foreground")}>T{a.size}</span>
+                        <RouteSignals paxTop={paxTopRoute === a.icao} categories={industryMatches.get(a.icao) ?? []} fuel={fuelSignal(fuelRowFor(a.icao))} savings={fuelRowFor(a.icao)?.tankering_savings_per_gal} />
+                        {a.is_fbo && <span className="readout rounded-sm border border-amber/60 bg-amber/10 px-1 text-[10px] text-amber">COMPANY NETWORK</span>}
+                      </span>
+                      <span className="block whitespace-normal text-xs text-muted-foreground">
+                        {a.name}{a.city && ` · ${a.city}`}
+                      </span>
+                      {a.estimate_error && <span className="mt-1 block text-xs text-amber">{displayTerminology(a.estimate_error)}</span>}
+                    </span>
+                    <span className="readout shrink-0 text-right text-xs">
+                      <span className="block text-muted-foreground">{Math.round(a.distance_nm)} NM</span>
+                      <span className={`mt-1 block ${a.estimated_margin !== null && a.estimated_margin >= 0 ? "text-primary" : "text-amber"}`}>{dispatchMetricLabel(a.estimated_margin, routeAirMinutes(a.distance_nm, selected?.type?.cruise_kts ?? 0), metric)}</span>
+                      {a.estimated_revenue !== null && <span className="mt-1 block text-[10px] text-muted-foreground">Income: {formatCr(a.estimated_revenue)}</span>}
+                    </span>
+                  </Button>
+  );
   const selectedDestination = deals.data?.find(a => a.icao === destination) ?? d.airports.find(a => a.icao === destination) ?? null;
   const mapPins = useMemo(() => boardMode === "board" ? destinations : selectedDestination ? [{
     icao: selectedDestination.icao,
@@ -497,9 +527,19 @@ function Dispatch() {
               {adhocConfirmed && adhocConfirmed === destination && quote && (
                 <div role="status" className="mt-3 rounded-sm border border-primary/60 bg-primary/10 p-3 text-sm text-primary">
                   <p className="font-medium">Calculation finished — check and adjust PAX/cargo and fuel load in the right panel below. Optionally you can import your Simbrief flight plan. Confirm/dispatch mission and have a great flight!</p>
-                  <p className="readout mt-1 text-xs">{origin?.icao ?? "—"} → {destination} · {Math.round(quote.distance_nm)} NM · {Math.round(quote.minutes)} min · est. net {formatCr(quote.net)}</p>
                 </div>
               )}
+              {adhocConfirmed && adhocConfirmed === destination && quote && <div className="mt-3 border border-border">{renderRouteTile({
+                icao: destination,
+                size: selectedDestination?.size ?? 0,
+                name: selectedDestination?.name ?? destination,
+                city: selectedDestination?.city ?? "",
+                is_fbo: companyBaseIcaos.includes(destination),
+                estimate_error: null,
+                distance_nm: quote.distance_nm,
+                estimated_margin: quote.net,
+                estimated_revenue: (quote.ticket_revenue ?? quote.revenue ?? 0) + (quote.cargo_revenue ?? 0),
+              })}</div>}
               {companyBaseIcaos.length > 0 && <div className="mt-4">
                 <p className="mb-2 text-xs uppercase text-muted-foreground">Company bases · HQ / FBO</p>
                 <div className="flex flex-wrap gap-2">
@@ -528,33 +568,7 @@ function Dispatch() {
               </div>
 
               <div aria-label="Destination results" aria-busy={deals.isFetching} className="mt-3 max-h-[800px] lg:max-h-[880px] overflow-y-auto divide-y divide-border">
-                {destinations.map((a) => (
-                  <Button
-                    key={a.icao}
-                    variant="ghost"
-                    aria-pressed={destination === a.icao}
-                    onClick={() => setDestination(a.icao)}
-                    className={`h-auto w-full justify-between gap-3 rounded-none py-3 text-left ${destination === a.icao ? "bg-accent" : ""}`}
-                  >
-                    <span className="min-w-0 whitespace-normal">
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span className="readout text-primary">{a.icao}</span>
-                        <span aria-label={`Airport tier ${a.size}`} className={cn(badgeVariants({ variant: "outline" }), "readout shrink-0 rounded-sm border-border bg-muted px-1.5 py-0 text-[10px] leading-4 text-muted-foreground")}>T{a.size}</span>
-                        <RouteSignals paxTop={paxTopRoute === a.icao} categories={industryMatches.get(a.icao) ?? []} fuel={fuelSignal(fuelRowFor(a.icao))} savings={fuelRowFor(a.icao)?.tankering_savings_per_gal} />
-                        {a.is_fbo && <span className="readout rounded-sm border border-amber/60 bg-amber/10 px-1 text-[10px] text-amber">COMPANY NETWORK</span>}
-                      </span>
-                      <span className="block whitespace-normal text-xs text-muted-foreground">
-                        {a.name}{a.city && ` · ${a.city}`}
-                      </span>
-                      {a.estimate_error && <span className="mt-1 block text-xs text-amber">{displayTerminology(a.estimate_error)}</span>}
-                    </span>
-                    <span className="readout shrink-0 text-right text-xs">
-                      <span className="block text-muted-foreground">{Math.round(a.distance_nm)} NM</span>
-                      <span className={`mt-1 block ${a.estimated_margin !== null && a.estimated_margin >= 0 ? "text-primary" : "text-amber"}`}>{dispatchMetricLabel(a.estimated_margin, routeAirMinutes(a.distance_nm, selected?.type?.cruise_kts ?? 0), metric)}</span>
-                      {a.estimated_revenue !== null && <span className="mt-1 block text-[10px] text-muted-foreground">Income: {formatCr(a.estimated_revenue)}</span>}
-                    </span>
-                  </Button>
-                ))}
+                {destinations.map((a) => renderRouteTile(a))}
                 {deals.error && <p role="alert" className="py-4 text-destructive">Airport search unavailable. Please try again.</p>}
                 {destinations.length === 0 && (
                   <p className="py-8 text-muted-foreground">{deals.isFetching ? "Loading destinations…" : industryOnly ? "No Industry Match in these results. Turn off the filter to see all passenger routes." : "No matching reachable airports."}</p>

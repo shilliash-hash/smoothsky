@@ -12,6 +12,7 @@ import { financialReportQuery } from '@/lib/finances-query';
 import { fuelRatioTone } from '@/lib/finances';
 import { formatCr } from '@/lib/rules';
 import { CashChart, MixChart } from '@/components/finances/FinancialCharts';
+import { VacationPanel } from '@/components/vacation/VacationPanel';
 import { PerformanceTable } from '@/components/finances/PerformanceTable';
 
 export const Route = createFileRoute('/_authenticated/finances')({
@@ -31,6 +32,7 @@ function Finances() {
   const profitable = report.routes.filter(r => r.net > 0).slice(0, 5);
   const low = [...report.routes].sort((a, b) => a.net / Math.max(1, a.flights) - b.net / Math.max(1, b.flights)).slice(0, 5);
   return <AppShell company={company}><header className="flex flex-wrap items-end justify-between gap-4"><div><p className="readout text-xs uppercase text-amber">{company?.icao_code} · Financial intelligence</p><h1 className="mt-2 text-3xl font-semibold">Finances</h1><p className="readout mt-2 text-xs text-muted-foreground">{report.flights} completed flights · {report.hours.toFixed(2)} FH · UTC</p></div><div className="flex items-center gap-3"><div className="flex gap-1 rounded-md border border-border bg-panel p-1" role="group" aria-label="Report period">{(['7D', '30D', 'ALL'] as const).map(p => <Button key={p} size="sm" variant={search.period === p ? 'secondary' : 'ghost'} aria-pressed={search.period === p} onClick={() => navigate({ search: prev => ({ ...prev, period: p }) })}>{p === 'ALL' ? 'All Time' : p}</Button>)}</div><Button variant="outline" size="icon" aria-label="Refresh financial report" title="Refresh financial report" disabled={isFetching} onClick={() => refetch()}><RefreshCw className={`h-4 w-4 ${isFetching ? 'motion-safe:animate-spin' : ''}`} /></Button></div></header>
+  {company && <div className="mt-5"><VacationPanel compact /></div>}
   <div className="readout mt-5 flex flex-wrap justify-between gap-3 border-y border-border py-3 text-xs text-muted-foreground"><span>Cash-based operating result <Hint text="Posted flight revenue and operating cash costs, including fuel purchases net of refunds, paid lease/rental fees, maintenance, training, crew and FBO upkeep. Aircraft/FBO investments, deposits and funding transfers are excluded. This differs from accrued lease P&L and the value of fuel burned." /></span><span>Cash balance <span className="ml-2 text-foreground">{formatCr(report.balance)}</span> <span className="ml-4">Updated {new Date(report.generatedAt).toISOString().slice(11, 16)} UTC</span></span></div>
   <div className="mt-6 grid grid-cols-2 gap-4 xl:grid-cols-4">{[
     { label: 'Net operating profit', value: formatCr(report.net), detail: `Operating margin ${report.margin === null ? '—' : `${report.margin.toFixed(1)}%`}`, icon: TrendingUp, tone: report.net >= 0 ? 'text-primary' : 'text-destructive' },
