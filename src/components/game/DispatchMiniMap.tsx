@@ -37,7 +37,6 @@ export default function DispatchMiniMap({ origin, pins, top, selected, onSelect 
     if (!div.current) return;
     const m = L.map(div.current, { attributionControl: true, zoomControl: true, worldCopyJump: true });
     L.tileLayer("https://{s}://{z}/{x}/{y}{r}.png", { attribution: "© OpenStreetMap © CARTO", subdomains: "abcd", maxZoom: 18 }).addTo(m);
-    tiles.getContainer()?.style.setProperty("filter", "invert(1) hue-rotate(160deg) brightness(0.75)");
     layer.current = L.layerGroup().addTo(m);
     map.current = m;
     const ro = new ResizeObserver(() => m.invalidateSize());
