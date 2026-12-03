@@ -43,7 +43,11 @@ export function FreightProfileCard({ origin, destination, market = null }: { ori
   const { data: booms = [] } = useQuery(boomsQuery);
    const cr33Profile = (ap: ProfileAirport & { freight_code?: number }, extraCat?: FreightCategory | null) => {
     const code = Number(ap.freight_code ?? 0);
-    if (!code) return industryProfile(ap);
+       if (!code) {
+      const base = industryProfile(ap);
+      const exp = extraCat && !base.exports.includes(extraCat) ? [extraCat, ...base.exports].slice(0, 3) : base.exports;
+      return { ...base, exports: exp };
+    }
     const arch = code & 15;
     const flags = code >> 4;
     const expMap: Record<number, FreightCategory[]> = {
