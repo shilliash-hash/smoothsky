@@ -388,7 +388,9 @@ function Dispatch() {
     distance_nm: quote?.distance_nm ?? 0,
     estimated_margin: quote?.net ?? null,
     is_fbo: companyBaseIcaos.includes(selectedDestination.icao),
-  }] : [], [boardMode, destinations, selectedDestination, quote?.distance_nm, quote?.net, companyBaseIcaos]);
+    freight_branch: quote?.freight_market?.specialist_category ?? undefined,
+    industry_match: quote?.freight_market?.selected_match ?? false,
+  }] : [], [boardMode, destinations, selectedDestination, quote?.distance_nm, quote?.net, quote?.freight_market, companyBaseIcaos]);
   const selectedMatches = originIndustry && selectedDestination
     ? industryMatches.get(selectedDestination.icao) ?? industryMatch(originIndustry, industryProfile(selectedDestination))
     : [];
