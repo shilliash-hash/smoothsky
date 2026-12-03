@@ -76,13 +76,13 @@ export function FreightProfileCard({ origin, destination, market = null }: { ori
 
   const o = cr33Profile(origin, market?.specialist_category);
   const d = destination ? cr33Profile(destination, market?.selected_match ? market.specialist_category : null) : null;
-  const activeMatch = market
+  const match = market
     ? (market.selected_match && market.specialist_category ? [market.specialist_category] : [])
     : (d ? industryMatch(o, d) : []);
   const cfg = { highDemand: num(eco?.["freight_high_demand_bonus"], 0.2), boomRate: num(eco?.["freight_boom_rate_bonus"], 0.25), maxMultiplier: num(eco?.["freight_max_multiplier"], 1.5) };
   const originBoom = booms.find(b => b.airport_icao === origin.icao);
   const destBoom = destination ? booms.find(b => b.airport_icao === destination.icao) : undefined;
-  const legacyPct = freightBonusPct(activeMatch.length > 0, !!originBoom, cfg);
+  const legacyPct = freightBonusPct(match.length > 0, !!originBoom, cfg);
   const pct = market?.demand_bonus_pct ?? legacyPct;
   const hours = num(eco?.["freight_boom_duration_hours"], 48);
   const selectedCategory = market?.specialist_category ? FREIGHT_CATEGORIES[market.specialist_category] : null;
@@ -90,8 +90,8 @@ export function FreightProfileCard({ origin, destination, market = null }: { ori
     <div className="mb-5 border border-border bg-panel p-3 text-sm">
       <p className="readout mb-2 flex items-center gap-2 text-xs uppercase text-muted-foreground"><Package className="h-3 w-3" />Air freight matrix</p>
       {originBoom && <p className="mb-2 flex flex-wrap items-center gap-1 rounded-sm border border-amber px-2 py-1 text-xs text-amber" title="Production Boom: triggered by a matching specialist freight delivery that fulfilled local supply chain needs. For 48 hours, outbound industrial output surges, raising the bonus ceiling on matching specialist exports."><span>PRODUCTION BOOM ACTIVE at {origin.icao}: {market ? `up to +${Math.round(cfg.boomRate * 100)}% on matched exports` : `+${Math.round(cfg.boomRate * 100)}% on outbound freight`} · {hoursLeft(originBoom.expires_at)}h left</span><span aria-hidden className="cursor-help">ⓘ</span></p>}
-      <div className="flex flex-wrap items-center gap-1.5"><span className="readout w-28 text-xs">{origin.icao} exports</span>{o.exports.length ? o.exports.map(c => <Chip key={c} c={c} tone={activeMatch.includes(c) ? "amber" : "primary"} />) : <span className="readout text-[10px] text-muted-foreground">Air Mail only</span>}<span className="readout text-[10px] text-muted-foreground">+ Air Mail {o.airMailKg[0]}–{o.airMailKg[1]} kg</span></div>
-      {d && destination && <div className="mt-1.5 flex flex-wrap items-center gap-1.5"><span className="readout w-28 text-xs">{destination.icao} demands</span>{d.imports.map(c => <Chip key={c} c={c} tone={activeMatch.includes(c) ? "amber" : "muted"} />)}{destBoom && <span className="readout text-[10px] text-amber">boom {hoursLeft(destBoom.expires_at)}h</span>}</div>}
+      <div className="flex flex-wrap items-center gap-1.5"><span className="readout w-28 text-xs">{origin.icao} exports</span>{o.exports.length ? o.exports.map(c => <Chip key={c} c={c} tone={match.includes(c) ? "amber" : "primary"} />) : <span className="readout text-[10px] text-muted-foreground">Air Mail only</span>}<span className="readout text-[10px] text-muted-foreground">+ Air Mail {o.airMailKg[0]}–{o.airMailKg[1]} kg</span></div>
+      {d && destination && <div className="mt-1.5 flex flex-wrap items-center gap-1.5"><span className="readout w-28 text-xs">{destination.icao} demands</span>{d.imports.map(c => <Chip key={c} c={c} tone={match.includes(c) ? "amber" : "muted"} />)}{destBoom && <span className="readout text-[10px] text-amber">boom {hoursLeft(destBoom.expires_at)}h</span>}</div>}
 
       {market && destination && <div className="mt-3 border-y border-border py-1.5">
         <MarketBar label={`${origin.icao} supply`} pct={market.supply_pct} detail={`${market.specialist_available_kg.toLocaleString()} kg specialist`} />
