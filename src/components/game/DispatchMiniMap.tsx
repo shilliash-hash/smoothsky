@@ -36,7 +36,7 @@ export default function DispatchMiniMap({ origin, pins, top, selected, onSelect 
   useEffect(() => {
     if (!div.current) return;
     const m = L.map(div.current, { attributionControl: true, zoomControl: true, worldCopyJump: true });
-        const tiles = L.tileLayer("https://openstreetmap.org{z}/{x}/{y}.png", { attribution: "© OpenStreetMap contributors", maxZoom: 18 }).addTo(m);
+        const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap contributors", maxZoom: 18 }).addTo(m);
     tiles.getContainer()?.style.setProperty("filter", "invert(1) hue-rotate(160deg) brightness(0.75)");
     layer.current = L.layerGroup().addTo(m);
     map.current = m;
