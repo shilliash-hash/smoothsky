@@ -325,7 +325,12 @@ function Dispatch() {
   const industryMatches = useMemo(() => {
     const matches = new Map<string, FreightCategory[]>();
     if (!originIndustry) return matches;
-    for (const airport of deals.data ?? []) matches.set(airport.icao, industryMatch(originIndustry, industryProfile(airport)));
+    for (const airport of deals.data ?? []) {
+      // CR-33: the database decides the branch and match; legacy profile only for unclassified ports.
+      if (airport.freight_branch !== undefined) {
+        matches.set(airport.icao, airport.industry_match && airport.freight_branch in FREIGHT_CATEGORIES ? [airport.freight_branch as FreightCategory] : []);
+      } else matches.set(airport.icao, industryMatch(originIndustry, industryProfile(airport)));
+    }
     return matches;
   }, [deals.data, originIndustry]);
   const dealsByIcao = useMemo(() => new Map((deals.data ?? []).map(a => [a.icao, a])), [deals.data]);

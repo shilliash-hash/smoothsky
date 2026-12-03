@@ -13,6 +13,9 @@ export type DestinationDeal = AirportRow & {
   is_fbo: boolean;
   tankering_savings_per_gal?: number;
   destination_fuel_available?: boolean;
+  /** CR-33: set by get_route_board when both endpoints have a freight_code. */
+  freight_branch?: string;
+  industry_match?: boolean;
 };
 export type DestinationAlternative = DestinationDeal & {
   distance_from_target_nm: number;
