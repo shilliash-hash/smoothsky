@@ -84,7 +84,7 @@ export const operationalBoardQuery = (companyId: string) => queryOptions({
   queryKey: ["operational-board", companyId],
   staleTime: 20_000,
   // Active flights need timely status; an idle board only checks once a minute.
-  refetchInterval: (q) => (q.state.data?.active.length ? 30_000 : 60_000),
+  refetchInterval: (q) => (q.state.data?.active.length ? 30_000 : false),
   queryFn: async () => {
     const projection = "id, company_id, flight_number, aircraft_id, origin_icao, destination_icao, status, pilot_mode, passengers, created_at, completed_at, divert_state, aircraft:fleet_aircraft(registration)" as const;
     const [active, recent] = await Promise.all([
