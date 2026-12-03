@@ -185,7 +185,7 @@ function Dispatch() {
   const quote = planning?.quote ?? confirmedQuote;
   useEffect(() => {
     if (adhocRequested && confirmedQuote && destination === adhocRequested) {
-      toast.success("Calculation finished — check and adjust PAX/cargo load in the right panel below.");
+      toast.success("Calculation finished — check and adjust PAX/cargo and fuel load in the right panel below. Optionally you can import your Simbrief flight plan. Confirm/dispatch mission and have a great flight!");
       setAdhocConfirmed(adhocRequested);
       setAdhocRequested(null);
     }
