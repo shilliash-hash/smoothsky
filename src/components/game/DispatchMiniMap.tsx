@@ -2,9 +2,20 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import { routeArc } from "@/lib/dispatch-engine";
 import { formatCr } from "@/lib/rules";
-import { FREIGHT_CATEGORIES, industryMatch, industryProfile } from "@/lib/freight-matrix";
+import { FREIGHT_CATEGORIES, industryMatch, industryProfile, type FreightCategory } from "@/lib/freight-matrix";
 
-export type MiniMapPin = { icao: string; name: string | null; lat: number; lon: number; size?: number; distance_nm: number; estimated_margin: number | null; is_fbo: boolean };
+export type MiniMapPin = {
+  icao: string;
+  name: string | null;
+  lat: number;
+  lon: number;
+  size?: number;
+  distance_nm: number;
+  estimated_margin: number | null;
+  is_fbo: boolean;
+  freight_branch?: string;
+  industry_match?: boolean;
+};
 
 const cssVar = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -25,7 +36,7 @@ export default function DispatchMiniMap({ origin, pins, top, selected, onSelect 
   useEffect(() => {
     if (!div.current) return;
     const m = L.map(div.current, { attributionControl: true, zoomControl: true, worldCopyJump: true });
-    const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap contributors", maxZoom: 18 }).addTo(m);
+    const tiles = L.tileLayer("https://openstreetmap.org{z}/{x}/{y}.png", { attribution: "© OpenStreetMap contributors", maxZoom: 18 }).addTo(m);
     tiles.getContainer()?.style.setProperty("filter", "invert(1) hue-rotate(160deg) brightness(0.75)");
     layer.current = L.layerGroup().addTo(m);
     map.current = m;
@@ -44,12 +55,18 @@ export default function DispatchMiniMap({ origin, pins, top, selected, onSelect 
     for (const p of pins) {
       if (p.icao === origin.icao) continue;
       const isSel = p.icao === selected, isTop = top.has(p.icao);
-      const dp = industryProfile({ ...p, size: p.size ?? 3 }), match = industryMatch(op, dp);
-      const color = isSel ? fg : isTop ? amber : match.length ? primary : p.is_fbo ? primary : muted;
+      const hasCr33 = p.freight_branch !== undefined;
+      const dp = industryProfile({ ...p, size: p.size ?? 3 });
+      const legacyMatch = industryMatch(op, dp);
+      const isMatch = hasCr33 ? Boolean(p.industry_match) : legacyMatch.length > 0;
+      const cr33Cat = p.freight_branch && p.freight_branch in FREIGHT_CATEGORIES ? FREIGHT_CATEGORIES[p.freight_branch as FreightCategory] : null;
+      const color = isSel ? fg : isTop ? amber : isMatch ? primary : p.is_fbo ? primary : muted;
       const est = p.estimated_margin === null ? "" : ` · Est. ${p.estimated_margin >= 0 ? "+" : ""}${formatCr(p.estimated_margin)}`;
-      const ind = `<br/>Demands: ${dp.imports.map(c => FREIGHT_CATEGORIES[c].short).join(", ")}${match.length ? " · ▣ INDUSTRY MATCH" : ""}`;
+      const ind = hasCr33
+        ? (cr33Cat ? `<br/>Cargo: ${esc(cr33Cat.short)}${isMatch ? " · ▣ INDUSTRY MATCH" : ""}` : "")
+        : `<br/>Demands: ${dp.imports.map(c => FREIGHT_CATEGORIES[c].short).join(", ")}${isMatch ? " · ▣ INDUSTRY MATCH" : ""}`;
       const tooltip = `<b>${esc(p.icao)}</b> ${esc(p.name ?? "")}<br/>${Math.round(p.distance_nm)} NM${esc(est)}${isTop ? " · ◆ PAX TOP ROUTE" : ""}${p.is_fbo ? " · FBO" : ""}${ind}`;
-      const glyph = `${isTop ? "◆" : ""}${match.length ? "▣" : ""}`;
+      const glyph = `${isTop ? "◆" : ""}${isMatch ? "▣" : ""}`;
       const marker = glyph
         ? L.marker([p.lat, p.lon], { icon: L.divIcon({ className: "dispatch-route-signal", html: `<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;color:${color};font-size:${isSel ? 17 : 14}px;font-weight:700;line-height:1">${glyph}</span>`, iconSize: [glyph.length > 1 ? 30 : 20, 20], iconAnchor: [glyph.length > 1 ? 15 : 10, 10] }) })
         : L.circleMarker([p.lat, p.lon], { radius: isSel ? 7 : 4, color, fillColor: color, fillOpacity: 0.8, weight: isSel ? 3 : 1 });
