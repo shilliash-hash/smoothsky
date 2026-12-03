@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { Building2, LoaderCircle, MapPin, Radio, ShieldAlert } from 'lucide-react';
-import { getSpotDeliveryOptions, LEASE_TERMS, progressiveLeaseRate, type SpotDeliveryOption } from '@/lib/fleet.functions';
+import { getSpotDeliveryOptions, type SpotDeliveryOption } from '@/lib/fleet.functions';
 import { InfoHint } from './InfoHint';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -19,17 +19,14 @@ export function AcquisitionConfirmation({ mode, aircraft, rentalMultiplier, depo
   onRegistration: (value: string) => void; onClose: () => void; onConfirm: () => void;
 }) {
   const rental = spotRentalBreakdown(aircraft.weekly_rate, rentalMultiplier, depositRatio, delivery?.fee_pct ?? 0);
-  const effectiveWeeklyRate = progressiveLeaseRate(aircraft.purchase_price, weeks, aircraft.weekly_rate);
-  const totalContractCost = Math.round(effectiveWeeklyRate * weeks * 100) / 100;
-  const termPct = LEASE_TERMS.find(term => term.weeks === weeks)?.pct ?? Math.round(0.0225 * weeks * 10_000) / 10_000;
-  const baseDue = mode === 'rent' ? rental.base : mode === 'lease' ? aircraft.security_deposit + effectiveWeeklyRate : acquisitionDue(mode, aircraft, rentalMultiplier);
+  const baseDue = mode === 'rent' ? rental.base : acquisitionDue(mode, aircraft, rentalMultiplier);
   const fee = mode === 'rent' ? rental.positioning : 0;
   const due = mode === 'rent' ? rental.total : baseDue;
   const deliveryAt = mode === 'rent' && delivery ? delivery.icao : home;
-  const shownBlock = block ?? (balance < due ? 'Insufficient funds' : null);
+  const shownBlock = block ?? (mode === 'rent' && balance < due ? 'Insufficient funds' : null);
   const rows: [string, string][] = [
     ['Delivery airport', deliveryAt], ['Agreement', mode === 'lease' ? `Weekly Lease · ${weeks} weeks` : mode === 'rent' ? 'Spot Rental · 1 flight' : 'Outright Purchase'],
-    ...(mode === 'lease' ? [['Weekly rate', `${formatCr(effectiveWeeklyRate)} / week`], ['Contract total (excl. deposit)', `${formatCr(totalContractCost)}${aircraft.purchase_price > 0 ? ` (${(termPct * 100).toFixed(2)}% of value)` : ''}`]] as [string, string][] : []),
+    ...(mode === 'lease' ? [['Weekly rate', formatCr(aircraft.weekly_rate)], ['Contract total (excl. deposit)', formatCr(aircraft.weekly_rate * weeks)]] as [string, string][] : []),
     ['Refundable deposit', formatCr(mode === 'lease' ? aircraft.security_deposit : mode === 'rent' ? rental.deposit : 0)],
     ...(mode === 'rent' ? [['Weekly commitments', 'None'], ['Return', 'After completion or cancellation'], ['Base rental fee', formatCr(baseDue)], ['Positioning fee', fee > 0 && delivery ? `+${Math.round(delivery.fee_pct * 100)}% · ${formatCr(fee)} · ${Math.round(delivery.distance_nm)} NM from ${delivery.anchor_icao}` : 'Free']] as [string, string][] : []),
   ];

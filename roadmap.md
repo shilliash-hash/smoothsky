@@ -339,7 +339,3 @@
 
 - [x] CR-12 Spot Rental airframe pool reuse (docs/sql/0091 — manual deploy after 0090)
 - Feature Freeze: from now on only testing and maintenance.
-
-## CR-24 frontend integration
-- [x] Connect manually deployed buyout quote/action and progressive lease previews in aircraft details and acquisition confirmation; no SQL changes.
-- [x] Verify automatic compilation and focused lease-rate tests (28 passed); no browser tests or database writes.

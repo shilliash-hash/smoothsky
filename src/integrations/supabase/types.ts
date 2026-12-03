@@ -1829,7 +1829,6 @@ export type Database = {
         }[]
       }
       lease_aircraft: { Args: { p_type: string }; Returns: string }
-      lease_buyout_quote: { Args: { p_aircraft: string }; Returns: Json }
       lease_termination_quote: {
         Args: { p_aircraft_id: string }
         Returns: Json
