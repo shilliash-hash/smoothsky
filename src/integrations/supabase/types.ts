@@ -1843,6 +1843,18 @@ export type Database = {
           icao: string
         }[]
       }
+      get_route_board: {
+        Args: { p_aircraft_id: string }
+        Returns: {
+          airport: Json
+          distance_nm: number
+          estimate_error: string
+          estimated_margin: number
+          estimated_revenue: number
+          hour_bucket: number
+          is_fbo: boolean
+        }[]
+      }
       hiring_companies: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -2039,6 +2051,26 @@ export type Database = {
       restructure_company: {
         Args: Record<PropertyKey, never>
         Returns: undefined
+      }
+      route_board_candidates: {
+        Args: { p_aircraft_id: string; p_hour?: number }
+        Returns: {
+          distance_nm: number
+          icao: string
+          is_fbo: boolean
+        }[]
+      }
+      route_board_ideal_size: { Args: { p_pax: number }; Returns: number }
+      route_board_runway_ok: {
+        Args: {
+          p_icao: string
+          p_longest: number
+          p_min_ft: number
+          p_paved: number
+          p_unpaved: number
+          p_unpaved_capable: boolean
+        }
+        Returns: boolean
       }
       route_saturation: {
         Args: {
