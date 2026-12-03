@@ -1,5 +1,10 @@
 # Roadmap
 
+## Dispatch 2.0 — UI refinement
+- [x] Increase Route Board list max height to 800px / 880px on large screens.
+- [x] Replace legacy Ad-hoc discovery with explicit ICAO submission and cached HQ/FBO shortcuts; remove list filters, refresh and alternative-route queries.
+- [x] Preview compilation OK; 32 existing route-board/deal/metric tests passed. No SQL, live database changes or automated browser checks; visual verification remains manual.
+
 ## Dispatch Quick Guide — Etap 2
 - [x] Add an SSR-safe three-step Master–Detail guide with Next/Done, persistent Hide tips and a header help button; browser storage only, no SQL or game-logic changes.
 - [ ] Manual signed-in visual and interaction check remains with the user; no automated browser checks.
