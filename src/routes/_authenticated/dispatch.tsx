@@ -1,10 +1,10 @@
 import { displayTerminology } from "@/lib/display-terminology";
-import { createFileRoute, Link, redirect, ClientOnly } from "@tanstack/react-router";
-import { useQuery, useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute, Link, redirect, ClientOnly, useNavigate, useRouter } from "@tanstack/react-router";
+import { useMutation, useQuery, useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import type { RouteWaypoint } from "@/lib/route-waypoints";
-import { Plane, Play, Check, X, Radar, Navigation, Diamond, Package, Droplet, CircleHelp } from "lucide-react";
+import { Plane, Play, Check, X, Radar, Navigation, Diamond, Package, Droplet, CircleHelp, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/game/AppShell";
 import { Button } from "@/components/ui/button";
@@ -65,6 +65,8 @@ import { activeFlightDetailsQuery } from '@/lib/flight-details';
 import { vacationQuery } from '@/lib/vacation-query';
 import { loadDispatchWhenOpen } from '@/lib/vacation';
 import { VacationPanel } from '@/components/vacation/VacationPanel';
+import { dispatchActiveFlightQuery, type DispatchActiveFlight } from '@/lib/dispatch-gate-query';
+import { loadDispatchWithoutActiveFlight } from '@/lib/dispatch-gate';
 export const Route = createFileRoute("/_authenticated/dispatch")({
   validateSearch: (
     search: Record<string, unknown>,
@@ -75,8 +77,13 @@ export const Route = createFileRoute("/_authenticated/dispatch")({
   loader: async ({ context }) => {
     const vacation = await context.queryClient.fetchQuery({ ...vacationQuery, staleTime: 0 });
     await loadDispatchWhenOpen(vacation, async () => {
-      const [d] = await Promise.all([context.queryClient.ensureQueryData(operationsQuery), context.queryClient.ensureQueryData(fleetOverviewQuery)]);
-      if (!(d?.company ?? null)) throw redirect({ to: "/onboarding" });
+      await loadDispatchWithoutActiveFlight(
+        () => context.queryClient.fetchQuery({ ...dispatchActiveFlightQuery(context.user.id), staleTime: 0 }),
+        async () => {
+          const [d] = await Promise.all([context.queryClient.ensureQueryData(operationsQuery), context.queryClient.ensureQueryData(fleetOverviewQuery)]);
+          if (!(d?.company ?? null)) throw redirect({ to: "/onboarding" });
+        },
+      );
     });
   },
   errorComponent: RouteError,
@@ -116,7 +123,73 @@ function DispatchGate() {
       <VacationPanel compact />
     </AppShell>;
   }
-  return <Dispatch />;
+  return <ActivePilotGate />;
+}
+
+function ActivePilotGate() {
+  const { user } = Route.useRouteContext();
+  const { data: flight } = useSuspenseQuery(dispatchActiveFlightQuery(user.id));
+  return flight ? <ActivePilotFlight flight={flight} /> : <Dispatch />;
+}
+
+function ActivePilotFlight({ flight }: { flight: DispatchActiveFlight }) {
+  const { user } = Route.useRouteContext();
+  const qc = useQueryClient();
+  const router = useRouter();
+  const action = useServerFn(flightAction);
+  const [showDivert, setShowDivert] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  async function refresh() {
+    setRefreshing(true);
+    try {
+      await qc.fetchQuery({ ...dispatchActiveFlightQuery(user.id), staleTime: 0 });
+      await router.invalidate();
+    } catch (error) {
+      toast.error(error instanceof Error ? displayTerminology(error.message) : "Flight status unavailable");
+    } finally {
+      setRefreshing(false);
+    }
+  }
+  const mutation = useMutation({
+    mutationFn: (kind: "start" | "settle" | "cancel") => action({ data: { action: kind, flight: flight.id } }),
+    onSuccess: async (_, kind) => {
+      await qc.invalidateQueries({ refetchType: "none" });
+      toast.success(kind === "start" ? "Test flight airborne" : kind === "settle" ? "Flight settled in Smooth Coins" : "Flight cancelled");
+      await refresh();
+    },
+    onError: error => toast.error(displayTerminology(error.message)),
+  });
+  const busy = refreshing || mutation.isPending;
+  const active = flight.status === "DISPATCHED" || flight.status === "EN_ROUTE";
+  const web = flight.execution_source === "WEB_MANUAL";
+  return <AppShell>
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <p className="readout text-xs uppercase text-amber">Operations · Active flight</p>
+        <h1 className="mt-1 text-3xl font-semibold">Flight already dispatched</h1>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" disabled={busy} onClick={() => void refresh()}><RefreshCw className="h-4 w-4" />Refresh status</Button>
+        <Button asChild><Link to="/dashboard"><Plane className="h-4 w-4" />Go to Dashboard</Link></Button>
+      </div>
+    </div>
+    <section className="mt-6 border-y border-border py-6" aria-label="Your active flight">
+      <p className="readout text-lg text-primary">{flight.flight_number ?? "Flight"} · {flight.aircraft?.registration ?? "—"}</p>
+      <p className="readout mt-2 text-lg">{flight.origin_icao} → {flight.destination_icao}</p>
+      <p className="readout mt-2 text-xs text-amber">{flight.status.replaceAll("_", " ")}</p>
+      <div className="mt-5 flex flex-wrap gap-2">
+        <FlightBriefing flightId={flight.id} />
+        {active && !flight.divert_state && <RecallFlightButton flightId={flight.id} flightNumber={flight.flight_number} originIcao={flight.origin_icao} />}
+        {flight.status === "DISPATCHED" && web && <Button disabled={busy} onClick={() => mutation.mutate("start")}><Play className="h-4 w-4" />Start test flight</Button>}
+        {flight.status === "EN_ROUTE" && web && <Button disabled={busy} onClick={() => mutation.mutate("settle")}><Check className="h-4 w-4" />Complete & settle</Button>}
+        {active && flight.divert_state && <Button variant="outline" disabled={busy} onClick={() => {
+          if (confirm(`Cancel continuation ${flight.flight_number ?? "flight"}? New fuel uplift is refunded; the contract stays on hold at ${flight.origin_icao}.`)) mutation.mutate("cancel");
+        }}><X className="h-4 w-4" />Cancel continuation</Button>}
+        {flight.status === "DIVERTED" && <Button variant="outline" onClick={() => setShowDivert(value => !value)}><Navigation className="h-4 w-4" />Divert resolution</Button>}
+      </div>
+      {showDivert && flight.status === "DIVERTED" && <div className="mt-5"><DivertControls flight={flight.id} destination={flight.destination_icao} state={flight.divert_state} polling={false} /></div>}
+    </section>
+  </AppShell>;
 }
 
 function RouteSignals({ paxTop, categories, fuel, savings }: { paxTop: boolean; categories: readonly FreightCategory[]; fuel?: FuelSignal; savings?: number | undefined }) {
@@ -144,6 +217,7 @@ function Dispatch() {
   const activeFlightDetailMap = useMemo(() => new Map(activeFlightDetails.map(f => [f.id, f])), [activeFlightDetails]);
   const qc = useQueryClient();
   const action = useServerFn(flightAction);
+  const navigate = useNavigate();
   const search = Route.useSearch();
   const [aircraft, setAircraft] = useState(search["aircraft"] ?? "");
   const [destination, setDestination] = useState(search["destination"] ?? "");
@@ -410,7 +484,12 @@ function Dispatch() {
         setRoute(null);
         setQuoteResult(null);
       }
-      await qc.invalidateQueries();
+      if (kind === "dispatch") {
+        // Mark caches stale, but leave the planner before anything can refetch its routes/quotes.
+        await qc.invalidateQueries({ refetchType: "none" });
+      } else {
+        await qc.invalidateQueries();
+      }
       toast.success(
         kind === "divert" ? "Divert landing recorded — contract on hold" : kind === "settle"
           ? "Flight settled in Smooth Coins"
@@ -420,6 +499,7 @@ function Dispatch() {
               ? "Flight cancelled"
               : simulationEnabled ? "Passengers reserved — ready for departure" : "Flight dispatched — connect your ACARS client",
       );
+      if (kind === "dispatch") await navigate({ to: "/dashboard" });
     } catch (e) {
       if (kind === "dispatch" && e instanceof Error && commercialRangeError(e.message)) setQuoteError(displayTerminology(e.message));
       toast.error(e instanceof Error ? displayTerminology(e.message) : "Flight action failed");

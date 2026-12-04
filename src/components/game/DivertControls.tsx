@@ -13,7 +13,7 @@ import type { Quote } from "@/lib/operations";
 import { formatCr } from "@/lib/rules";
 import { ContinuationFuelNotice } from "./ContinuationFuelNotice";
 
-export function DivertControls({ flight, destination, state: raw }: { flight: string; destination: string; state: unknown }) {
+export function DivertControls({ flight, destination, state: raw, polling = true }: { flight: string; destination: string; state: unknown; polling?: boolean }) {
   const state = readDivertState(raw);
   const act = useServerFn(divertAction);
   const qc = useQueryClient();
@@ -26,7 +26,9 @@ export function DivertControls({ flight, destination, state: raw }: { flight: st
     queryKey: ["divert-quote", flight, state?.airport, state?.legs.length, debounced],
     queryFn: async () => await act({ data: { flight, action: "quote", ...(debounced !== null ? { targetFuelGal: debounced } : {}) } }) as unknown as Quote,
     enabled: state !== null,
-    refetchInterval: 15000,
+    refetchInterval: polling ? 15000 : false,
+    refetchOnWindowFocus: polling,
+    refetchOnReconnect: polling,
   });
   async function run(action: "continue" | "abandon") {
     setBusy(true);

@@ -1,5 +1,10 @@
 # Roadmap
 
+## Dispatch — Active pilot flight gate
+- [x] Redirect to Dashboard after successful dispatch without refreshing the planner first.
+- [x] Check the current pilot's active flight by operator_id before operations/fleet loading; show only that flight with no automatic planning or telemetry polling, and recheck once on every entry.
+- [x] Preserve briefing, recall, test actions and on-demand divert resolution without cyclic continuation quotes; 62 focused tests passed and preview compilation OK. No browser tests, database or deployment changes; visual confirmation remains manual.
+
 ## CR-30 — Company-wide vacation dispatch gate
 - [x] Check vacation before any Dispatch operations/fleet reads; unmount planning while paused and retain End Vacation Early.
 - [x] Reject owner quote/dispatch server actions before obligation/quote work; share the vacation cache and refresh once at expiry without polling.
