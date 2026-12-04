@@ -848,6 +848,47 @@ export type Database = {
           },
         ]
       }
+      freight_branch_weights: {
+        Row: {
+          archetype: number
+          branch: string
+          demand: number
+          supply: number
+        }
+        ComputedFields: never
+        Insert: {
+          archetype: number
+          branch: string
+          demand: number
+          supply: number
+        }
+        Update: {
+          archetype?: number
+          branch?: string
+          demand?: number
+          supply?: number
+        }
+        Relationships: []
+      }
+      freight_country_boost: {
+        Row: {
+          boost: number
+          branch: string
+          country: string
+        }
+        ComputedFields: never
+        Insert: {
+          boost: number
+          branch: string
+          country: string
+        }
+        Update: {
+          boost?: number
+          branch?: string
+          country?: string
+        }
+        Relationships: []
+      }
       leaderboard_weekly_snapshots: {
         Row: {
           company_id: string
@@ -1688,6 +1729,10 @@ export type Database = {
         }
         Returns: Json
       }
+      freight_demand: {
+        Args: { p_branch: string; p_code: number }
+        Returns: number
+      }
       freight_demand_bonus: {
         Args: { p_cap: number; p_demand: number; p_max: number }
         Returns: number
@@ -1706,7 +1751,16 @@ export type Database = {
         }
         Returns: Json
       }
+      freight_pick_branch: {
+        Args: { p_code: number; p_country: string; p_seed: string }
+        Returns: string
+      }
+      freight_route_pick: {
+        Args: { p_at?: string; p_destination: string; p_origin: string }
+        Returns: Json
+      }
       freight_seed: { Args: { p_icao: string }; Returns: number }
+      freight_u: { Args: { p_seed: string }; Returns: number }
       get_destination_alternatives: {
         Args: {
           p_aircraft_id: string
