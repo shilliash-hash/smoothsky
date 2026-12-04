@@ -13,7 +13,7 @@ export type MiniMapPin = {
   distance_nm: number;
   estimated_margin: number | null;
   is_fbo: boolean;
-  freight_branch?: string;
+  freight_branch?: string | undefined;
   industry_match?: boolean;
 };
 

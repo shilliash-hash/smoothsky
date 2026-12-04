@@ -38,7 +38,7 @@ function MarketBar({ label, pct, detail, tone = "primary" }: { label: string; pc
 }
 
 /** Dynamic values come from the shared SQL quote and are frozen in the flight contract at dispatch. */
-export function FreightProfileCard({ origin, destination, market = null }: { origin: ProfileAirport; destination: ProfileAirport | null; market?: FreightMarket | null }) {
+export function FreightProfileCard({ origin, destination, market = null, frozen }: { origin: ProfileAirport; destination: ProfileAirport | null; market?: FreightMarket | null; frozen?: { branch?: string | undefined; match: boolean } | undefined }) {
   const { data: eco } = useQuery(economyQuery);
   const { data: booms = [] } = useQuery(boomsQuery);
    const cr33Profile = (ap: ProfileAirport & { freight_code?: number }, extraCat?: FreightCategory | null) => {
@@ -78,10 +78,16 @@ export function FreightProfileCard({ origin, destination, market = null }: { ori
     return { ...industryProfile(ap), exports: exports.slice(0, 3), imports: imports.slice(0, 3) };
   };
 
-  const o = cr33Profile(origin, market?.specialist_category);
-  const d = destination ? cr33Profile(destination, market?.selected_match ? market.specialist_category : null) : null;
-  const match = market
-    ? (market.selected_match && market.specialist_category ? [market.specialist_category] : [])
+  // Route Board rows carry the branch/match frozen by get_route_board; they win over live quotes.
+  const frozenBranch = frozen?.branch && frozen.branch in FREIGHT_CATEGORIES ? frozen.branch as FreightCategory : null;
+  const branch: FreightCategory | null = frozen ? frozenBranch : market?.specialist_category ?? null;
+  const branchMatch = frozen ? frozen.match && !!frozenBranch : !!market?.selected_match;
+  const authoritative = !!frozen || !!market;
+  const o = cr33Profile(origin, branch);
+  const dRaw = destination ? cr33Profile(destination, null) : null;
+  const d = dRaw && branchMatch && branch && !dRaw.imports.includes(branch) ? { ...dRaw, imports: [branch, ...dRaw.imports].slice(0, 3) } : dRaw;
+  const match = authoritative
+    ? (branchMatch && branch ? [branch] : [])
     : (d ? industryMatch(o, d) : []);
   const cfg = { highDemand: num(eco?.["freight_high_demand_bonus"], 0.2), boomRate: num(eco?.["freight_boom_rate_bonus"], 0.25), maxMultiplier: num(eco?.["freight_max_multiplier"], 1.5) };
   const originBoom = booms.find(b => b.airport_icao === origin.icao);
@@ -105,7 +111,7 @@ export function FreightProfileCard({ origin, destination, market = null }: { ori
       {!market && d && (match.length
         ? <p className="mt-2 text-xs text-amber">Industry match: {match.map(c => FREIGHT_CATEGORIES[c].short).join(", ")} · up to +{Math.round(cfg.highDemand * 100)}% cargo rate and a {hours}h Production Boom at {destination?.icao} on arrival.</p>
         : <p className="mt-2 text-xs text-muted-foreground">Regular cargo — any freight is accepted at standard rates.</p>)}
-      {market && d && <p className="mt-2 text-xs text-muted-foreground">{market.selected_match ? `Industry match: ${market.match_categories.map(c => FREIGHT_CATEGORIES[c].short).join(", ")} · Matched delivery starts a ${hours}h Production Boom.` : "No industry match · Universal Air Mail only (1.00× base rate)."}</p>}
+      {market && d && <p className="mt-2 text-xs text-muted-foreground">{match.length ? `Industry match: ${match.map(c => FREIGHT_CATEGORIES[c].short).join(", ")} · Matched delivery starts a ${hours}h Production Boom.` : "No industry match · Universal Air Mail only (1.00× base rate)."}</p>}
       {pct > 0 && <p className="mt-1 readout text-xs text-primary">{market ? `Dynamic specialist bonus: +${(pct * 100).toFixed(1)}% (${pctLabel(market.demand_pct)} demand) · locked at dispatch` : `Cargo bonus on this flight: +${Math.round(pct * 100)}% (locked at dispatch)`}</p>}
       <p className="mt-1 text-[10px] text-muted-foreground">{market ? "Specialist freight loads only on matched routes, then Air Mail tops up the hold. Bonuses apply to specialist cargo only; special missions are excluded." : "Bonuses apply to cargo revenue only; special missions are excluded."}</p>
     </div>
