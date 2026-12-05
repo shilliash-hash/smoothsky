@@ -67,6 +67,7 @@ import { loadDispatchWhenOpen } from '@/lib/vacation';
 import { VacationPanel } from '@/components/vacation/VacationPanel';
 import { dispatchActiveFlightQuery, type DispatchActiveFlight } from '@/lib/dispatch-gate-query';
 import { loadDispatchWithoutActiveFlight } from '@/lib/dispatch-gate';
+import { adhocAirportQuery, normalizeAdhocIcao, resolveSelectedDestination } from "@/lib/adhoc-destination";
 export const Route = createFileRoute("/_authenticated/dispatch")({
   validateSearch: (
     search: Record<string, unknown>,
@@ -452,7 +453,11 @@ function Dispatch() {
                     </span>
                   </Button>
   );
-  const selectedDestination = deals.data?.find(a => a.icao === destination) ?? d.airports.find(a => a.icao === destination) ?? null;
+  const adhocLookupIcao = normalizeAdhocIcao(destination);
+  const knownDestination = deals.data?.find(a => a.icao === destination) ?? d.airports.find(a => a.icao === destination) ?? null;
+  const adhocAirport = useQuery(adhocAirportQuery(adhocLookupIcao, boardMode === "adhoc" && !knownDestination));
+  const rawDestination = knownDestination ?? (boardMode === "adhoc" && adhocAirport.data?.icao === adhocLookupIcao ? adhocAirport.data : null);
+  const selectedDestination = useMemo(() => resolveSelectedDestination(rawDestination, boardMode === "adhoc" || !(rawDestination && "freight_branch" in rawDestination) ? quote?.freight_market ?? null : null), [rawDestination, boardMode, quote?.freight_market]);
   const mapPins = useMemo(() => boardMode === "board" ? destinations : selectedDestination ? [{
     icao: selectedDestination.icao,
     name: selectedDestination.name,
@@ -462,9 +467,9 @@ function Dispatch() {
     distance_nm: quote?.distance_nm ?? 0,
     estimated_margin: quote?.net ?? null,
     is_fbo: companyBaseIcaos.includes(selectedDestination.icao),
-    freight_branch: quote?.freight_market?.specialist_category ?? undefined,
-    industry_match: quote?.freight_market?.selected_match ?? false,
-  }] : [], [boardMode, destinations, selectedDestination, quote?.distance_nm, quote?.net, quote?.freight_market, companyBaseIcaos]);
+    freight_branch: selectedDestination.freight_branch,
+    industry_match: selectedDestination.industry_match,
+  }] : [], [boardMode, destinations, selectedDestination, quote?.distance_nm, quote?.net, companyBaseIcaos]);
   const selectedMatches = originIndustry && selectedDestination
     ? industryMatches.get(selectedDestination.icao) ?? industryMatch(originIndustry, industryProfile(selectedDestination))
     : [];
@@ -715,7 +720,7 @@ function Dispatch() {
                <Suspense fallback={<div className="h-[300px] border border-border" />}><DispatchMiniMap origin={origin} pins={mapPins} top={paxTopSet} selected={destination} onSelect={setDestination} /></Suspense>
               </ClientOnly>
                </div>}
-               {origin && <FreightProfileCard origin={origin} destination={selectedDestination} market={quote?.freight_market ?? null} frozen={boardMode === "board" && selectedDestination && "freight_branch" in selectedDestination && selectedDestination.freight_branch !== undefined ? { branch: String(selectedDestination.freight_branch), match: Boolean((selectedDestination as { industry_match?: boolean }).industry_match) } : undefined} />}
+               {origin && <FreightProfileCard origin={origin} destination={selectedDestination} market={quote?.freight_market ?? null} frozen={selectedDestination?.freight_branch !== undefined ? { branch: String(selectedDestination.freight_branch), match: selectedDestination.industry_match } : undefined} />}
               <label htmlFor="flight-number" className="block text-xs uppercase text-muted-foreground">Flight number</label>
               <Input id="flight-number" className="mb-5 mt-2 readout" value={flightNumber ?? d.nextFlightNumber ?? ""} maxLength={12} onChange={(e) => setFlightNumber(e.target.value.toUpperCase())} aria-invalid={!numberValid} />
               {!numberValid && <p role="alert" className="mb-4 text-sm text-destructive">Flight number must contain 3–12 letters or digits and start with a letter.</p>}
