@@ -1,8 +1,7 @@
-import { cargoPoolQuery, cargoPoolLabel, cargoPoolLbs } from "@/lib/cargo-pool";
-import { createFileRoute, ClientOnly, Link } from "@tanstack/react-router";
+import { createFileRoute, ClientOnly } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useState, useEffect, useCallback, useMemo } from "react";
-import { Plane, X } from "lucide-react";
+import { Plane } from "lucide-react";
 import { AppShell } from "@/components/game/AppShell";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -10,7 +9,7 @@ import { operationsQuery, type Airport } from "@/lib/operations";
 import { radarWorldQuery, radarTierQuery, radarContextQuery, radarPortCodes } from "@/lib/radar-world";
 import { projectedPassengers, type Economy } from "@/lib/dispatch-engine";
 import { fleetOverviewQuery } from "@/lib/fleet";
-import { fuelLabel } from "@/lib/fleet-rules";
+import { RadarAirportDetails, RadarFlightDetails } from "@/components/game/RadarDetails";
 import { airportCategories, airportMatches, type AirportCategory } from "@/lib/radar-filters";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useVisibleTiers } from "@/lib/airport-tiers";
@@ -18,7 +17,7 @@ import { TierPills } from "@/components/game/TierPills";
 import { RouteError } from "@/components/game/RouteError";
 import { acarsLinkLabel } from '@/lib/acars-status';
 import { useIdle, RADAR_IDLE_MS } from '@/lib/use-idle';
-import { liveRadarQuery, liveRadarProgress, type LiveRadarFlight } from '@/lib/live-radar';
+import { liveRadarQuery, type LiveRadarFlight } from '@/lib/live-radar';
 const RadarMap = lazy(() => import("@/components/game/RadarMap"));
 export const Route = createFileRoute("/_authenticated/radar")({
   loader: async ({ context }) => {
@@ -219,7 +218,7 @@ function Radar() {
       <section className="mt-6 border-y border-border py-5" aria-label="Worldwide active flights">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold">Worldwide active flights <span className="readout text-sm text-amber">{liveFlights.length}</span></h2>
-          <span className="readout text-xs text-muted-foreground">Updated {new Date(dataUpdatedAt).toLocaleTimeString()} · 15s refresh</span>
+          <span className="readout text-xs text-muted-foreground">Updated {new Date(dataUpdatedAt).toLocaleTimeString()} · 60s refresh</span>
         </div>
         {isRefetchError && <p role="alert" className="mb-3 text-sm text-amber">Live update unavailable — showing last received flights. Retrying…</p>}
         {liveFlights.length === 0 ? <p className="text-sm text-muted-foreground">No active flights worldwide.</p> :
@@ -234,140 +233,33 @@ function Radar() {
             </Button>)}
           </div>}
       </section>
-      {(airport || currentFlight) && (
-        <section
-          role="dialog"
-          aria-label={airport ? "Airport details" : "Flight details"}
-          className="mt-5 border-y border-border py-5"
-        >
-          <div className="flex justify-between gap-3">
-            <h2 className="text-xl font-semibold">
-              {airport
-                ? `${airport.icao} · ${airport.name}`
-                : `${currentFlight?.flight_number} · ${currentFlight?.registration ?? "—"} · ${currentFlight?.origin_icao} → ${currentFlight?.destination_icao}`}
-            </h2>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Close details"
-              onClick={() => {
-                setAirport(null);
-                setFlight(null);
-              }}
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          </div>
-          {airport ? (
-            <>
-              <p className="mt-2 text-sm text-muted-foreground">
-                {airport.city} · {airport.country} · {airport.airport_type.replaceAll("_", " ")}
-              </p>
-              {d.bases.some(b => b.airport_icao === airport.icao) && <Button asChild variant="outline" className="mt-3"><Link to="/bases">⚑ {d.bases.find(b => b.airport_icao === airport.icao)?.base_type} FBO · Manage base</Link></Button>}
-              <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
-                <div>
-                  <dt className="text-muted-foreground">Size / Development</dt>
-                  <dd>
-                    {airport.size} / {airport.development_level} · provisional
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Runway</dt>
-                  <dd>
-                    {airport.longest_runway_ft ?? "Unknown"} ft ·{" "}
-                    {airport.runway_surface ?? "Unknown surface"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Elevation</dt>
-                  <dd>{airport.elevation_ft ?? "Unknown"} ft</dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">100LL · simulated supply</dt>
-                  <dd>
-                    {Math.floor(Number(metric?.avgas_stock ?? 0)).toLocaleString()} /{" "}
-                    {Math.round(Number(metric?.avgas_capacity ?? 0)).toLocaleString()} US gal
-                    <div className="text-xs text-muted-foreground">{fuelLabel(Number(metric?.avgas_stock ?? 0), Number(overview.rules.avgas_kg_per_litre))}</div>
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Passenger pool</dt>
-                  <dd>
-                    {Math.floor(stock)} / {Math.round(capacity)} pax
-                  </dd>
-                </div>
-                <CargoPoolTile icao={airport.icao} />
-                <div>
-                  <dt className="text-muted-foreground">Jet-A1 · simulated supply</dt>
-                  <dd>
-                    {Math.floor(Number(metric?.jeta_stock ?? 0)).toLocaleString()} /{" "}
-                    {Math.round(Number(metric?.jeta_capacity ?? 0)).toLocaleString()} US gal
-                    <div className="text-xs text-muted-foreground">{fuelLabel(Number(metric?.jeta_stock ?? 0), Number(overview.rules.jeta_kg_per_litre))}</div>
-                  </dd>
-                </div>
-              </dl>
-              {d.fleet
-                .filter((f) => f.location_icao === airport.icao && f.status === "AVAILABLE")
-                .map((f) => (
-                  <div
-                    key={f.id}
-                    className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3"
-                  >
-                    <span className="readout text-primary">
-                      {f.registration} · {f.type?.model}
-                    </span>
-                    <Button asChild size="sm">
-                      <Link to="/dispatch" search={{ aircraft: f.id }}>
-                        <Plane className="h-4 w-4" />
-                        Plan dispatch
-                      </Link>
-                    </Button>
-                  </div>
-                ))}
-              {chosen && (
-                <Button asChild variant="outline" className="mt-4">
-                  <Link to="/dispatch" search={{ aircraft: chosen, destination: airport.icao }}>
-                    Plan route to {airport.icao}
-                  </Link>
-                </Button>
-              )}
-            </>
-          ) : (
-            currentFlight && (
-              <div className="mt-3 space-y-3">
-                <p className="text-lg text-primary">{currentFlight.airline_name}{currentFlight.is_own && <span className="ml-3 readout text-xs">YOUR FLIGHT</span>}</p>
-                <p className="text-sm text-muted-foreground">{currentFlight.aircraft_model} · {currentFlight.registration} · {currentFlight.status}</p>
-                {currentFlight.execution_source === 'ACARS_AGENT' ? <>
-                  <p className="readout text-amber">{acarsLinkLabel(currentFlight.status, { live: { received_at: currentFlight.last_telemetry_at } }, currentFlight.departed_at, now).replace(' — use Cancel flight', '')}</p>
-                  <dl className="grid gap-3 text-sm sm:grid-cols-3">
-                    <div><dt className="text-muted-foreground">Altitude</dt><dd>{currentFlight.last_altitude_ft == null ? '—' : `${Math.round(currentFlight.last_altitude_ft).toLocaleString()} ft`}</dd></div>
-                    <div><dt className="text-muted-foreground">Ground speed / Heading</dt><dd>{currentFlight.last_groundspeed_kts ?? '—'} kt · {currentFlight.last_heading ?? '—'}°</dd></div>
-                    <div><dt className="text-muted-foreground">Last telemetry</dt><dd>{currentFlight.last_telemetry_at ? new Date(currentFlight.last_telemetry_at).toLocaleTimeString() : 'Awaiting GPS'}</dd></div>
-                  </dl>
-                </> : <>
-                  <p className="readout">{currentFlight.status === 'DISPATCHED' ? 'Awaiting departure' : `Simulated position · ${Math.round(liveRadarProgress(currentFlight, now) * 100)}%`}</p>
-                  <progress className="h-2 w-full accent-primary" value={liveRadarProgress(currentFlight, now)} max={1} />
-                </>}
-                <p className="readout text-sm text-muted-foreground">Departure {currentFlight.departed_at ? new Date(currentFlight.departed_at).toLocaleTimeString() : 'Pending'} · ETA {currentFlight.eta_at ? new Date(currentFlight.eta_at).toLocaleTimeString() : 'After departure'}</p>
-                {currentFlight.is_own && <Button asChild variant="outline"><Link to="/dispatch">Flight operations</Link></Button>}
-              </div>
-            )
-          )}
-        </section>
-      )}
+      {airport ? (
+        <RadarAirportDetails
+          airport={airport}
+          metric={metric}
+          passengerStock={stock}
+          passengerCapacity={capacity}
+          bases={d.bases}
+          airports={d.airports}
+          fleet={d.fleet}
+          selectedAircraftId={chosen}
+          avgasDensity={Number(overview.rules.avgas_kg_per_litre)}
+          jetaDensity={Number(overview.rules.jeta_kg_per_litre)}
+          onClose={() => {
+            setAirport(null);
+            setFlight(null);
+          }}
+        />
+      ) : currentFlight ? (
+        <RadarFlightDetails
+          flight={currentFlight}
+          now={now}
+          onClose={() => {
+            setAirport(null);
+            setFlight(null);
+          }}
+        />
+      ) : null}
     </AppShell>
-  );
-}
-
-function CargoPoolTile({ icao }: { icao: string }) {
-  const { data, isError } = useQuery(cargoPoolQuery(icao));
-  return (
-    <div>
-      <dt className="text-muted-foreground">Cargo pool</dt>
-      <dd>
-        {data ? cargoPoolLabel(data) : isError ? "Unavailable" : "Loading…"}
-        {data && <div className="text-xs text-muted-foreground">{cargoPoolLbs(data)}</div>}
-      </dd>
-    </div>
   );
 }

@@ -32,7 +32,8 @@ export function radarTierQuery(tiers: readonly number[]) {
       if (result.error) throw result.error;
       return result.data ?? [];
     },
-    staleTime: 60_000,
+    staleTime: 7 * 24 * 60 * 60 * 1000,
+    refetchOnWindowFocus: false,
   });
 }
 

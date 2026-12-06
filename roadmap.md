@@ -1,5 +1,11 @@
 # Roadmap
 
+## Radar — tactical airport and flight detail panels
+- [x] Rebuild selected-airport telemetry, freight profile, fuel, range and FBO synergy using only existing radar data and local memoized calculations.
+- [x] Rebuild selected-flight timeline and telemetry from the existing live-radar feed; preserve operations actions and close controls.
+- [x] Cache cargo pools for 10 minutes (30-minute garbage collection, no focus/reconnect refetch) and static tier airports for seven days without focus refetch.
+- [x] Run focused calculation/cache tests and inspect preview compilation; 22 tests passed and build OK. No browser checks, SQL or deployment changes; visual confirmation remains manual.
+
 ## Dispatch — Active pilot flight gate
 - [x] Redirect to Dashboard after successful dispatch without refreshing the planner first.
 - [x] Check the current pilot's active flight by operator_id before operations/fleet loading; show only that flight with no automatic planning or telemetry polling, and recheck once on every entry.

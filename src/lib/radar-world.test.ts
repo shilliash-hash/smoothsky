@@ -17,7 +17,8 @@ describe('bounded world radar reads', () => {
     expect(chain.in).toHaveBeenCalledWith('size', [1, 2, 3]);
     expect(chain.order).toHaveBeenCalledWith('size', { ascending: false });
     expect(chain.limit).toHaveBeenCalledWith(500);
-    expect(query.staleTime).toBe(60_000);
+    expect(query.staleTime).toBe(7 * 24 * 60 * 60 * 1000);
+    expect(query.refetchOnWindowFocus).toBe(false);
   });
   it('retains all priority ports in addition to the 500 tier ports', () => {
     const tier = Array.from({ length: 500 }, (_, i) => `T${i}`);

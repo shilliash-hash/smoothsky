@@ -21,7 +21,10 @@ export const cargoPoolQuery = (icao: string) => queryOptions({
   queryKey: ["cargo-pool", icao] as const,
   queryFn: () => fetchCargoPool(icao),
   enabled: icao.length > 0,
-  staleTime: 30_000,
+  staleTime: 10 * 60_000,
+  gcTime: 30 * 60_000,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
   // Refetches retain the current airport's values; a new ICAO never inherits its neighbour's stock.
   placeholderData: (previous, previousQuery) => cargoPoolPlaceholder(icao, previous, previousQuery?.queryKey[1]),
 });
