@@ -1,3 +1,4 @@
+import { accountLabel, cleanLedgerDescription, entryTypeLabel } from "@/lib/ledger-format";
 import { displayTerminology } from "@/lib/display-terminology";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
@@ -39,7 +40,6 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
 });
 
-const typeLabel: Record<string, string> = { TYPE_RATING: "Owner pilot training", PASSENGER_TIP: "Passenger tip (soft landing)", LEASE_TERMINATION_FEE: "Early lease termination fee", SPOT_RENTAL: "Single-flight rental", FOB_SETUP: "FBO setup", FOB_MODULE: "FBO module", FOB_UPKEEP: "FBO upkeep", RESTRUCTURE_ASSETS: "Asset recovery", RESTRUCTURE_GRANT: "Restructuring", AIRCRAFT_PURCHASE: "Aircraft purchase", LEASE_DEPOSIT_REFUND: "Lease deposit refund", TICKET_REVENUE: "Ticket revenue", FUEL_EXPENSE: "Fuel", AIRPORT_FEES: "Airport fees", HANDLING_FEES: "Handling", MAINTENANCE_RESERVE: "Maintenance reserve", INITIAL_GRANT: "Starting capital", LEASE_DEPOSIT: "Lease deposit", LEASE_PAYMENT: "Lease payment" };
 
 function Dashboard() {
   const { data: bases } = useSuspenseQuery(basesQuery);
@@ -137,9 +137,9 @@ function Dashboard() {
               {transactions.slice(0, txLimit).map((e) => (
                 <tr key={e.id} className="border-b border-border/50 last:border-0">
                   <td className="p-3 text-muted-foreground">{new Date(e.created_at).toLocaleString("en-US")}</td>
-                  <td className="p-3">{typeLabel[e.entry_type] ?? e.entry_type}</td>
-                  <td className="p-3 font-sans">{flightTransactionContext(e) ? <span className="readout text-primary">{flightTransactionContext(e)}</span> : displayTerminology(e.description)}</td>
-                  <td className="p-3 text-xs text-muted-foreground">{e.debit_account} / {e.credit_account}</td>
+                  <td className="p-3">{entryTypeLabel(e.entry_type)}</td>
+                  <td className="p-3 font-sans">{flightTransactionContext(e) ? <span className="readout text-primary">{flightTransactionContext(e)}</span> : displayTerminology(cleanLedgerDescription(e.description))}</td>
+                  <td className="p-3 text-xs text-muted-foreground">{accountLabel(e.debit_account)} / {accountLabel(e.credit_account)}</td>
                   <td className={`p-3 text-right ${e.company_delta >= 0 ? "text-success" : "text-destructive"}`}>{e.company_delta >= 0 ? "+" : ""}{formatCr(e.company_delta)}</td>
                   <td className="p-3 text-right">{formatCr(e.balance_after)}</td>
                 </tr>

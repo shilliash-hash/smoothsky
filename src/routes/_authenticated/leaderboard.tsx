@@ -3,7 +3,8 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getPilotLeaderboard } from "@/lib/pilot.functions";
 import { Trophy } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { DEFAULT_SORT, nextSort, showsWeeklyMovement, sortLeaderboard, type LeaderboardSortKey } from "@/lib/leaderboard-sort";
 import { AppShell } from "@/components/game/AppShell";
 import { SupporterBadge } from "@/components/game/SupporterBadge";
 import { CompanyDossier } from "@/components/game/CompanyDossier";
@@ -32,7 +33,10 @@ function Leaderboard() {
   const [tab, setTab] = useState<"airlines" | "pilots">("airlines");
   const pilotsFn = useServerFn(getPilotLeaderboard);
   const { data: pilots = [] } = useQuery({ queryKey: ["pilot-leaderboard"], queryFn: () => pilotsFn(), enabled: tab === "pilots" });
-  const filtered = rows.filter(row => `${row.company_name} ${row.icao_code} ${row.home_base_icao}`.toLowerCase().includes(search.toLowerCase()));
+  const [sort, setSort] = useState(DEFAULT_SORT);
+  const filtered = useMemo(() => sortLeaderboard(rows.filter(row => `${row.company_name} ${row.icao_code} ${row.home_base_icao}`.toLowerCase().includes(search.toLowerCase())), sort), [rows, search, sort]);
+  const showMovement = showsWeeklyMovement(sort);
+  const sortTh = (key: LeaderboardSortKey, label: string, right = false) => <th className={`p-3 ${right ? "text-right" : ""}`} aria-sort={sort.key === key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}><button type="button" onClick={() => setSort(s => nextSort(s, key))} className={`inline-flex items-center gap-1 uppercase tracking-wide hover:text-primary ${sort.key === key ? "text-primary" : ""}`}>{label}<span className="readout text-[10px]">{sort.key === key ? (sort.dir === "asc" ? "▲" : "▼") : ""}</span></button></th>;
   return <AppShell company={company}>
     <div className="flex flex-wrap items-end justify-between gap-5">
       <div><p className="readout flex items-center gap-2 text-xs uppercase text-amber"><Trophy className="h-4 w-4" />World airlines · {rows.length} companies</p><h1 className="mt-2 text-3xl font-semibold">Leaderboard</h1></div>
@@ -51,9 +55,9 @@ function Leaderboard() {
       {pilots.length === 0 && <p className="py-10 text-center text-muted-foreground">No pilots yet.</p>}
     </div> : <>
     <div className="mt-4 overflow-x-auto border-y border-border">
-      <table className="w-full min-w-[820px] text-left text-sm"><thead className="bg-panel text-muted-foreground"><tr><th className="p-3">Rank</th><th className="p-3">Company</th><th className="p-3">Home base</th><th className="p-3 text-right">Net worth</th><th className="p-3 text-right">Flights</th><th className="p-3 text-right">Hours</th><th className="p-3 text-right">Passengers</th></tr></thead>
-      <tbody>{filtered.map(row => { const movement = rankMovement(Number(row.rank), row.prev_week_rank); return <tr key={row.icao_code} tabIndex={0} title="Open public dossier" onClick={() => setDossier(row.icao_code)} onKeyDown={e => { if (e.key === "Enter") setDossier(row.icao_code); }} className={`cursor-pointer border-t border-border transition-colors hover:bg-primary/10 ${row.icao_code === company?.icao_code ? "bg-primary/5" : ""}`}>
-        <td className="p-3"><span className="readout text-lg">{row.rank}</span><span className={`readout mt-1 block whitespace-nowrap text-xs ${movement.tone}`} title="Change since last week's recorded ranking">{movement.label}</span></td>
+      <table className="w-full min-w-[820px] text-left text-sm"><thead className="bg-panel text-muted-foreground"><tr><th className="p-3">Rank</th>{sortTh("company_name", "Company")}{sortTh("home_base_icao", "Home base")}{sortTh("net_worth", "Net worth", true)}{sortTh("flight_count", "Flights", true)}{sortTh("flight_hours", "Hours", true)}{sortTh("passengers", "Passengers", true)}</tr></thead>
+      <tbody>{filtered.map((row, index) => { const movement = rankMovement(Number(row.rank), row.prev_week_rank); return <tr key={row.icao_code} tabIndex={0} title="Open public dossier" onClick={() => setDossier(row.icao_code)} onKeyDown={e => { if (e.key === "Enter") setDossier(row.icao_code); }} className={`cursor-pointer border-t border-border transition-colors hover:bg-primary/10 ${row.icao_code === company?.icao_code ? "bg-primary/5" : ""}`}>
+        <td className="p-3"><span className="readout text-lg">{index + 1}</span>{showMovement && <span className={`readout mt-1 block whitespace-nowrap text-xs ${movement.tone}`} title="Change since last week's recorded ranking">{movement.label}</span>}</td>
         <td className="p-3"><div className="font-semibold">{row.company_name}</div><div className="mt-1 flex flex-wrap items-center gap-2"><span className="readout text-xs text-primary">{row.icao_code}</span>{row.is_supporter && <SupporterBadge />}{row.icao_code === company?.icao_code && <span className="text-xs text-muted-foreground">Your company</span>}</div></td>
         <td className="max-w-52 p-3"><span className="readout">{row.home_base_icao}</span><div className="mt-1 text-xs text-muted-foreground">{row.home_base_name}</div></td>
         <td className="readout whitespace-nowrap p-3 text-right">{formatCr(Number(row.net_worth))}</td><td className="readout p-3 text-right">{Number(row.flight_count).toLocaleString("en-US")}</td><td className="readout p-3 text-right">{Number(row.flight_hours).toFixed(1)}</td><td className="readout p-3 text-right">{Number(row.passengers).toLocaleString("en-US")}</td>
