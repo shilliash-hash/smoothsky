@@ -16,7 +16,7 @@ beforeAll(async () => {
     CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth;
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT (current_setting('request.jwt.claims',true)::jsonb->>'sub')::uuid $$;
-    CREATE TABLE airports(icao text PRIMARY KEY,lat double precision,lon double precision,size int,longest_runway_ft int,data_source text DEFAULT 'x',classification_source text DEFAULT 'x');
+    CREATE TABLE airports(icao text PRIMARY KEY,lat double precision,lon double precision,size int,longest_runway_ft int,airport_type text,data_source text DEFAULT 'x',classification_source text DEFAULT 'x');
     CREATE TABLE companies(id uuid PRIMARY KEY,user_id uuid);
     CREATE TABLE aircraft_types(id text PRIMARY KEY,tier int,pax int,range_nm int,minimum_runway_ft int,unpaved_capable boolean);
     CREATE TABLE fleet_aircraft(id uuid PRIMARY KEY,company_id uuid,aircraft_type_id text,location_icao text,returned_at timestamptz);
@@ -45,6 +45,15 @@ beforeAll(async () => {
     UPDATE airports SET longest_paved_ft=2100 WHERE icao='SHORT';
     UPDATE airports SET longest_paved_ft=NULL,longest_unpaved_ft=6000 WHERE icao IN ('DIRT','FIXD');
     INSERT INTO airport_runway_overrides(icao,longest_paved_ft) VALUES('FIXD',4000);
+    INSERT INTO airports(icao,lat,lon,size,longest_runway_ft,has_water,airport_type) VALUES('WATR',50,5.5,3,8000,true,'seaplane_base');
+  `);
+  await db.exec(readFileSync("supabase/migrations/0108_cr36_cr37_route_board_filters_shared_seed.sql", "utf8").replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""));
+  await db.exec(`
+    CREATE OR REPLACE FUNCTION freight_route_pick(p_origin text,p_destination text,p_at timestamptz DEFAULT now()) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"matrix":false}'::jsonb $$;
+    CREATE OR REPLACE FUNCTION dispatch_destination_estimate(a uuid,d text,c int,f boolean) RETURNS jsonb LANGUAGE sql AS $$
+      SELECT CASE WHEN d IN ('G000','G001','G002','G003','G004','G005','G006','G007','G008','G009') THEN '{"estimated_revenue":100,"estimated_margin":-1}'::jsonb
+                  WHEN d IN ('G010','G011') THEN '{"estimated_revenue":null,"estimated_margin":null,"estimate_error":"Ferry only"}'::jsonb
+                  ELSE '{"estimated_revenue":100,"estimated_margin":0}'::jsonb END $$;
   `);
 }, 30_000);
 afterAll(() => db.close());
@@ -70,5 +79,22 @@ describe("Dispatch 2.0 route board selection", () => {
     const a = (await candidates(7)).map(r => r.icao), b = (await candidates(7)).map(r => r.icao), c = (await candidates(8)).map(r => r.icao);
     expect(a).toEqual(b);
     expect(c).not.toEqual(a);
+  });
+});
+
+describe("CR-36 route board contract filters", () => {
+  it("never offers water-only seaplane bases to wheeled aircraft", async () => {
+    const all = await Promise.all(Array.from({ length: 20 }, (_, h) => candidates(h)));
+    expect(all.flat().some(r => r.icao === "WATR")).toBe(false);
+  });
+  it("drops loss-making and unpriced contracts, keeps break-even ones", async () => {
+    const all = await Promise.all(Array.from({ length: 10 }, async (_, h) => {
+      await db.query(`SELECT set_config('request.jwt.claims',$1,false)`, [JSON.stringify({ sub: owner })]);
+      return (await db.query<{ estimated_margin: string; estimate_error: string | null; airport: { icao: string } }>(`SELECT * FROM get_route_board('${aircraft}')`)).rows;
+    }));
+    const rows = all.flat();
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every(r => Number(r.estimated_margin) >= 0 && r.estimate_error === null)).toBe(true);
+    expect(rows.some(r => /^G00\d$|^G01[01]$/.test(r.airport.icao))).toBe(false);
   });
 });

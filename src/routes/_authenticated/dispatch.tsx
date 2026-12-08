@@ -629,7 +629,7 @@ function Dispatch() {
           <div className="mt-6 grid gap-6 lg:grid-cols-[1.1fr_1fr]">
             <section>
               <div className="mb-3 flex flex-wrap items-center gap-2" role="tablist" aria-label="Dispatch mode">
-                <Button size="sm" role="tab" aria-selected={boardMode === "board"} variant={boardMode === "board" ? "default" : "outline"} onClick={() => setBoardMode("board")}>Route Board (30)</Button>
+                <Button size="sm" role="tab" aria-selected={boardMode === "board"} variant={boardMode === "board" ? "default" : "outline"} onClick={() => setBoardMode("board")}>Route Board ({boardMode === "board" && deals.data ? deals.data.length : 30})</Button>
                 <Button size="sm" role="tab" aria-selected={boardMode === "adhoc"} variant={boardMode === "adhoc" ? "default" : "outline"} onClick={() => setBoardMode("adhoc")}>Ad-hoc / Custom ICAO</Button>
                 {boardMode === "board" && <BoardCountdown />}
               </div>
@@ -689,7 +689,7 @@ function Dispatch() {
                 {destinations.map((a) => renderRouteTile(a))}
                 {deals.error && <p role="alert" className="py-4 text-destructive">Airport search unavailable. Please try again.</p>}
                 {destinations.length === 0 && (
-                  <p className="py-8 text-muted-foreground">{deals.isFetching ? "Loading destinations…" : industryOnly ? "No Industry Match in these results. Turn off the filter to see all passenger routes." : "No matching reachable airports."}</p>
+                  <p className="py-8 text-muted-foreground">{deals.isFetching ? "Loading destinations…" : industryOnly ? "No Industry Match in these results. Turn off the filter to see all passenger routes." : "No profitable routes from here this hour. Try Ad-hoc or wait for the next UTC rotation."}</p>
                 )}
               </div>
               </>}

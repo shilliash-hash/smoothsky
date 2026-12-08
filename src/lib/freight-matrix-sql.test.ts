@@ -17,6 +17,8 @@ beforeAll(async () => {
     CREATE TABLE fleet_aircraft(id uuid PRIMARY KEY, location_icao text);
   `);
   await db.exec(sql);
+  await db.exec(`ALTER TABLE airports ADD COLUMN airport_type text, ADD COLUMN has_water boolean; CREATE TABLE airport_runway_overrides(icao text, longest_paved_ft int, longest_unpaved_ft int, has_water boolean);`);
+  await db.exec(readFileSync("supabase/migrations/0108_cr36_cr37_route_board_filters_shared_seed.sql", "utf8"));
   await db.exec(`UPDATE airports SET freight_code = CASE icao WHEN 'FISH' THEN ${FISHING_COASTAL} WHEN 'RMOT' THEN ${REMOTE_ISOLATED} WHEN 'MINE' THEN ${MINING} WHEN 'ISLE' THEN ${TOURISM_ISLAND} ELSE 0 END`);
 });
 afterAll(() => db.close());
@@ -53,6 +55,14 @@ describe("CR-33 freight matrix", () => {
     expect(a).toEqual(b);
     expect(a["matrix"]).toBe(true);
     expect(a["industry_match"]).toBe(a["branch"] !== "AIR_MAIL" && Number(a["demand"]) >= 3);
+  });
+
+  it("CR-37: origin export is shared by every destination in the same UTC hour", async () => {
+    for (const at of ["2026-12-03 10:05Z", "2026-12-04 17:30Z", "2026-12-05 02:10Z"]) {
+      const branches = new Set<unknown>();
+      for (const dest of ["ISLE", "RMOT", "MINE"]) branches.add((await one<Record<string, unknown>>(`SELECT freight_route_pick('FISH','${dest}','${at}') v`))["branch"]);
+      expect(branches.size).toBe(1);
+    }
   });
 
   it("falls back to the legacy profile when an endpoint is unclassified", async () => {
