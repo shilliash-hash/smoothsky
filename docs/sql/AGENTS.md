@@ -5,6 +5,6 @@
 - Spot rentals reuse returned airframes of the same type and home-country prefix (SKIP LOCKED, hours preserved, defects cleared); rental/deposit/refund idempotency keys carry a per-session suffix — avoids one-off fleet rows without ledger key collisions.
 - Vacation planning gates patch installed quote/board/pilot functions atomically and serialize on the company row; pilot fleet reads exclude paused companies — preserves production guards and prevents work while obligations are frozen.
 
-- CR-33 freight branch and Industry Match come from SQL freight_route_pick (weights tables + airports.freight_code, origin|destination|UTC-hour seed) shared by get_route_board and freight_market_snapshot; freight_code = 0 falls back to airport_industry_profile — no weight copies in TypeScript.
+- CR-33 freight branch and Industry Match come from SQL freight_route_pick (weights tables + airports.freight_code, origin|UTC-hour seed since CR-37) shared by get_route_board and freight_market_snapshot; freight_code = 0 falls back to airport_industry_profile — no weight copies in TypeScript.
 
 - CR-36/37: Route Board hides contracts with negative margin or estimate errors and water-only/seaplane fields for wheeled aircraft; origin freight export seed is origin ICAO + UTC hour only (destination list stays per-aircraft) — Board, Ad-hoc and Radar share one export.
