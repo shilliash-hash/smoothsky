@@ -13,7 +13,7 @@ import { MissionPreview } from "@/components/game/MissionPreview";
 import type { PreviewAircraft } from "@/lib/mission-preview";
 import { companyQuery } from "@/lib/game";
 import { fleetOverviewQuery } from "@/lib/fleet";
-import { missionsQuery, missionPayout, missionFleetFit, charterFleetFit, charterKind, missionPax, type Mission, type MissionTab } from "@/lib/missions";
+import { missionsQuery, missionPayout, missionFleetFit, missionCargoCapacity, charterFleetFit, charterKind, missionPax, type Mission, type MissionTab } from "@/lib/missions";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { acceptMission, cancelMission } from "@/lib/missions.functions";
@@ -77,7 +77,7 @@ function Missions() {
       <p className="readout text-xs uppercase text-amber">Urgent contracts · Fixed payout</p>
       <h1 className="mt-1 flex items-center gap-2 text-3xl font-semibold">Special Missions
         <InfoHint label="Mission rules">
-          <p><span className="text-foreground">Aircraft on site:</span> you can accept a mission only with an available airline aircraft already parked at its departure airport that fits the cargo (All-Cargo capacity +{Math.round(bonus * 100)}% counted).</p>
+          <p><span className="text-foreground">Aircraft on site:</span> you can accept a mission only with an available airline aircraft already parked at its departure airport that fits the cargo (passenger aircraft: mission cabin +{Math.round(bonus * 100)}% counted · dedicated freighters: catalogue capacity).</p>
           <p><span className="text-foreground">First come, first served:</span> fly an empty repositioning leg to the origin before the offer leaves the board — if another airline accepts it first, the contract is gone.</p>
           <p><span className="text-foreground">Abandon:</span> you can give up an accepted mission any time before its flight is dispatched — no penalty, it simply returns to the shared board.</p>
           <p><span className="text-foreground">Auto-release:</span> if no aircraft is dispatched before the deadline, the contract goes back to the board automatically.</p>
@@ -188,7 +188,7 @@ function ActiveMission({ mission: m, now, companyId }: { mission: Mission; now: 
   const candidates = useMemo(
     () => overview.fleet.filter((f) => f.company_id === companyId && !f.returned_at && f.status === "AVAILABLE" && f.location_icao === m.origin_icao && (m.category === "CHARTER"
       ? (f.type?.pax ?? 0) >= missionPax(m) && (f.type?.cargo_kg ?? 0) >= m.cargo_kg
-      : (f.type?.cargo_kg ?? 0) * (1 + bonus) >= m.cargo_kg)),
+      : missionCargoCapacity(f.type, bonus) >= m.cargo_kg)),
     [overview.fleet, m, bonus, companyId],
   );
   const [aircraft, setAircraft] = useState("");
@@ -225,7 +225,7 @@ function ActiveMission({ mission: m, now, companyId }: { mission: Mission; now: 
           <label className="text-xs uppercase text-muted-foreground">Aircraft at {m.origin_icao}
             <select className="mt-2 block w-full rounded-sm border border-input bg-panel p-3 text-sm normal-case text-foreground" value={aircraft} onChange={(e) => setAircraft(e.target.value)}>
               <option value="">{candidates.length ? "Select aircraft" : "No suitable aircraft at origin"}</option>
-              {candidates.map((f) => <option key={f.id} value={f.id}>{f.registration} · {f.type?.model} · {m.category === "CHARTER" ? `${f.type?.pax ?? 0} seats` : `${Math.floor((f.type?.cargo_kg ?? 0) * (1 + bonus))} kg All-Cargo`}</option>)}
+              {candidates.map((f) => <option key={f.id} value={f.id}>{f.registration} · {f.type?.model} · {m.category === "CHARTER" ? `${f.type?.pax ?? 0} seats` : `${missionCargoCapacity(f.type, bonus)} kg ${f.type?.is_freighter ? "Freighter" : "All-Cargo"}`}</option>)}
             </select>
           </label>
           <Button disabled={busy || !quote} onClick={async () => {
