@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { OwnershipPanel } from './OwnershipPanel';
+import { AircraftHistory } from './AircraftHistory';
 
 export function AircraftDetails({ aircraft, registration, renewalDiscount, baseRate, onClose }: { aircraft: string; registration: string; renewalDiscount: number; baseRate: number; onClose: () => void }) {
   const { data: f, isPending, error } = useQuery(aircraftFinanceQuery(aircraft));
@@ -84,6 +85,7 @@ export function AircraftDetails({ aircraft, registration, renewalDiscount, baseR
           <dt>Contract ends</dt><dd className="text-right">{new Date(f.ends_at).toLocaleString('en-US')}</dd>
           {f.ended_at && <><dt>Terminated early</dt><dd className="text-right">{new Date(f.ended_at).toLocaleString('en-US')}</dd></>}</>}
         </dl>
+        {f.history && <AircraftHistory history={f.history} />}
         {f.ownership === 'RENTAL' ? <p className="text-xs text-amber">{f.returned_at ? 'Rental returned' : 'Automatically returned after completion or cancellation'} · no weekly payments</p> : f.ownership === "OWNED" ? <>{<p className="text-xs text-primary">Owned outright · no lease payments, no lessor insurance</p>}{f.ownership_terms && !f.returned_at && <OwnershipPanel aircraft={aircraft} registration={registration} terms={f.ownership_terms} onSold={onClose} />}</> : f.returned_at ? <p className="text-muted-foreground">Aircraft returned</p> : Date.now() >= Date.parse(f.ends_at) ? <div className="space-y-3 border-t border-border pt-4">
           <p className="text-sm text-amber">Contract expired · Dispatch suspended</p>
           <label className="flex items-center justify-between gap-4 text-sm">Renewal term (weeks)<Input aria-label="Renewal term (weeks)" type="number" min={1} max={52} step={1} value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} className="w-24" /></label>

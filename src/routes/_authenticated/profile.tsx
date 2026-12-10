@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { BadgeCheck, Briefcase, Lock, Plane, UserRound, PieChart, Warehouse } from "lucide-react";
 import { AppShell } from "@/components/game/AppShell";
 import { AcarsConnection } from "@/components/game/AcarsConnection";
+import { PilotCareerCard } from "@/components/game/PilotCareerCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -97,6 +98,8 @@ function Profile() {
       </div>
       <div className="lg:col-span-2"><AcarsConnection /></div>
     </div>
+
+    <div className="mt-6"><PilotCareerCard /></div>
 
     <div className="mt-6 grid gap-6 lg:grid-cols-2">
       <div className="instrument p-5">

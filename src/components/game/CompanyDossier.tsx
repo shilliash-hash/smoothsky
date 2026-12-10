@@ -8,6 +8,7 @@ import { Eye, Fuel, Briefcase, Wrench, Plane, CircleDot, Star } from "lucide-rea
 import { getPublicCompanyProfile } from "@/lib/leaderboard.functions";
 import { dossierBases } from "@/lib/leaderboard-rules";
 import { SupporterBadge } from "./SupporterBadge";
+import { isSpecializationLeague, LEAGUE_META } from "@/lib/specialization-leagues";
 
 const NetworkMiniMap = lazy(() => import("./NetworkMiniMap"));
 const mapFallback = <div className="aspect-square w-full animate-pulse border border-border bg-panel" />;
@@ -26,6 +27,7 @@ export function CompanyDossier({ icao, open, onOpenChange }: { icao: string | nu
     <DialogContent className="max-h-[90vh] w-[94vw] max-w-6xl overflow-y-auto">
       <DialogHeader>
         <DialogTitle className="flex flex-wrap items-center gap-2"><span className="readout rounded-sm border border-primary px-1.5 text-sm text-primary">{p?.icao_code ?? icao}</span>{p?.name ?? "Airline dossier"}{p?.is_supporter && <SupporterBadge />}</DialogTitle>
+        {p && <LeagueBadges badges={p.league_badges} tiers={p.butter_tiers} asOf={p.leagues_as_of} />}
         <DialogDescription className="readout text-xs uppercase">{p ? <>CEO {p.owner} · Main hub {p.hub.icao} ({p.hub.name}) · Fleet {p.fleet.length} ({owned} owned · {p.fleet.length - owned} leased/rented)</> : "Public operations dossier"}</DialogDescription>
       </DialogHeader>
       {isLoading && <p className="py-10 text-center text-muted-foreground">Loading dossier…</p>}
@@ -85,4 +87,16 @@ function FboCapabilities({ base }: { base: { fuel: boolean; handling: boolean; m
 export function PublicDossierButton({ icao }: { icao: string }) {
   const [open, setOpen] = useState(false);
   return <><Button variant="outline" size="sm" onClick={() => setOpen(true)}><Eye className="mr-1.5 h-4 w-4" />Public Dossier</Button><CompanyDossier icao={icao} open={open} onOpenChange={setOpen} /></>;
+}
+
+const MEDAL = ["", "🥇", "🥈", "🥉"];
+/** docs/sql/0128: TOP-3 Specialization League placements and Butter Boss tiers, from the same dossier request. */
+function LeagueBadges({ badges, tiers, asOf }: { badges: { league: string; rank: number }[] | undefined; tiers: number[] | undefined; asOf: string | null | undefined }) {
+  const known = (badges ?? []).filter(b => isSpecializationLeague(b.league) && b.rank >= 1 && b.rank <= 3);
+  if (known.length === 0 && !(tiers ?? []).length) return null;
+  const stamp = asOf ? `League standings as of ${new Date(asOf).toLocaleString("en-GB", { timeZone: "UTC", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}Z` : "League standings";
+  return <ul aria-label="League placements" title={stamp} className="flex flex-wrap gap-1.5">
+    {known.map(b => { const m = LEAGUE_META[b.league as keyof typeof LEAGUE_META]; return <li key={b.league} className="readout rounded-sm border border-amber/40 bg-amber/10 px-1.5 py-0.5 text-[11px] text-amber">{MEDAL[b.rank]} {m.icon} {m.title}</li>; })}
+    {(tiers ?? []).map(t => <li key={`t${t}`} className="readout rounded-sm border border-amber/40 bg-amber/10 px-1.5 py-0.5 text-[11px] text-amber">🧈 Butter Boss T{t}</li>)}
+  </ul>;
 }

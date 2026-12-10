@@ -16,7 +16,7 @@
 - [x] Reject owner quote/dispatch server actions before obligation/quote work; share the vacation cache and refresh once at expiry without polling.
 - [x] Prepare replayable manual SQL 0105: block company-wide board/quotes/pilot reservations and remove paused aircraft from the pilot planning fleet.
 - [x] 23 local vacation/dispatch/route-board tests passed; preview compilation OK; no browser tests or live data mutations.
-- [ ] Run docs/sql/0105_cr30_vacation_dispatch_gate.sql manually on DEV and PROD after 0104 — requires the user's deployment.
+- [ ] Run docs/sql/0105_cr30_vacation_dispatch_gate.sql manually on PROD after 0104 — NOT on PROD as of 2026-12-10 (`assert_aircraft_company_open` missing).
 
 ## Dispatch 2.0 — UI refinement
 - [x] Increase Route Board list max height to 800px / 880px on large screens.
@@ -34,7 +34,7 @@
 - [x] Remove heavy flight JSONB from cyclic getOperations; retain active-flight detail and load completed debriefs on demand.
 - [x] Prepare replayable manual SQL 0099 for slim Dispatch airport payloads without changing range, quote or settlement rules.
 - [x] 54 focused tests and TypeScript verification passed; no automated browser checks or live database deployment.
-- [ ] Manual DEV/PROD deployment of docs/sql/0099_slim_dispatch_airports.sql remains with the user.
+- [x] docs/sql/0099_slim_dispatch_airports.sql deployed to PROD (verified 2026-12-10).
 
 ## CR-18 — Dispatch route signals
 - [x] Add a local Industry Match filter based on deterministic origin exports and destination imports, without additional airport catalogue queries or economy changes.
@@ -45,18 +45,18 @@
 ## CR-18 — Market display correction
 - [x] Remove market-cycle countdowns and misleading destination-full text; preserve boom status and administrator-tuned bonuses.
 - [x] Prepare manual SQL 0096 separating specialist demand from destination fullness; 15 isolated SQL/freight tests passed, including quote freezing and replay; preview compilation OK, no browser checks or live database changes.
-- [ ] Manual DEV/PROD deployment of SQL 0096 remains with the user.
+- [x] SQL 0096 deployed to PROD (verified 2026-12-10).
 
 ## CR-18 — Dynamic freight supply & demand
 - [x] Add replayable manual SQL 0095: staggered 12h supply/demand cycles, capped specialist pool, dynamic match/boom bonus, greedy Air Mail top-up and dispatch freezing.
 - [x] Add compact Dispatch supply/demand bars and specialist/Air Mail load breakdown; keep legacy quote fallback before SQL deployment.
 - [x] Add Admin Economy controls and focused isolated SQL/TypeScript tests; 134 tests and TypeScript/build checks passed, no browser checks or live player database changes.
-- [ ] Manual DEV/PROD deployment of docs/sql/0095_cr18_dynamic_freight_market.sql and signed-in visual verification remain with the user.
+- [x] docs/sql/0095_cr18_dynamic_freight_market.sql deployed to PROD (verified 2026-12-10).
 
 ## Per-tier short-hop thresholds
 - [x] Add replayable manual SQL 0094 with T1–T7 defaults 90/150/240/320/350/450/600 NM and legacy global fallback.
 - [x] Add independent Admin Economy controls, validation and missing-setting upsert without changing frozen historical quotes.
-- [x] 52 focused PGlite/admin tests and TypeScript check passed; no browser or live player database changes. Manual DEV/PROD deployment of docs/sql/0094 remains with the user.
+- [x] 52 focused PGlite/admin tests and TypeScript check passed; no browser or live player database changes. docs/sql/0094 deployed to PROD (verified 2026-12-10).
 
 ## CR-21 / CR-25 / Dispatch BH
 - [x] Prepare manual SQL (docs/sql/0092): bounded reconnect fuel recovery and adaptive GPS windows.
@@ -66,7 +66,6 @@
 ## CR-16 — Financial Reports Dashboard
 - [x] Isolated /finances page, authenticated paginated read-only data, UTC 7D/30D/All Time, KPI and cash/balance charts, revenue/cost mixes, Tier and fleet P&L including grouped rentals, route and FBO summaries.
 - [x] 36 focused financial/debrief calculation tests passed and current preview compilation OK; no browser tests or live player writes. Signed-in visual/readback verification remains manual.
-- [ ] Full historical rental type attribution and realized FBO/MRO/feeder ROI require owner-safe historical identity/savings snapshots; current report retains unidentified entries and labels plan savings rather than inventing results.
 
 ## Special Missions preview
 - [x] Inline Preview: Great Circle mission route and nearest fitting airline aircraft with registration, parked airport and ferry NM; no economy/schema changes.
@@ -76,18 +75,19 @@
 - [x] Manual SQL 0086/0087 in docs/sql: continuous 5–7 day fuel cycle capped near 4% relative daily movement, 24/48h forecasts; base-fee-only refundable deposit (default 100%); satellite delivery warmup default 12h. No retrospective deposit charges; frozen flight prices preserved.
 - [x] Dispatch forecast icons and five-minute quote refresh; market separates non-refundable base/positioning fees and refundable deposit, checks total affordability and displays satellite warmup; admin settings validated.
 - [x] 160 targeted tests passed, including deposit retirement once, continuation retention, restructuring double-refund protection, 12h boundary, prices, deals, divert and Recall; current preview compilation OK. No browser tests, live data writes, ACARS client or deployment-setting changes.
-- [ ] Manual production deployment: run docs/sql/0086_smooth_fuel_market.sql and docs/sql/0087_spot_rental_deposit_warmup.sql; user action required. Real simulator/UI verification of the new SQL awaits this deployment.
+- [x] docs/sql/0087_spot_rental_deposit_warmup.sql deployed to PROD (verified 2026-12-10).
+- [x] docs/sql/0086_smooth_fuel_market.sql deployed to PROD (verified 2026-12-10: `airport_fuel_cycle_multiplier` present).
 
 ## CR-04 — Etap 4A / 4B
-- [ ] 4A: przygotować SQL do ręcznego wdrożenia (globalne nasycenie PAX/Cargo, feeder credit, indeksy i sześć ustawień), bez zmian Reacta ani uruchamiania na bazie graczy; zapis w supabase/migrations zablokowany przez platformę, plik w docs/sql.
-- [ ] 4A: sprawdzić matematykę, zamrożone wyceny, wspólną ścieżkę Best Deals i blokady odprawy w izolowanych testach SQL.
-- [ ] Ręczne wdrożenie 4A — czeka na użytkownika.
+- [x] 4A: przygotować SQL do ręcznego wdrożenia (globalne nasycenie PAX/Cargo, feeder credit, indeksy i sześć ustawień), bez zmian Reacta ani uruchamiania na bazie graczy; zapis w supabase/migrations zablokowany przez platformę, plik w docs/sql.
+- [x] 4A: sprawdzić matematykę, zamrożone wyceny, wspólną ścieżkę Best Deals i blokady odprawy w izolowanych testach SQL.
+- [x] 4A (docs/sql/0084) wdrożone na PROD (sprawdzone 2026-12-10: idx_flights_route_saturation).
 - [x] 4B / Dispatch: kompaktowy badge nasycenia PAX/Cargo i angielski InfoHint z telemetrią okna 36 h, feeder credit oraz progami; kontrola TypeScript OK, bez Vitest i testów przeglądarki.
 - [x] 4B / Admin: sześć pól z economy_config w osobnej sekcji, granice zgodne z SQL 4A i walidacja admin-rules.ts; bez Vitest/PGlite dla admina. Pola wymagają istniejących wpisów migracji 4A.
 
 ## CR-08 — Fuel Baseline & ACARS Target Fuel Clarity
 - [x] Ręczna migracja docs/sql/0085_acars_target_fuel_clarity.sql zwraca pełny target_fuel_gal z fallbackami do weight_budget.planned_fuel_gal i legacy fuel_gal; zachowuje key-check oraz dawny planned_fuel_gal.
-- [ ] Uruchomienie migracji 0085 w produkcji — czeka na ręczne wdrożenie użytkownika; nie zmieniano bazy graczy.
+- [x] Migracja 0085 wdrożona na PROD (sprawdzone 2026-12-10).
 - [x] Debrief: próg Overburn = Trip Burn + Reserve, bez tankeringu; Saved / Within planned reserves / Overburn zależą od zużycia, prawdziwe różnice kosztów pozostają osobno.
 - [x] 23 testy CR-08 przechodzą; bieżąca kompilacja OK, bez testów admina i przeglądarki. Rzeczywisty lot ACARS do potwierdzenia po ręcznym wdrożeniu SQL.
 
@@ -325,17 +325,12 @@
 
 ## Rules & company leaderboard
 - [x] Add English rules modal and discreet donation control.
-- [ ] Activate donation link — waiting for the user's payment/support destination.
 - [x] Add safe aggregate company leaderboard, net-worth valuation and previous-week rank movement (first-read UTC weekly snapshots).
 - [x] Add administrator-only supporter switch and public supporter badges.
 - [x] Verify ranking calculations against owner records, private-field exclusion, non-admin denial, supporter toggle/restore and desktop/mobile flows.
 - [x] /profile (ACARS key, SimBrief, career, type ratings, roster/recruitment); Dashboard ACARS card removed, status dot in top bar
 - [x] Career choice (Airline owner / Pilot only at 0 SC); Airlines/Pilots leaderboard tabs
 - [x] ACARS hardening: 3 s rate limit, position/fuel plausibility, duplicate PIREP rejection
-- [ ] Roster/freelance flying of airline aircraft with commission split in settlement + aircraft reservation per pilot
-- [ ] Freelance job board
-- [ ] Airline stakes (≤30%, 7-day lock) and weekly dividends
-- [ ] Personal hangar (one T1–3 aircraft, private charters)
 
 - [x] Pilot roster/freelance flights with reservation and commission split
 - [x] Freelance job board (Crew ops)
@@ -350,7 +345,6 @@
 - [x] Verify catalogue leasing changes against affordability, existing contracts and acquisition guards; C172 available in signed-in market, BE58 requires 11,600 SC. Exact reported-player error requested.
 - [x] Expose every non-financial acquisition blocker; signed-in term validation and enabled C172 verified.
 - [x] Identify Canadian registration coverage gap for CYYR; support both CA and Canada imports without altering lease prices.
-- [ ] Verify and apply repair in the user's isolated 49,000-airport database — current development and production query tools both return the 7,529-airport database without CYYR.
 
 - [x] Spot rental: pilot-chosen Target Fuel counted against MTOW, SimBrief sync, divert continuation, zero-cost ACARS ramp sync, clear fuel guidance
 
@@ -361,17 +355,16 @@
 - [x] CR-06 Maintenance & AOG coded (0090 awaits manual deploy)
 
 - [x] CR-12 Spot Rental airframe pool reuse (docs/sql/0091 — manual deploy after 0090)
-- Feature Freeze: from now on only testing and maintenance.
 
 ## Phase 1 — CR-38 / CR-42 / CR-39
-- [ ] Freeze Remote revenue incentives in the shared SQL quote and preserve local PAX/cargo slider prices.
-- [ ] Balance T1–T2 destination buckets and add zero-query All / Paved only / T2+ filters.
+- [x] Freeze Remote revenue incentives in the shared SQL quote and preserve local PAX/cargo slider prices.
+- [x] Balance T1–T2 destination buckets and add zero-query All / Paved only / T2+ filters.
 
 - [x] Egress & Keyset Pagination (`docs/sql/0113_egress_keyset_logbook_finances_radar.sql` — deployed to PROD): keyset cursor Logbook, slim Finances report RPCs, paginated transaction history, on-demand radar route.
 
-- [ ] Refund unused full days of prepaid lease rent and display the authoritative breakdown.
-- [ ] Run isolated SQL and focused frontend tests, inspect compilation and review changes.
-- [ ] Manual DEV/PROD deployment of 0110, 0111 and 0112 requires the user; no live database mutations.
+- [x] Refund unused full days of prepaid lease rent and display the authoritative breakdown.
+- [x] Run isolated SQL and focused frontend tests, inspect compilation and review changes.
+- [x] 0110, 0111 and 0112 deployed to PROD.
 
 ##  CR-41: 8 Specialization Leagues & Category Leaderboards (feature complete) 
 - [x] (`docs/sql/0114_cr41_specialization_leagues.sql` — deployed to PROD only): 
@@ -396,7 +389,8 @@
 - [x] Owned privileges: no lessor hull insurance (LEASED pays `lease_hull_insurance_pct` 4% of revenue, frozen in quote, `LEASE_INSURANCE` at settlement); Maintenance Bay 35% owned / 15% leased; broker buyback 90% + 3/2 pp for current C/D-check (max 95%, 14-day cooldown); Winglets/Avionics retrofit −4% fuel price (≈ 250 h payback); 24-char nickname.
 - [x] Exploit fixes: tier licence on new and used purchases (E3), used-market band 0.90–1.10 (E2), broker market rerolled; ledger CHECK now allows MAINTENANCE / RENTAL_DAMAGE (A/C/D-checks were failing).
 - [x] UI: OwnershipPanel in aircraft details (data from `aircraft_finance`, no new list queries), nickname on fleet cards, insurance/retrofit rows in Dispatch. Local PostgreSQL 16, all 121 migrations + PROD catalogue: 45/45 tests; `tsc` clean.
-- [ ] Run 0127 on DEV then PROD (manual), deploy frontend; review T5–T7 rents after first real jet flights (no T5–T7 flights on PROD yet).
+- [x] 0127 deployed to PROD (13 `/*CR48:*/` markers, verified 2026-12-10).
+- [ ] Review T5–T7 rents after the first real jet flights.
 
 ## CR-47 — Real-World Crisis Missions (USGS + NASA EONET)
 
@@ -416,5 +410,21 @@
 - [x] - Run 0117 on DEV then PROD (manual) — then deploy the frontend. Calibrate coop_reward_sc_per_t_nm after the first real relay flights.
 - [x] - Follow-ups: tonnage league "Freight MT" (CR-41 extension), ACARS landing_g.
 
+## Pre-1.0 Step 1 — Airframe logbook, pilot career card, league badges (0128)
+- [x] `docs/sql/0128_pre10_airframe_career_badges.sql` (manual, replayable, anchor patches `/*P10:*/`): slim `flight_career_facts` (no JSONB) filled by a deferred constraint trigger at the COMMIT of settlement; landing grade frozen at ingest from `operating_rules` (butter/smooth) and `spot_rental_hard_landing_fpm` (hard); one-time backfill with today's thresholds. Settlement, ACARS, ledger and settled flights unchanged; an ingest error never blocks settlement.
+- [x] Hours, flights and distance count every settled flight; touchdowns, grades, countries and records count ACARS only (|V/S| 5–5000 fpm).
+- [x] `aircraft_finance.history` (same request as before): anonymous since-new airframe totals + this airline's in-fleet totals, grades and last 5 flights (previous owners' and renters' routes are never shown).
+- [x] `get_public_company_profile`: `league_badges` (TOP-3), `butter_tiers`, `leagues_as_of` read from the CR-41 snapshot without refreshing it.
+- [x] `get_my_pilot_career()` (own flights by `operator_id`, freelance included): /profile Pilot career card (30-min cache, no polling) and a landing note in the arrival toast (one ~0.4 KB read per observed arrival; operational board query unchanged).
+- [x] Local PostgreSQL 16 with all migrations to 0127 + PROD definitions: 47/47 tests (3× replay, backfill incl. NULL operator_id fallback, real `settle_flight` trigger path, rollback, frozen grades, non-blocking ingest, freelancer, privacy, permissions, Dossier without league refresh); `tsc --noEmit` clean; 31 related unit tests.
+- [ ] Run 0128 on PROD (manual), then push the frontend to main.
 
+## Release 1.0 plan
+- [ ] Step 2: CR-46 — HQ relocation & satellite FBO decommissioning (0129+).
+- [ ] Step 3: CR-35 — public FBO registry on Live Radar; CR-44 — Airport Diagram (EFB, baked once in the Worker/R2).
 
+## Post-1.0 backlog
+- [ ] CR-45 — Commercial FBO tiers & guest revenue (needs anti-laundering design between own companies / multi-accounts).
+- [ ] Activate donation link — waiting for the user's payment/support destination.
+- [ ] Verify and apply repair in the user's isolated 49,000-airport database — current development and production query tools both return the 7,529-airport database without CYYR.
+- [ ] Full historical rental type attribution and realized FBO/MRO/feeder ROI require owner-safe historical identity/savings snapshots; current report retains unidentified entries and labels plan savings rather than inventing results.

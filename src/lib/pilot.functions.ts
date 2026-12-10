@@ -206,3 +206,14 @@ export const buyPersonalAircraft = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return id as string;
   });
+
+// docs/sql/0128: not in generated types yet, so call it through an untyped rpc handle (same pattern as CR-48).
+type UntypedCareerRpc = (fn: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+/** Own career only (operator_id = auth.uid()); ~0.4 KB. Used by /profile and once per observed arrival. */
+export const getMyPilotCareer = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data, error } = await (context.supabase.rpc as unknown as UntypedCareerRpc).call(context.supabase, "get_my_pilot_career", {});
+    if (error) throw new Error(error.message);
+    return (data ?? null) as import("./career").PilotCareer | null;
+  });

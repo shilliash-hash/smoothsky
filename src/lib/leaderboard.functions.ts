@@ -28,6 +28,10 @@ export type PublicCompanyProfile = {
   name: string; icao_code: string; is_supporter: boolean; owner: string; is_me: boolean; hub: Pt;
   bases: (Pt & { base_type: string; fuel: boolean; handling: boolean; maintenance: boolean })[];
   fleet: { registration: string; model: string; ownership: string; status: string; location: string; flight: { origin: string; destination: string; status: string } | null }[];
+  /** docs/sql/0128: TOP-3 placements from the CR-41 snapshot (read only, never triggers a refresh). Absent before 0128. */
+  league_badges?: { league: string; rank: number }[];
+  butter_tiers?: number[];
+  leagues_as_of?: string | null;
   flights: { flight_number: string | null; origin: string; destination: string; olat: number; olon: number; dlat: number; dlon: number; distance_nm: number; registration: string; model: string; pax: number; cargo_kg: number; seats: number; minutes: number; status: string; date: string }[];
 };
 

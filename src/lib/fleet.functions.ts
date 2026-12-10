@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import type { AircraftHistory } from "./career";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 
@@ -56,7 +57,9 @@ export const getAircraftFinance = createServerFn({ method: "POST" })
     if (result.error) throw new Error(result.error.message);
     return result.data as unknown as { ownership: string; rental_paid: number; termination_fee: number; ended_at: string | null; asset_value: number; revenue: number; fuel: number; airport: number; handling: number; maintenance: number; lease_paid: number; lease_accrued: number; deposit: number; daily_lease: number; ends_at: string; term_weeks: number; weekly_rate: number; returned_at: string | null; flights: number;
       /** CR-48: lessor hull insurance posted for this airframe and ownership terms (absent before docs/sql/0127). */
-      insurance?: number; ownership_terms?: OwnershipTerms };
+      insurance?: number; ownership_terms?: OwnershipTerms;
+      /** docs/sql/0128: airframe logbook (absent before the migration). */
+      history?: AircraftHistory };
   });
 /** CR-48 (docs/sql/0127): returned inside aircraft_finance, so the details modal needs no extra query. */
 export type OwnershipTerms = {

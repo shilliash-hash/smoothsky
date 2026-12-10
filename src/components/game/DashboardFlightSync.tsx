@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { operationalBoardQuery } from "@/lib/game";
 import { readDivertState } from "@/lib/divert";
 import { dashboardRefreshKeys, newlyArrivedFlights, type OperationSnapshot } from "@/lib/dashboard-operations";
+import { landingNote, pilotCareerQuery } from "@/lib/career";
 
 export function DashboardFlightSync({ companyId }: { companyId: string }) {
   const qc = useQueryClient();
@@ -22,7 +23,12 @@ export function DashboardFlightSync({ companyId }: { companyId: string }) {
     const changed = [...data.active, ...data.recent].some(f => observed.current.get(f.id) !== f.status);
     for (const f of newlyArrivedFlights(observed.current, data.recent)) {
       setArrival(f);
-      toast.success(`Flight ${f.flight_number ?? "—"} arrived at ${f.destination_icao} · Settlement complete`);
+      const message = `Flight ${f.flight_number ?? "—"} arrived at ${f.destination_icao} · Settlement complete`;
+      const id = toast.success(message);
+      // docs/sql/0128: one ~0.4 KB career read per observed arrival (event-driven, never polled); the board query stays unchanged.
+      void qc.fetchQuery({ ...pilotCareerQuery, staleTime: 0 })
+        .then(career => { const note = landingNote(career, f.id); if (note) toast.success(`${message} · ${note}`, { id }); })
+        .catch(() => undefined);
     }
     for (const f of [...data.active, ...data.recent]) observed.current.set(f.id, f.status);
     // Financial/fleet caches refresh once on mount (catching arrivals before this visit) and
