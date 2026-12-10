@@ -388,3 +388,15 @@
 - [x] UI: /market FREIGHTER badge and local All | Passenger | Freighters filter (localStorage, no extra queries); /dispatch Freighter/Ferry modes for freighters, Commercial/Ferry for PAX, no PAX slider, freighter terminal stock (10-min cache); missions use freighter capacity without bonus.
 - [x] Verified locally on PostgreSQL 16 with all migrations to 0114 + PROD data: 3× replay (idempotent), 25/25 functional tests, PAX quote regression identical, `tsc --noEmit` clean, 48/48 related unit tests. Live ACARS freighter flight and browser UI not yet tested.
 - [x] CR-41 leagues work unchanged: freighters count to Cargo (by kg), Butter Boss by tier; AT76F → Regional, T6/T7 → Longhaul.
+
+## CR-32 — Cooperative Missions & Multi-Leg Relay Freight
+
+- [x] - (`docs/sql/0117_cr32_coop_relay_freight.sql` (manual, replayable, anchor patches 
+- [x] - relay contracts paid by great-circle High-Water Mark progress, 65/35 escrow, hub fee refund, leg + technical-stop sectors, ROFR, timeouts, 
+- [x] - share limits as coop_* economy_config sliders, touchdown thresholds in operating_rules (G behind coop_touchdown_g_enabled, default OFF).
+- [x] - /missions → Relay Freight tab (RelayBoard.tsx, keyset board, 10 min staleTime, no polling). Local PostgreSQL with PROD function definitions: 49/49 scenario tests; tsc OK.
+- [x] - Run 0117 on DEV then PROD (manual) — then deploy the frontend. Calibrate coop_reward_sc_per_t_nm after the first real relay flights.
+- [x] - Follow-ups: tonnage league "Freight MT" (CR-41 extension), ACARS landing_g.
+
+
+
