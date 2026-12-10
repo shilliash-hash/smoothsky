@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { SpecializationLeaderboard } from "./specialization-leagues";
 
 export const getLeaderboard = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -29,3 +30,18 @@ export type PublicCompanyProfile = {
   fleet: { registration: string; model: string; ownership: string; status: string; location: string; flight: { origin: string; destination: string; status: string } | null }[];
   flights: { flight_number: string | null; origin: string; destination: string; olat: number; olon: number; dlat: number; dlon: number; distance_nm: number; registration: string; model: string; pax: number; cargo_kg: number; seats: number; minutes: number; status: string; date: string }[];
 };
+
+// CR-41: one league per call (TOP 25 + own position). Never fetch all eight at once.
+const LEAGUE_KEYS = ["bush", "globetrotter", "ga", "bizjet", "regional", "longhaul", "cargo", "butter"] as const;
+export const getSpecializationLeaderboard = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { league: string }) => {
+    const league = String(d?.league ?? "");
+    if (!(LEAGUE_KEYS as readonly string[]).includes(league)) throw new Error("Unknown league");
+    return { league: league as (typeof LEAGUE_KEYS)[number] };
+  })
+  .handler(async ({ context, data }) => {
+    const { data: payload, error } = await context.supabase.rpc("get_specialization_leaderboard" as never, { p_league: data.league } as never);
+    if (error) throw new Error(error.message);
+    return payload as unknown as SpecializationLeaderboard;
+  });
