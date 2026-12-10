@@ -60,7 +60,7 @@ const DISPATCH_GUIDE_STEPS = [
   },
 ] as const;
 import { dispatchMaintenanceBlock } from '@/lib/maintenance';
-import { canDispatchPayload, commercialRangeError, flightModePayload, flightModeRange, type FlightMode } from '@/lib/flight-mode';
+import { canDispatchPayload, commercialRangeError, flightModePayload, flightModeRange, normalizeFlightMode, type FlightMode } from '@/lib/flight-mode';
 import { activeFlightDetailsQuery } from '@/lib/flight-details';
 import { vacationQuery } from '@/lib/vacation-query';
 import { loadDispatchWhenOpen } from '@/lib/vacation';
@@ -278,8 +278,9 @@ function Dispatch() {
   const ferry = flightMode === "ferry";
   const mxStatus = (selected as { maintenance_status?: string | null } | undefined)?.maintenance_status ?? null;
   const mxBlock = mxStatus === "MAJOR_DEFECT" && ferry ? null : dispatchMaintenanceBlock(mxStatus);
-  const cargoBonus = Number(overview.rules.all_cargo_capacity_bonus ?? 0.5);
-  const cargoCapacity = Math.floor((selected?.type?.cargo_kg ?? 0) * (allCargo ? 1 + cargoBonus : 1));
+  // CR-43: the PAX All-Cargo seat removal is retired; dedicated freighters fly their catalogue capacity (no bonus).
+  const isFreighter = selected?.type?.is_freighter === true;
+  const cargoCapacity = Math.floor(selected?.type?.cargo_kg ?? 0);
   const payload = { ...flightModePayload(flightMode, cargoQuoteKg, cargoCapacity), ...(quotePassengers !== null ? { passengers: quotePassengers } : {}), ...(targetQuoteFuel !== null ? { targetFuelGal: targetQuoteFuel } : {}) };
   const quoteContext = JSON.stringify([selected?.id, selected?.status, destination, flightMode, rulesKey]);
   const quoteKey = JSON.stringify([quoteContext, payload.cargoKg, quotePassengers, targetQuoteFuel]);
@@ -301,8 +302,8 @@ function Dispatch() {
   const rangeError = beyondPayloadRange || commercialRangeError(quoteError);
   const ferryAvailable = !ferry && rangeError && (quote === null || quote.distance_nm <= rangeNm);
   function selectFlightMode(mode: FlightMode) {
-    const capacity = Math.floor((selected?.type?.cargo_kg ?? 0) * (mode === "commercial" ? 1 : 1 + cargoBonus));
-    const next = flightModePayload(mode, cargoKg, capacity);
+    const capacity = Math.floor(selected?.type?.cargo_kg ?? 0);
+    const next = flightModePayload(mode, isFreighter && mode === "cargo" && flightMode !== "cargo" ? capacity : cargoKg, capacity);
     setFlightMode(mode);
     setCargoKg(next.cargoKg);
     setCargoQuoteKg(next.cargoKg);
@@ -330,6 +331,13 @@ function Dispatch() {
   }, [targetFuel]);
   useEffect(() => { setTargetFuel(null); setTargetQuoteFuel(null); }, [selected?.id, destination]);
   useEffect(() => { setPassengers(null); setQuotePassengers(null); setCargoKg(0); setCargoQuoteKg(0); }, [selected?.id]);
+  useEffect(() => {
+    // CR-43: PAX aircraft → Commercial/Ferry, dedicated freighters → Freighter/Ferry (full main deck by default).
+    const next = normalizeFlightMode(flightMode, isFreighter);
+    if (next !== flightMode) selectFlightMode(next);
+    if (isFreighter && next === "cargo") { setCargoKg(cargoCapacity); setCargoQuoteKg(cargoCapacity); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?.id, isFreighter]);
   useEffect(() => {
     try {
       setTipsHidden(localStorage.getItem(DISPATCH_TIPS_KEY) === "true");
@@ -725,12 +733,12 @@ function Dispatch() {
               <Input id="flight-number" className="mb-5 mt-2 readout" value={flightNumber ?? d.nextFlightNumber ?? ""} maxLength={12} onChange={(e) => setFlightNumber(e.target.value.toUpperCase())} aria-invalid={!numberValid} />
               {!numberValid && <p role="alert" className="mb-4 text-sm text-destructive">Flight number must contain 3–12 letters or digits and start with a letter.</p>}
               <div className="mb-5 border-y border-border py-4">
-                <FlightModeSelector value={flightMode} onChange={selectFlightMode} rangeNm={rangeNm} usableRangePct={usableRangePct} cargoAvailable={Math.floor((selected?.type?.cargo_kg ?? 0) * (1 + cargoBonus)) >= 10} />
+                <FlightModeSelector value={flightMode} onChange={selectFlightMode} rangeNm={rangeNm} usableRangePct={usableRangePct} isFreighter={isFreighter} />
                 {ferry ? <div className="mt-4 border-l-2 border-amber bg-panel px-3 py-3 text-sm text-amber">
                   <p className="readout text-xs uppercase">Ferry repositioning · 0 PAX · 0 kg</p>
                   <p className="mt-2">No revenue · fuel, airport fees and maintenance only.</p>
                   <p className="readout mt-2 text-xs">Full range: {Math.floor(rangeNm)} NM (100%)</p>
-                </div> : allCargo ? <p className="mt-3 text-xs text-muted-foreground">All-Cargo: +{Math.round(cargoBonus * 100)}% capacity · −{Math.round(Number(overview.rules.cargo_airport_fee_discount ?? 0.4) * 100)}% airport fees</p> : null}
+                </div> : allCargo ? <p className="mt-3 text-xs text-muted-foreground">Dedicated freighter: main deck + lower hold {cargoCapacity.toLocaleString()} kg · freighter terminal stock · −{Math.round(Number(overview.rules.cargo_airport_fee_discount ?? 0.4) * 100)}% airport fees{quote?.freighter_rate ? ` · ${Math.round(quote.freighter_rate.degressive_factor * 100)}% rate above ${Math.round(quote.freighter_rate.degressive_threshold_kg / 1000)} t` : ""}</p> : null}
               </div>
               <p className="readout text-xs uppercase text-amber">Pre-flight estimate</p>
               <h2 className="readout mt-2 flex flex-wrap items-center gap-2 border-y border-border bg-panel py-3 text-2xl text-primary">
@@ -755,7 +763,7 @@ function Dispatch() {
                   </div>
                   {quote.demand && !quote.all_cargo && quote.demand.factor < 1 && <p className="mt-1 text-xs text-amber">Passengers: {quote.passengers}/{quote.demand.raw_passengers} (-{Math.round((1 - quote.demand.factor) * 100)}% local demand to Size {quote.demand.destination_size})</p>}
                   {quote.tank && <FuelTankPanel tank={quote.tank} value={targetFuel ?? quote.tank.target_fuel_gal} onChange={setTargetFuel} kgPerLitre={fuelDensity} market={quote.fuel_market} {...(quote.weight_budget ? { reserveGal: quote.weight_budget.reserve_fuel_gal } : {})} />}
-                  {quote.weight_budget && <WeightBalancePanel {...(selected?.location_icao ? { originIcao: selected.location_icao } : {})} budget={quote.weight_budget} passengers={quote.passengers} cargoKg={quote.cargo_kg ?? 0} freightLoad={quote.freight_load} canAutoLoad={!ferry && planning !== null} onAutoLoad={() => {
+                  {quote.weight_budget && <WeightBalancePanel {...(selected?.location_icao ? { originIcao: selected.location_icao } : {})} freighter={isFreighter} budget={quote.weight_budget} passengers={quote.passengers} cargoKg={quote.cargo_kg ?? 0} freightLoad={quote.freight_load} canAutoLoad={!ferry && planning !== null} onAutoLoad={() => {
                     if (!confirmedQuote) return;
                     const mix = bestPayloadMix(confirmedQuote, flightMode, targetFuel);
                     setPassengers(mix.passengers); setCargoKg(mix.cargoKg);
@@ -767,7 +775,7 @@ function Dispatch() {
                   {quote.runway_unpaved && <p className="mt-1 text-xs text-amber">[UNPAVED] No paved runway nearby — remote strip fallback</p>}
                   <dl className="readout mt-5 space-y-3">
                     {[
-                      ["Ticket revenue", quote.ticket_revenue ?? quote.revenue],
+                      ...(isFreighter ? [] : [["Ticket revenue", quote.ticket_revenue ?? quote.revenue]]),
                       ...((quote.cargo_kg ?? 0) > 0 ? [[`Cargo revenue (${quote.cargo_kg} kg)`, quote.cargo_revenue ?? 0]] : []),
                       [quote.tank?.persistent ? "Fuel burn (value)" : "Fuel", -quote.fuel_cost],
                       [quote.weight_budget ? `Landing (MTOW ${(quote.weight_budget.mtow_kg / 1000).toFixed(1)} t × ${formatCr(quote.weight_budget.landing_fee_per_ton_mtow)}/t × T${quote.demand?.destination_size ?? "?"} rate)` : "Landing", -quote.landing_fee],
