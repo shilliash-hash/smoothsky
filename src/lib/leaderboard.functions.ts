@@ -32,7 +32,7 @@ export type PublicCompanyProfile = {
 };
 
 // CR-41: one league per call (TOP 25 + own position). Never fetch all eight at once.
-const LEAGUE_KEYS = ["bush", "globetrotter", "ga", "bizjet", "regional", "longhaul", "cargo", "butter"] as const;
+const LEAGUE_KEYS = ["bush", "globetrotter", "ga", "bizjet", "regional", "longhaul", "cargo", "butter", "freighters", "contracts", "coop"] as const;
 export const getSpecializationLeaderboard = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { league: string }) => {
