@@ -9,6 +9,8 @@ import { fuelLabel } from "@/lib/fleet-rules";
 import { FREIGHT_CATEGORIES, industryProfile, type FreightCategory } from "@/lib/freight-matrix";
 import { liveRadarProgress, type LiveRadarFlight } from "@/lib/live-radar";
 import type { Airport, Operations } from "@/lib/operations";
+import { AirportPanel } from "@/components/game/AirportPanel";
+import { FboOperators } from "@/components/game/FboRegistryPanel";
 import { acarsLinkLabel } from "@/lib/acars-status";
 import { etaRemainingLabel, headingLabel, poolRatio, radarBaseSynergy, radarRangeStatus, telemetryAgeLabel, zuluTimeLabel } from "@/lib/radar-details";
 
@@ -48,7 +50,7 @@ function FuelSupply({ label, stock, capacity, density }: { label: string; stock:
   </div>;
 }
 
-export function RadarAirportDetails({ airport, metric, passengerStock, passengerCapacity, bases, airports, fleet, selectedAircraftId, avgasDensity, jetaDensity, onClose }: {
+export function RadarAirportDetails({ airport, metric, passengerStock, passengerCapacity, bases, airports, fleet, selectedAircraftId, avgasDensity, jetaDensity, fbo = null, parked = 0, onClose }: {
   airport: Airport;
   metric: Operations["metrics"][number] | undefined;
   passengerStock: number;
@@ -59,6 +61,10 @@ export function RadarAirportDetails({ airport, metric, passengerStock, passenger
   selectedAircraftId: string;
   avgasDensity: number;
   jetaDensity: number;
+  /** CR-35: set when the airport has a public/own FBO flag (n = companies). */
+  fbo?: { n: number } | null;
+  /** Parked aircraft, counted from data the radar already holds (no query). */
+  parked?: number;
   onClose: () => void;
 }) {
   const cargo = useQuery(cargoPoolQuery(airport.icao));
@@ -90,7 +96,9 @@ export function RadarAirportDetails({ airport, metric, passengerStock, passenger
           <span className="readout rounded-sm border border-primary/50 bg-primary/15 px-2 py-1 text-sm font-bold text-primary">{airport.icao}</span>
           <h2 className="text-xl font-semibold">{airport.name}</h2>
           <span className="readout rounded-sm border border-border bg-panel px-2 py-0.5 text-[10px] text-amber">T{airport.size}</span>
-          {base && <span className="readout rounded-sm border border-amber/60 bg-amber/10 px-2 py-0.5 text-[10px] text-amber">⚑ Company FBO · {base.base_type === "MAIN" ? "Main hub" : "Satellite"}</span>}
+          {base && <span className="readout rounded-sm border border-amber/60 bg-amber/10 px-2 py-0.5 text-[10px] text-amber">⚑ Your FBO · {base.base_type === "MAIN" ? "Main hub" : "Satellite"}</span>}
+          {fbo && <span className="readout rounded-sm border border-primary/50 bg-primary/10 px-2 py-0.5 text-[10px] text-primary">⚑ {fbo.n} {fbo.n === 1 ? "FBO company" : "FBO companies"}</span>}
+          <span className="readout rounded-sm border border-border bg-panel px-2 py-0.5 text-[10px] text-muted-foreground" title="Aircraft parked here, worldwide fleets">✈ {parked} parked</span>
         </div>
         <p className="mt-2 text-sm text-muted-foreground">{airport.city} · {airport.country} · {airport.airport_type.replaceAll("_", " ")} · Development {airport.development_level} · provisional</p>
       </div>
@@ -123,6 +131,9 @@ export function RadarAirportDetails({ airport, metric, passengerStock, passenger
       <FuelSupply label="100LL" stock={Number(metric?.avgas_stock ?? 0)} capacity={Number(metric?.avgas_capacity ?? 0)} density={avgasDensity} />
       <FuelSupply label="Jet-A1" stock={Number(metric?.jeta_stock ?? 0)} capacity={Number(metric?.jeta_capacity ?? 0)} density={jetaDensity} />
     </div>
+
+    {fbo && <FboOperators icao={airport.icao} />}
+    {fbo && <AirportPanel embedded icao={airport.icao} airport={airport} />}
 
     <div className="mt-4 rounded-lg border border-border/60 bg-panel/50 p-3">
       <p className="readout mb-3 flex items-center gap-2 text-[10px] uppercase tracking-wider text-muted-foreground"><Package className="h-3.5 w-3.5 text-primary" />Air freight profile</p>

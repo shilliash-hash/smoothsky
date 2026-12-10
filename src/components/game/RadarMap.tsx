@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import L from "leaflet";
 import type { Operations, Airport } from "@/lib/operations";
@@ -29,6 +29,7 @@ export default function RadarMap({
   onFlight,
   fboRegistry = null,
   onFboAirport,
+  onMapClick,
 }: {
   data: Operations;
   flights: LiveRadarFlight[];
@@ -44,7 +45,9 @@ export default function RadarMap({
   onFlight: (f: LiveRadarFlight) => void;
   /** CR-35: public FBO registry (null = layer off / not loaded). */
   fboRegistry?: FboRegistryAirport[] | null;
-  onFboAirport?: (a: FboRegistryAirport) => void;
+  /** One flag per FBO airport (own and/or registry): toggles the unified airport panel. */
+  onFboAirport?: (icao: string) => void;
+  onMapClick?: () => void;
 }) {
   const queryClient = useQueryClient();
   const div = useRef<HTMLDivElement>(null);
@@ -64,21 +67,31 @@ export default function RadarMap({
     const p = liveRadarPosition(f, Date.now());
     if (p) map.current.panTo([p.lat, p.lon]);
   }, [focusedFlight]);
-  // CR-35: public FBO registry. Own layer, rebuilt only when the (15 min cached) registry or own bases change; never with the 60 s flight data.
+  // CR-35: ONE flag per FBO airport = own bases + public registry (amber when the player has an FBO there).
+  // Own layer, rebuilt only when the (15 min cached) registry or own bases change; never with the 60 s flight data.
+  const fboFlags = useMemo(() => {
+    const flags = new Map<string, { icao: string; lat: number; lon: number; n: number; mine: boolean; services: string }>();
+    for (const a of fboRegistry ?? []) flags.set(a.icao, { icao: a.icao, lat: a.lat, lon: a.lon, n: a.n, mine: false, services: fboServices(a) });
+    for (const b of data.bases) {
+      const f = flags.get(b.airport_icao), p = data.airports.find(x => x.icao === b.airport_icao);
+      if (f) f.mine = true; else if (p) flags.set(p.icao, { icao: p.icao, lat: p.lat, lon: p.lon, n: 1, mine: true, services: b.base_type === "MAIN" ? "HQ" : "" });
+    }
+    return flags;
+  }, [fboRegistry, data.bases, data.airports]);
+  const flagClick = useRef(onFboAirport); flagClick.current = onFboAirport;
+  const mapClick = useRef(onMapClick); mapClick.current = onMapClick;
   useEffect(() => {
     const layer = fboLayer.current;
     if (!layer) return;
     layer.clearLayers();
-    if (!fboRegistry || !onFboAirport) return;
-    const own = new Set(data.bases.map(b => b.airport_icao));
-    for (const a of fboRegistry) {
-      const mine = own.has(a.icao), tone = mine ? "border-amber text-amber" : "border-primary text-primary";
-      L.marker([a.lat, a.lon], { icon: L.divIcon({ className: "radar-fbo-registry", iconSize: [22, 22], iconAnchor: [-6, 30],
-        html: `<span class="flex h-5 min-w-5 items-center justify-center border bg-panel px-1 text-[10px] font-semibold ${tone}">${a.n > 1 ? a.n : "⚑"}</span>` }) })
-        .bindTooltip(`${a.icao} · ${a.n} FBO${a.n > 1 ? "s" : ""}${fboServices(a) ? ` · ${fboServices(a)}` : ""}`)
-        .on("click", () => onFboAirport(a)).addTo(layer);
+    for (const f of fboFlags.values()) {
+      const tone = f.mine ? "border-amber text-amber" : "border-primary text-primary";
+      L.marker([f.lat, f.lon], { icon: L.divIcon({ className: "radar-fob-marker", iconSize: [26, 26], iconAnchor: [13, 40],
+        html: `<span class="flex h-6 min-w-6 items-center justify-center border bg-panel px-1 text-[11px] font-semibold ${tone}">${f.n > 1 ? `⚑${f.n}` : "⚑"}</span>` }) })
+        .bindTooltip(`${f.icao} · ${f.mine ? "Your FBO" : "FBO"}${f.n > 1 ? ` · ${f.n} companies` : ""}${f.services ? ` · ${f.services}` : ""}`)
+        .on("click", (e) => { L.DomEvent.stopPropagation(e); flagClick.current?.(f.icao); }).addTo(layer);
     }
-  }, [fboRegistry, data.bases, onFboAirport]);
+  }, [fboFlags]);
   useEffect(() => {
     if (!div.current) return;
     const m = L.map(div.current, { preferCanvas: false }).setView([50, 15], 5);
@@ -86,6 +99,7 @@ export default function RadarMap({
     airportPopup.current = L.popup();
     m.on("zoomend", () => setZoom(m.getZoom()));
     m.on("moveend", () => setView(v => v + 1));
+    m.on("click", () => mapClick.current?.());
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "© OpenStreetMap contributors",
       maxZoom: 18,
@@ -197,6 +211,11 @@ export default function RadarMap({
           });
         onAirport(a);
       };
+      // FBO airports open the unified panel (no map popup); other airports keep the popup.
+      const clickAirport = (e: L.LeafletMouseEvent) => {
+        L.DomEvent.stopPropagation(e);
+        if (fboFlags.has(a.icao)) flagClick.current?.(a.icao); else openAirport();
+      };
       const marker = L.circleMarker([a.lat, a.lon], {
         radius: grounded
           ? 7
@@ -212,7 +231,7 @@ export default function RadarMap({
         className: "",
       })
         .bindTooltip(`${a.icao} · ${a.name}`, { direction: "top" })
-        .on("click", openAirport)
+        .on("click", clickAirport)
         .addTo(layer);
       if (layers.activity && ops > 0) {
         L.circleMarker([a.lat, a.lon], {
@@ -234,13 +253,9 @@ export default function RadarMap({
           icon: L.divIcon({ className: "radar-pax-gauge", iconSize: [48, 48], iconAnchor: [24, 24],
             html: `<svg width="48" height="48" viewBox="0 0 48 48" role="img" aria-label="Passenger pool ${Math.round(ratio * 100)} percent"><circle class="gauge-track" cx="24" cy="24" r="19" stroke-width="4"/><circle class="gauge-value" cx="24" cy="24" r="19" stroke-width="4" stroke-dasharray="${ratio * circumference} ${circumference}" transform="rotate(-90 24 24)"/><text x="24" y="28">${Math.round(ratio * 100)}%</text></svg>` }),
           opacity: reachable ? 1 : 0.25,
-        }).bindTooltip(`${a.icao} · ${Math.floor(Number(metric?.pax_stock ?? 0))} / ${Math.round(Number(metric?.pax_capacity ?? 0))} passengers`).on("click", openAirport).addTo(layer);
+        }).bindTooltip(`${a.icao} · ${Math.floor(Number(metric?.pax_stock ?? 0))} / ${Math.round(Number(metric?.pax_capacity ?? 0))} passengers`).on("click", clickAirport).addTo(layer);
       }
       marker.getElement()?.setAttribute("aria-label", `${a.icao} airport`);
-      const base = data.bases.find(b => b.airport_icao === a.icao);
-      if (base) {
-        L.marker([a.lat, a.lon], { icon: L.divIcon({ className: "radar-fob-marker", iconSize: [26, 26], iconAnchor: [13, 40], html: '<span class="flex h-6 w-6 items-center justify-center border border-amber bg-panel text-amber">⚑</span>' }) }).bindTooltip(`${base.base_type} FBO · ${a.icao}`).on("click", openAirport).addTo(layer);
-      }
     }
   }, [
     data.airports,
@@ -248,7 +263,7 @@ export default function RadarMap({
     airportFilter,
     data.fleet,
     data.metrics,
-    data.bases,
+    fboFlags,
     selected,
     rangeOnly,
     layers.pax,

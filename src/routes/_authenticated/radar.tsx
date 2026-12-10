@@ -9,8 +9,7 @@ import { operationsQuery, type Airport } from "@/lib/operations";
 import { radarWorldQuery, radarTierQuery, radarContextQuery, radarPortCodes } from "@/lib/radar-world";
 import { projectedPassengers, type Economy } from "@/lib/dispatch-engine";
 import { fleetOverviewQuery } from "@/lib/fleet";
-import { fboRegistryQuery, type FboRegistryAirport } from "@/lib/fbo-registry";
-import { FboRegistryPanel } from "@/components/game/FboRegistryPanel";
+import { fboRegistryQuery } from "@/lib/fbo-registry";
 import { RadarAirportDetails, RadarFlightDetails } from "@/components/game/RadarDetails";
 import { airportCategories, airportMatches, type AirportCategory } from "@/lib/radar-filters";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -62,6 +61,9 @@ function Radar() {
     refetchInterval: radarPaused ? false : 60000,
   });
   const [tiers, setTiers] = useVisibleTiers();
+  // CR-35: public FBO registry — fetched once (staleTime 15 min, no polling) and only while the layer is on.
+  const [showFbo, setShowFbo] = useState(true);
+  const { data: fboRegistry = null, isError: fboError } = useQuery(fboRegistryQuery(showFbo));
   const { data: worldActivity = [], isError: worldError } = useQuery({
     ...radarWorldQuery,
     refetchInterval: radarPaused ? false : 60000,
@@ -75,9 +77,11 @@ function Radar() {
         [
           ...liveFlights.flatMap((f) => [f.origin_icao, f.destination_icao]),
           ...worldActivity.map((a) => a.icao),
+          // FBO airports are always loaded, so the unified panel opens from the cache (no extra query on click)
+          ...(showFbo ? (fboRegistry ?? []).map((a) => a.icao) : []),
         ],
       ),
-    [ownerData.airports, liveFlights, worldActivity],
+    [ownerData.airports, liveFlights, worldActivity, showFbo, fboRegistry],
   );
   const contextCodes = useMemo(
     () => radarPortCodes(tierAirports.map((a) => a.icao), priorityCodes),
@@ -107,11 +111,6 @@ function Radar() {
   const [flight, setFlight] = useState<LiveRadarFlight | null>(null);
   const currentFlight = liveFlights.find((f) => f.id === flight?.id) ?? null;
   const [layers, setLayers] = useState({ pax: true, activity: true, flights: true });
-  // CR-35: public FBO registry — fetched once (staleTime 15 min, no polling) and only while the layer is on.
-  const [showFbo, setShowFbo] = useState(true);
-  const [fboAirport, setFboAirport] = useState<FboRegistryAirport | null>(null);
-  const { data: fboRegistry = null, isError: fboError } = useQuery(fboRegistryQuery(showFbo));
-  const onFboAirport = useCallback((a: FboRegistryAirport) => { setFboAirport(a); setAirport(null); setFlight(null); }, []);
   const [categories, setCategories] = useState<AirportCategory[]>([...airportCategories]);
   const visible = useMemo(() => {
     const priority = new Set(priorityCodes);
@@ -120,14 +119,29 @@ function Radar() {
   const airportFilter = useMemo(() => visible.map((a) => a.icao), [visible]);
   const onAirport = useCallback((a: Airport) => {
     setAirport(a);
-    setFboAirport(null);
     setFlight(null);
   }, []);
   const onFlight = useCallback((f: LiveRadarFlight) => {
     setFlight(f);
     setAirport(null);
-    setFboAirport(null);
   }, []);
+  // One flag per FBO airport: click opens the unified panel, a second click on the same flag closes it.
+  const onFboAirport = useCallback((icao: string) => {
+    const a = d.airports.find((x) => x.icao === icao);
+    if (!a) return;
+    setAirport((cur) => (cur?.icao === icao ? null : a));
+    setFlight(null);
+  }, [d.airports]);
+  const closeDetails = useCallback(() => { setAirport(null); setFlight(null); }, []);
+  useEffect(() => {
+    if (!airport && !flight) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeDetails(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [airport, flight, closeDetails]);
+  // Parked aircraft per airport from the world-activity rows the radar already holds (0 extra queries).
+  const parkedByIcao = useMemo(() => new Map(worldActivity.map((r) => [r.icao, r.grounded_aircraft_count])), [worldActivity]);
+  const fboByIcao = useMemo(() => new Map((fboRegistry ?? []).map((a) => [a.icao, a])), [fboRegistry]);
   const metric = d.metrics.find((m) => m.icao === airport?.icao);
   const [now, setNow] = useState(d.serverTime);
   useEffect(() => {
@@ -248,7 +262,7 @@ function Radar() {
           Within aircraft range
         </label>
         <label className="flex items-center gap-2 text-sm">
-          <Switch checked={showFbo} onCheckedChange={(v) => { setShowFbo(v); if (!v) setFboAirport(null); }} />
+          <Switch checked={showFbo} onCheckedChange={setShowFbo} />
           FBO registry
         </label>
         {(["pax", "activity", "flights"] as const).map((key) => (
@@ -323,6 +337,7 @@ function Radar() {
               onFlight={onFlight}
               fboRegistry={showFbo ? fboRegistry : null}
               onFboAirport={onFboAirport}
+              onMapClick={closeDetails}
             />
           </Suspense>
         </ClientOnly>
@@ -368,6 +383,14 @@ function Radar() {
             selectedAircraftId={chosen}
             avgasDensity={Number(overview.rules.avgas_kg_per_litre)}
             jetaDensity={Number(overview.rules.jeta_kg_per_litre)}
+            fbo={
+              showFbo && fboByIcao.has(airport.icao)
+                ? { n: fboByIcao.get(airport.icao)!.n }
+                : d.bases.some((b) => b.airport_icao === airport.icao)
+                  ? { n: 1 }
+                  : null
+            }
+            parked={parkedByIcao.get(airport.icao) ?? 0}
             onClose={() => {
               setAirport(null);
               setFlight(null);
@@ -383,7 +406,6 @@ function Radar() {
             }}
           />
         ) : null}
-        {!airport && !currentFlight && fboAirport && <FboRegistryPanel key={fboAirport.icao} airport={fboAirport} onClose={() => setFboAirport(null)} />}
         {showFbo && fboError && <p role="alert" className="mt-2 text-xs text-amber">FBO registry unavailable right now.</p>}
       </div>
     </AppShell>
