@@ -362,3 +362,10 @@
 
 - [x] CR-12 Spot Rental airframe pool reuse (docs/sql/0091 — manual deploy after 0090)
 - Feature Freeze: from now on only testing and maintenance.
+
+## Phase 1 — CR-38 / CR-42 / CR-39
+- [ ] Freeze Remote revenue incentives in the shared SQL quote and preserve local PAX/cargo slider prices.
+- [ ] Balance T1–T2 destination buckets and add zero-query All / Paved only / T2+ filters.
+- [ ] Refund unused full days of prepaid lease rent and display the authoritative breakdown.
+- [ ] Run isolated SQL and focused frontend tests, inspect compilation and review changes.
+- [ ] Manual DEV/PROD deployment of 0110, 0111 and 0112 requires the user; no live database mutations.
