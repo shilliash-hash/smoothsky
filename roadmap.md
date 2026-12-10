@@ -366,6 +366,10 @@
 ## Phase 1 — CR-38 / CR-42 / CR-39
 - [ ] Freeze Remote revenue incentives in the shared SQL quote and preserve local PAX/cargo slider prices.
 - [ ] Balance T1–T2 destination buckets and add zero-query All / Paved only / T2+ filters.
+
+- [x] Egress & Keyset Pagination (`docs/sql/0113_egress_keyset_logbook_finances_radar.sql` — deployed to PROD): keyset cursor Logbook, slim Finances report RPCs, paginated transaction history, on-demand radar route.
+- [x] CR-41: 8 Specialization Leagues & Category Leaderboards (`docs/sql/0114_cr41_specialization_leagues.sql` — deployed to PROD): Bush Master, Globetrotter, GA, Bizjet, Regional, Longhaul, Cargo, Smooth Landing (🧈 Butter Boss by Tier) with 15-min snapshot cache.
+
 - [ ] Refund unused full days of prepaid lease rent and display the authoritative breakdown.
 - [ ] Run isolated SQL and focused frontend tests, inspect compilation and review changes.
 - [ ] Manual DEV/PROD deployment of 0110, 0111 and 0112 requires the user; no live database mutations.
