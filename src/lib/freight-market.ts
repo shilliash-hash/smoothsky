@@ -40,7 +40,18 @@ export type FreightLoad = {
   air_mail_unit_revenue: number;
   specialist_revenue: number;
   air_mail_revenue: number;
+  /** CR-43 dedicated freighters: marginal rate above the threshold (exact mirror of SQL flight_quote_freighter). */
+  degressive_threshold_kg?: number;
+  degressive_factor?: number;
 };
+
+/** Effective/actual kg ratio for the freighter degressive rate; 1 for belly cargo. */
+export function degressiveScale(cargoKg: number, thresholdKg?: number | null, factor?: number | null): number {
+  const kg = Math.max(0, cargoKg);
+  if (!kg || thresholdKg == null || factor == null) return 1;
+  const effective = Math.min(kg, thresholdKg) + factor * Math.max(0, kg - thresholdKg);
+  return effective / kg;
+}
 
 export const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
@@ -75,16 +86,18 @@ export function freightCycleSignal(icao: string, kind: "supply" | "demand", cycl
 export function priceFreightLoad(cargoKg: number, market: FreightMarket, load: FreightLoad): FreightLoad {
   const specialistKg = Math.min(Math.max(0, Math.floor(cargoKg)), Math.max(0, Math.floor(market.specialist_available_kg)));
   const airMailKg = Math.max(0, Math.floor(cargoKg)) - specialistKg;
+  const scale = degressiveScale(specialistKg + airMailKg, load.degressive_threshold_kg, load.degressive_factor);
   return {
     ...load,
     specialist_kg: specialistKg,
     air_mail_kg: airMailKg,
-    specialist_revenue: money(specialistKg * load.specialist_unit_revenue),
-    air_mail_revenue: money(airMailKg * load.air_mail_unit_revenue),
+    specialist_revenue: money(specialistKg * load.specialist_unit_revenue * scale),
+    air_mail_revenue: money(airMailKg * load.air_mail_unit_revenue * scale),
   };
 }
 
 export function freightLoadRevenue(load: FreightLoad): number {
-  return money(load.specialist_kg * load.specialist_unit_revenue + load.air_mail_kg * load.air_mail_unit_revenue);
+  const scale = degressiveScale(load.specialist_kg + load.air_mail_kg, load.degressive_threshold_kg, load.degressive_factor);
+  return money(load.specialist_kg * load.specialist_unit_revenue * scale + load.air_mail_kg * load.air_mail_unit_revenue * scale);
 }
 
