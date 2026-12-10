@@ -101,6 +101,11 @@
   --instrument-shadow: inset 0 1px 0 oklch(1 0 0 / 0.04), 0 10px 30px -15px oklch(0 0 0 / 0.6);
   --fids-face: oklch(0.22 0.009 155);
   --fids-edge: oklch(0.34 0.015 155);
+  --fids-board-top: oklch(0.21 0.006 155);
+  --fids-board-bottom: oklch(0.17 0.006 155);
+  --fids-board-edge: oklch(0.31 0.01 155);
+  --fids-board-ink: oklch(0.95 0.02 90);
+  --fids-board-amber: oklch(0.83 0.14 85);
   --deck-grid: oklch(0.82 0.105 155 / 0.035);
   --hero-shade: oklch(0.18 0.027 163 / 0.94);
   --dashboard-glass: color-mix(in oklch, var(--panel) 87%, transparent);
@@ -239,6 +244,23 @@
   background: var(--fids-face);
 }
 .fids-character::after { content: ""; position: absolute; inset: 50% 0 auto; border-top: 1px solid var(--panel); pointer-events: none; }
+.fids-board .fids-character {
+  width: 1.15em;
+  height: 1.55em;
+  border: 0;
+  border-radius: 3px;
+  background: linear-gradient(var(--fids-board-top) 0 50%, var(--fids-board-bottom) 50% 100%);
+  box-shadow: inset 0 0 0 1px var(--fids-board-edge), 0 1px 0 oklch(0 0 0);
+  color: var(--fids-board-ink);
+  font-weight: 700;
+}
+.fids-board .fids-character::after { border-top-color: oklch(0.08 0 0); }
+.fids-board.fids-amber .fids-character { color: var(--fids-board-amber); }
+.fids-board.fids-mint .fids-character { color: var(--primary); }
+.fids-board.fids-alert .fids-character { color: var(--destructive); }
+.fids-flip .fids-character { animation: fids-flip 360ms cubic-bezier(.3,.7,.4,1) both; animation-delay: calc(var(--fids-i, 0) * 45ms); transform-origin: 50% 50%; }
+@keyframes fids-flip { 0% { transform: perspective(200px) rotateX(-90deg); opacity: .2; } 60% { transform: perspective(200px) rotateX(12deg); opacity: 1; } 100% { transform: perspective(200px) rotateX(0); } }
+@media (prefers-reduced-motion: reduce) { .fids-flip .fids-character { animation: none; } }
 .flight-board-row { animation: board-arrival 180ms ease-out; }
 @keyframes board-arrival { from { transform: translateY(3px); } to { transform: translateY(0); } }
 .world-hero { position: relative; isolation: isolate; overflow: hidden; }

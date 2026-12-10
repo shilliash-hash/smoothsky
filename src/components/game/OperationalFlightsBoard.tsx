@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Globe2, Navigation, PlaneTakeoff, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { ArrowRight, Globe2, Maximize2, Navigation, PlaneTakeoff, RefreshCw } from "lucide-react";
+import { useMemo, useState } from "react";
 import { operationalBoardQuery } from "@/lib/game";
 import { Button } from "@/components/ui/button";
 import { liveRadarQuery } from "@/lib/live-radar";
@@ -9,13 +9,22 @@ import { FidsReadout } from "./FidsReadout";
 import { readDivertState } from "@/lib/divert";
 import { FlightBriefing } from "./FlightBriefing";
 import { RecallFlightButton } from "./RecallFlightButton";
+import { DeparturesBoardDialog, type BoardTone, type BoardView, type DepartureBoardRow } from "./DeparturesBoardDialog";
 
 const statuses: Record<string, string> = { EN_ROUTE: "EN ROUTE", DISPATCHED: "READY", DIVERTED: "DIVERTED", COMPLETED: "ARRIVED", CANCELLED: "CANCELLED" };
 const pilots: Record<string, string> = { ROSTER: "ROSTER PILOT", FREELANCE: "FREELANCER", FREELANCER: "FREELANCER", OWNER: "OWNER" };
+const utcTime = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleTimeString("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit" }) : "--:--";
+const tone = (status: string): BoardTone => status === "CANCELLED" ? "alert" : status === "EN_ROUTE" || status === "COMPLETED" ? "mint" : "amber";
+
+function BoardRoute({ origin, destination }: { origin: string; destination: string }) {
+  return <div className="flex flex-wrap items-center gap-1.5 text-[15px] sm:text-[17px]"><FidsReadout variant="board" value={origin} /><ArrowRight aria-label="to" className="h-4 w-4 shrink-0 text-amber" /><FidsReadout variant="board" value={destination} /></div>;
+}
 
 export function OperationalFlightsBoard({ companyId }: { companyId: string }) {
-  const { data, error, isPending, isFetching, refetch } = useQuery(operationalBoardQuery(companyId));
-  const [view, setView] = useState<"active" | "recent" | "global">("active");
+  const { data, error, isPending, isFetching, refetch, dataUpdatedAt } = useQuery(operationalBoardQuery(companyId));
+  const [view, setView] = useState<BoardView>("active");
+  const [boardOpen, setBoardOpen] = useState(false);
+  // Same observers as the panel: the pop-out board renders cached data and adds no queries or polling.
   const global = useQuery({ ...liveRadarQuery, enabled: view === "global" });
   const flights = view === "global" ? [] : data?.[view] ?? [];
   const isGlobal = view === "global";
@@ -24,11 +33,19 @@ export function OperationalFlightsBoard({ companyId }: { companyId: string }) {
   const boardFetching = isGlobal ? global.isFetching : isFetching;
   const boardEmpty = isGlobal ? (global.data?.length ?? 0) === 0 : flights.length === 0;
   const refresh = () => void (isGlobal ? global.refetch() : refetch());
+  const boardRows = useMemo<DepartureBoardRow[]>(() => isGlobal
+    ? (global.data ?? []).map(f => ({ id: f.id, time: utcTime(f.departed_at), flight: (f.flight_number ?? "—").padEnd(8, " "), origin: f.origin_icao, destination: f.destination_icao, aircraft: `${f.registration} · ${f.aircraft_model}`, detail: f.status === "EN_ROUTE" ? `${f.airline_name} · ETA ${utcTime(f.eta_at)}` : f.airline_name, status: statuses[f.status] ?? f.status, tone: tone(f.status), own: f.is_own }))
+    : (data?.[view] ?? []).map(f => ({ id: f.id, time: utcTime(f.completed_at ?? f.created_at), flight: (f.flight_number ?? "—").padEnd(8, " "), origin: f.origin_icao, destination: f.destination_icao, aircraft: f.aircraft?.registration ?? "—", detail: `${pilots[f.pilot_mode ?? "OWNER"] ?? f.pilot_mode} · ${f.passengers} PAX`, status: statuses[f.status] ?? f.status, tone: tone(f.status) })),
+  [isGlobal, global.data, data, view]);
   return <section className="min-w-0" aria-label="Operational flights">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="flex items-center gap-2 text-lg font-semibold"><PlaneTakeoff className="h-4 w-4 text-amber" />Operational flights</h2>
-      <Button asChild size="sm" variant="outline"><Link to="/dispatch">Flight operations</Link></Button>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" onClick={() => setBoardOpen(true)}><Maximize2 className="h-3.5 w-3.5" />Board</Button>
+        <Button asChild size="sm" variant="outline"><Link to="/dispatch">Flight operations</Link></Button>
+      </div>
     </div>
+    <DeparturesBoardDialog open={boardOpen} onOpenChange={setBoardOpen} view={view} onViewChange={setView} rows={boardRows} activeCount={data?.active.length} globalCount={global.data?.length} pending={boardPending} updatedAt={isGlobal ? global.dataUpdatedAt : dataUpdatedAt} />
     <div className="mt-3 flex items-center justify-between gap-2">
       <div role="group" aria-label="Flight board view" className="flex gap-1">
         <Button size="sm" variant={view === "active" ? "secondary" : "ghost"} aria-pressed={view === "active"} onClick={() => setView("active")}>Active {data ? `· ${data.active.length}` : ""}</Button>
@@ -38,18 +55,18 @@ export function OperationalFlightsBoard({ companyId }: { companyId: string }) {
       <Button size="icon" variant="ghost" aria-label="Refresh flight board" title="Refresh flight board" disabled={boardFetching} onClick={refresh}><RefreshCw className={`h-3.5 w-3.5 ${boardFetching ? "motion-safe:animate-spin" : ""}`} /></Button>
     </div>
     <div className="mt-3 border-y border-border bg-panel">
-      <div className="readout grid grid-cols-[1fr_1.2fr_1fr] gap-2 border-b border-border px-3 py-2 text-[10px] uppercase text-muted-foreground"><span>Flight / Aircraft</span><span>Route</span><span className="text-right">Status</span></div>
+      <div className="readout grid grid-cols-[0.85fr_1.6fr_0.75fr] gap-2 border-b border-border px-3 py-2 text-[10px] uppercase text-muted-foreground"><span>Flight / Aircraft</span><span>Route</span><span className="text-right">Status</span></div>
       {boardPending || (boardError && boardEmpty) || boardEmpty ? <div className="flex min-h-52 flex-col items-center justify-center gap-3 px-4 py-8 text-center">
         <PlaneTakeoff className="h-7 w-7 text-muted-foreground" />
         <p className="text-sm text-muted-foreground" role={boardError ? "alert" : undefined}>{boardPending ? "Loading flight board…" : boardError ? "Flight board unavailable." : isGlobal ? "No active flights across the network" : view === "active" ? "No active flights" : "No recent flights"}</p>
         {boardError ? <Button size="sm" variant="outline" onClick={refresh}>Try again</Button> : !boardPending && view === "active" ? <Button asChild variant="outline" size="sm"><Link to="/dispatch">Plan a flight</Link></Button> : null}
-      </div> : isGlobal ? <ol className="max-h-[28rem] divide-y divide-border/60 overflow-y-auto">{global.data?.map(flight => <li key={flight.id} className={`flight-board-row grid grid-cols-[1fr_1.2fr_1fr] items-center gap-2 px-3 py-4 ${flight.is_own ? "bg-primary/5" : ""}`}>
+      </div> : isGlobal ? <ol className="max-h-[28rem] divide-y divide-border/60 overflow-y-auto">{global.data?.map(flight => <li key={flight.id} className={`flight-board-row grid grid-cols-[0.85fr_1.6fr_0.75fr] items-center gap-2 px-3 py-4 ${flight.is_own ? "bg-primary/5" : ""}`}>
         <div className="min-w-0"><p className="break-words text-xs text-foreground">{flight.airline_name}{flight.is_own && <span className="readout ml-1 text-[10px] text-primary">YOU</span>}</p><p className="readout mt-1 break-all text-sm text-amber">{flight.flight_number ?? "—"}</p><p className="readout mt-1 break-words text-[10px] text-muted-foreground">{flight.registration} · {flight.aircraft_model}</p></div>
-        <div className="min-w-0"><div className="flex flex-wrap items-center gap-1 text-xs text-primary"><FidsReadout value={flight.origin_icao} /><span aria-label="to">→</span><FidsReadout value={flight.destination_icao} /></div><p className="readout mt-2 text-[10px] text-muted-foreground">{flight.departed_at ? `DEP ${new Date(flight.departed_at).toLocaleTimeString("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit" })} UTC` : "Awaiting departure"}</p></div>
+        <div className="min-w-0"><BoardRoute origin={flight.origin_icao} destination={flight.destination_icao} /><p className="readout mt-2 text-[10px] text-muted-foreground">{flight.departed_at ? `DEP ${new Date(flight.departed_at).toLocaleTimeString("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit" })} UTC` : "Awaiting departure"}</p></div>
         <div className="min-w-0 text-right"><span className={`readout text-[11px] ${flight.status === "EN_ROUTE" ? "text-primary" : "text-amber"}`}>{statuses[flight.status] ?? flight.status}</span>{flight.status === "EN_ROUTE" && <p className="readout mt-1 text-[10px] text-muted-foreground">{flight.eta_at ? `ETA ${new Date(flight.eta_at).toLocaleTimeString("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit" })} UTC` : "ETA —"}</p>}</div>
-      </li>)}</ol> : <ol className="divide-y divide-border/60">{flights.map(flight => <li key={flight.id} className="flight-board-row grid grid-cols-[1fr_1.2fr_1fr] items-center gap-2 px-3 py-4">
+      </li>)}</ol> : <ol className="divide-y divide-border/60">{flights.map(flight => <li key={flight.id} className="flight-board-row grid grid-cols-[0.85fr_1.6fr_0.75fr] items-center gap-2 px-3 py-4">
         <div className="min-w-0"><p className="readout break-all text-sm text-amber">{flight.flight_number ?? "—"}</p><p className="readout mt-1 break-all text-[10px] text-muted-foreground">{flight.aircraft?.registration ?? "—"}</p></div>
-        <div className="min-w-0"><div className="flex flex-wrap items-center gap-1 text-xs text-primary"><FidsReadout value={flight.origin_icao} /><span aria-label="to">→</span><FidsReadout value={flight.destination_icao} /></div><p className="readout mt-2 text-[10px] text-muted-foreground">{pilots[flight.pilot_mode ?? "OWNER"] ?? flight.pilot_mode} · {flight.passengers} PAX</p></div>
+        <div className="min-w-0"><BoardRoute origin={flight.origin_icao} destination={flight.destination_icao} /><p className="readout mt-2 text-[10px] text-muted-foreground">{pilots[flight.pilot_mode ?? "OWNER"] ?? flight.pilot_mode} · {flight.passengers} PAX</p></div>
         <div className="min-w-0 text-right"><span className={`readout text-[11px] ${flight.status === "CANCELLED" ? "text-destructive" : flight.status === "EN_ROUTE" || flight.status === "COMPLETED" ? "text-primary" : "text-amber"}`}>{statuses[flight.status] ?? flight.status}</span><p className="readout mt-1 text-[10px] text-muted-foreground">{new Date(flight.completed_at ?? flight.created_at).toLocaleTimeString("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit" })} UTC</p>{view === "active" && <div className="mt-2 flex flex-wrap justify-end gap-1"><FlightBriefing flightId={flight.id} label="Plan" className="h-7 px-2 text-xs" />{!flight.divert_state && (flight.status === "DISPATCHED" || flight.status === "EN_ROUTE") && <RecallFlightButton flightId={flight.id} flightNumber={flight.flight_number} originIcao={flight.origin_icao} className="h-7 px-2 text-xs" />}</div>}</div>
         {flight.status === "DIVERTED" && <div className="col-span-3 flex flex-wrap items-center justify-between gap-2 border-l-2 border-amber pl-2">
           <p className="readout text-[10px] text-amber">At {readDivertState(flight.divert_state)?.airport ?? flight.origin_icao} · Contract on hold</p>
