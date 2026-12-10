@@ -13,12 +13,12 @@ import { cargoPoolQuery } from "@/lib/cargo-pool";
 
 type Budget = NonNullable<Quote["weight_budget"]>;
 
-export function WeightBalancePanel({ budget, passengers, cargoKg, canAutoLoad, onAutoLoad, controls, originIcao, freightLoad }: {
-  originIcao?: string; budget: Budget; passengers: number; cargoKg: number; canAutoLoad: boolean; onAutoLoad: () => void; freightLoad?: Quote["freight_load"];
+export function WeightBalancePanel({ budget, passengers, cargoKg, canAutoLoad, onAutoLoad, controls, originIcao, freightLoad, freighter = false }: {
+  originIcao?: string; freighter?: boolean; budget: Budget; passengers: number; cargoKg: number; canAutoLoad: boolean; onAutoLoad: () => void; freightLoad?: Quote["freight_load"];
   controls?: { mode: FlightMode; maxPax: number; maxCargo: number; ticketRevenue: number; cargoRevenue: number; onPassengers: (v: number) => void; onCargo: (v: number) => void };
 }) {
   const [units, setUnits] = useUnitPreferences();
-  const { data: cargoPool } = useQuery(cargoPoolQuery(originIcao ?? ""));
+  const { data: cargoPool } = useQuery(cargoPoolQuery(originIcao ?? "", freighter));
   const wu = units.weight;
   const w = (v: number) => formatWeight(v, wu);
   const alt = (v: number) => formatWeight(v, otherWeight(wu));
@@ -55,16 +55,16 @@ export function WeightBalancePanel({ budget, passengers, cargoKg, canAutoLoad, o
       </div>
       <p className="readout mt-0.5 text-right text-[10px] text-muted-foreground">{alt(tow)} / {alt(mtow)}</p>
       {controls && <div className="mt-3 space-y-4 border-b border-border pb-4">
-        <div>
+        {!freighter && <div>
           <label htmlFor="payload-pax" className="flex flex-wrap items-center justify-between gap-2 text-xs"><span className="flex items-center gap-2 uppercase text-muted-foreground"><Users className="h-3.5 w-3.5" />Passengers</span><span className="readout">{passengers} / {controls.maxPax} PAX</span></label>
           <Slider id="payload-pax" aria-label="Passengers (PAX)" className="mt-3" min={0} max={controls.maxPax} step={1} value={[passengers]} onValueChange={v => controls.onPassengers(v[0] ?? 0)} disabled={controls.mode !== 'commercial' || controls.maxPax === 0} />
           <p className="readout mt-2 text-xs text-muted-foreground">{controls.mode === 'cargo' ? 'Cabin converted to freight' : controls.mode === 'ferry' ? 'Ferry repositioning' : `${passengers} × ${w(paxKg)} = ${w(passengers * paxKg)} · Est. tickets: ${formatCr(controls.ticketRevenue)}`}</p>
-        </div>
+        </div>}
         <div>
           <label htmlFor="payload-cargo" className="flex flex-wrap items-center justify-between gap-2 text-xs"><span className="flex items-center gap-2 uppercase text-muted-foreground"><Package className="h-3.5 w-3.5" />Cargo</span><span className="readout">{w(cargoKg)} / {w(controls.maxCargo)} <span className="text-muted-foreground">· {alt(cargoKg)}</span></span></label>
-          {cargoPool && <p className="readout mt-1 text-xs text-muted-foreground">Airport cargo pool{originIcao ? ` · ${originIcao}` : ""}: <span className={cargoPool.stock <= controls.maxCargo ? "text-amber" : "text-foreground"}>{w(cargoPool.stock)} / {w(cargoPool.capacity)}</span>{cargoPool.stock <= controls.maxCargo ? " · limited by airport stock" : " · limited by aircraft / MTOW"}</p>}
+          {cargoPool && <p className="readout mt-1 text-xs text-muted-foreground">{freighter ? "Freighter terminal" : "Airport cargo pool"}{originIcao ? ` · ${originIcao}` : ""}: <span className={cargoPool.stock <= controls.maxCargo ? "text-amber" : "text-foreground"}>{w(cargoPool.stock)} / {w(cargoPool.capacity)}</span>{cargoPool.stock <= controls.maxCargo ? " · limited by airport stock" : " · limited by aircraft / MTOW"}</p>}
           <Slider id="payload-cargo" aria-label={`Cargo (${wu})`} className="mt-3" min={controls.mode === 'cargo' ? Math.min(10, controls.maxCargo) : 0} max={controls.maxCargo} step={1} value={[cargoKg]} onValueChange={v => controls.onCargo(v[0] ?? 0)} disabled={controls.mode === 'ferry' || controls.maxCargo === 0} />
-          <p className="readout mt-2 text-xs text-muted-foreground">{controls.mode === 'ferry' ? 'Ferry repositioning' : `${controls.mode === 'cargo' ? 'All-Cargo' : 'Belly cargo'} · Est. cargo: ${formatCr(controls.cargoRevenue)}`}</p>
+          <p className="readout mt-2 text-xs text-muted-foreground">{controls.mode === 'ferry' ? 'Ferry repositioning' : `${freighter ? 'Main deck + hold' : controls.mode === 'cargo' ? 'All-Cargo' : 'Belly cargo'} · Est. cargo: ${formatCr(controls.cargoRevenue)}`}</p>
           {freightLoad && cargoKg > 0 && <p className="readout mt-1 text-[11px] text-primary" aria-label="Cargo composition">
             {freightLoad.specialist_kg > 0 && freightLoad.category ? `${w(freightLoad.specialist_kg)} ${FREIGHT_CATEGORIES[freightLoad.category].short}` : ""}
             {freightLoad.specialist_kg > 0 && freightLoad.air_mail_kg > 0 ? " + " : ""}
