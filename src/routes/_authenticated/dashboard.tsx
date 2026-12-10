@@ -29,6 +29,7 @@ import { OperationalFlightsBoard } from "@/components/game/OperationalFlightsBoa
 import { FidsReadout } from "@/components/game/FidsReadout";
 import { DashboardAtmosphere } from "@/components/game/DashboardAtmosphere";
 import { DashboardFlightSync } from "@/components/game/DashboardFlightSync";
+import { CrisisHeadlines } from "@/components/game/CrisisHeadlines";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   beforeLoad: async ({ context }) => {
@@ -75,6 +76,7 @@ function Dashboard() {
         <PublicDossierButton icao={c.icao_code} />
       </div>
       <DashboardFlightSync key={c.id} companyId={c.id} />
+      <CrisisHeadlines />
 
       <div className="dashboard-kpis relative mt-6 grid gap-4 lg:grid-cols-[1fr_2fr_1fr]">
         <div className="instrument p-5">

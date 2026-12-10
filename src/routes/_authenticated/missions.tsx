@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useState } from "react";
-import { HeartPulse, Wrench, Crown, Users, Timer, Plane, Undo2, MapPin, CheckCircle2, Map, ChevronUp } from "lucide-react";
+import { HeartPulse, Wrench, Crown, Users, Timer, Plane, Undo2, MapPin, CheckCircle2, Map, ChevronUp, LifeBuoy } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/game/AppShell";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,8 @@ import { flightAction } from "@/lib/operations.functions";
 import type { Quote } from "@/lib/operations";
 import { formatCr } from "@/lib/rules";
 import { RelayBoard } from "@/components/game/RelayBoard";
+import { CrisisBadge } from "@/components/game/CrisisBadge";
+import { crisisTagOf } from "@/lib/crisis";
 
 export const Route = createFileRoute("/_authenticated/missions")({
   loader: async ({ context }) => {
@@ -88,7 +90,7 @@ function Missions() {
         </InfoHint>
       </h1>
       <p className="mt-2 max-w-3xl text-sm text-muted-foreground">
-        MEDEVAC flights carry 150–300 kg with airport fees waived and a 2–3 h deadline. AOG freight needs at least 1,500 kg capacity and a 4 h deadline. VIP and Group charters need enough seats for the whole party plus baggage space. To accept, an aircraft must already be parked at the origin; the clock starts when you accept and late delivery halves the payout.
+        MEDEVAC flights carry 150–300 kg with airport fees waived and a 2–3 h deadline. AOG freight needs at least 1,500 kg capacity and a 4 h deadline. VIP and Group charters need enough seats for the whole party plus baggage space. Relief flights (marked LIVE CRISIS) bring supplies to airports near real-world earthquakes, wildfires, volcanoes and storms. To accept, an aircraft must already be parked at the origin; the clock starts when you accept and late delivery halves the payout.
       </p>
       {active.map((m) => <ActiveMission key={m.id} mission={m} now={now} companyId={company?.id ?? null} />)}
       <section className="mt-8">
@@ -100,6 +102,7 @@ function Missions() {
               <TabsTrigger value="CHARTER">VIP & Group Charters ({count("CHARTER")})</TabsTrigger>
               <TabsTrigger value="AOG">AOG Cargo ({count("AOG")})</TabsTrigger>
               <TabsTrigger value="MEDEVAC">MEDEVAC ({count("MEDEVAC")})</TabsTrigger>
+              <TabsTrigger value="RELIEF">Relief ({count("RELIEF")})</TabsTrigger>
               <TabsTrigger value="RELAY">Relay Freight</TabsTrigger>
             </TabsList>
           </Tabs>
@@ -135,11 +138,13 @@ function Missions() {
 
 function Icon({ category, pax = 0 }: { category: string; pax?: number }) {
   if (category === "CHARTER") return charterKind(pax) === "VIP" ? <Crown className="h-5 w-5 text-amber" /> : <Users className="h-5 w-5 text-primary" />;
+  if (category === "RELIEF") return <LifeBuoy className="h-5 w-5 text-destructive" />;
   return category === "MEDEVAC" ? <HeartPulse className="h-5 w-5 text-destructive" /> : <Wrench className="h-5 w-5 text-amber" />;
 }
 
 function missionTitle(m: Mission) {
   if (m.category === "CHARTER") return charterKind(missionPax(m)) === "VIP" ? "VIP / Executive charter" : "Group / Event charter";
+  if (m.category === "RELIEF") return "Relief supplies";
   return m.category === "MEDEVAC" ? "MEDEVAC / Transplant" : "AOG / Industrial freight";
 }
 
@@ -161,6 +166,7 @@ function MissionRow({ mission: m, now, canAccept, fit, fleet, bonus }: { mission
           <p className="mt-1 text-xs text-muted-foreground">
             {Math.round(Number(m.distance_nm))} NM · {charter ? `${pax} PAX + ${m.cargo_kg} kg baggage · exclusive cabin` : `${m.cargo_kg} kg`} · deadline {Number(m.deadline_hours)} h after acceptance{m.category === "MEDEVAC" ? " · airport fees 0 SC" : ""} · board expires in {countdown(m.expires_at, now)}
           </p>
+          {crisisTagOf(m) && <CrisisBadge tag={crisisTagOf(m)!} />}
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-3">

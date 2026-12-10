@@ -389,6 +389,15 @@
 - [x] Verified locally on PostgreSQL 16 with all migrations to 0114 + PROD data: 3× replay (idempotent), 25/25 functional tests, PAX quote regression identical, `tsc --noEmit` clean, 48/48 related unit tests. Live ACARS freighter flight and browser UI not yet tested.
 - [x] CR-41 leagues work unchanged: freighters count to Cargo (by kg), Butter Boss by tier; AT76F → Regional, T6/T7 → Longhaul.
 
+## CR-47 — Real-World Crisis Missions (USGS + NASA EONET)
+
+- [x] `docs/sql/0126_cr47_world_crisis_missions.sql` (manual, replayable, anchor patches `/*CR47:*/`): pg_cron `smoothsky-crisis-fetch` (0 */6) queues pg_net GETs of USGS `4.5_week` + EONET open events; `smoothsky-crisis-ingest` (15 */6) parses `net._http_response` in SQL. No browser fetch, no Worker change, no secrets.
+- [x] `world_events` (UNIQUE source+external_id, USGS `ids` overlap via GIN `alt_ids`, 100 NM same-kind clustering, caps 3 new/run and 6 active, 7-day window) + `world_event_fetches` log; both RLS without player policies.
+- [x] Scale fits the event: wildfire → 2–3 RELIEF 0.7–1.3 t from 40–250 NM (C208 class); quake T1 2 MEDEVAC + RELIEF, T2 + 2 regional relay tranches (3–9 t, hub 800–1800 NM), T3 + small/medium tranches and a heavy one (40–90 t only to a 10,000 ft runway, else 30–50 t to an 8,000 ft gateway); volcano RELIEF + MEDEVAC; storm/flood RELIEF + regional relay.
+- [x] New `special_missions.category` RELIEF (AOG mechanics), relay `cargo_category` HUMANITARIAN; payouts frozen at creation (× `crisis_reward_multiplier` 1.5, bulk tranches on the CR-43 degressive curve). USGS revisions update the event only.
+- [x] Crisis missions excluded from `refresh_special_missions` / `coop_sweep` targets; Contract Hunter counts RELIEF as 5th tile; admin `crisis_hide_event(id)`.
+- [x] UI: LIVE CRISIS badge in /missions (Relief tab) and Relay board from existing queries (`crisis_tag`); dashboard “Breaking” strip via `get_crisis_headlines()` (≤ 3 rows, staleTime 30 min, no polling). Local PostgreSQL 16 with PROD definitions: 44/44 ingest + 29/29 e2e/privilege tests, CR-32 regression 49/49, `tsc` clean.
+
 ## CR-32 — Cooperative Missions & Multi-Leg Relay Freight
 
 - [x] - (`docs/sql/0117_cr32_coop_relay_freight.sql` (manual, replayable, anchor patches 

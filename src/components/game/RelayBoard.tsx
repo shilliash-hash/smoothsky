@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { formatCr } from "@/lib/rules";
 import { RelayPreview } from "./RelayPreview";
+import { CrisisBadge } from "./CrisisBadge";
 import { missionCargoCapacity } from "@/lib/missions";
 import type { PreviewAircraft } from "@/lib/mission-preview";
 import {
@@ -176,6 +177,7 @@ function RelayRow({
             {r.my_progress_nm > 0 ? ` · your share ${nm(r.my_progress_nm)}` : ""} · expires in{" "}
             {left(r.expires_at)}
           </p>
+          {r.crisis_tag && <CrisisBadge tag={r.crisis_tag} />}
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-3">

@@ -24,6 +24,8 @@ export const getMissions = createServerFn({ method: "GET" })
       .from("special_missions")
       .select("*")
       .in("status", ["OPEN", "ACCEPTED", "COMPLETED"])
+      // CR-47: crisis missions (is_crisis, generated column) stay inside the 60-row window.
+      .order("is_crisis" as never, { ascending: false })
       .order("created_at", { ascending: false })
       .limit(60);
     if (error) throw new Error(error.message);

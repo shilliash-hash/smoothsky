@@ -33,6 +33,8 @@ export type CoopBoardRow = {
   expires_at: string;
   my_progress_nm: number;
   board_at: string;
+  /** CR-47: "USGS M6.2 · 42 NM from UHPP" on humanitarian tranches, null otherwise. */
+  crisis_tag?: string | null;
 };
 
 export type CoopSector = {
@@ -156,4 +158,5 @@ export const cargoLabel: Record<string, string> = {
   ELECTRONICS: "Electronics",
   AEROSPACE_AUTO: "Aerospace & auto parts",
   ECOMMERCE_LUXURY: "E-commerce & luxury goods",
+  HUMANITARIAN: "Humanitarian relief",
 };
