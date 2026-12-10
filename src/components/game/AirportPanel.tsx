@@ -22,7 +22,7 @@ function Legend({ rows }: { rows: { name?: string; model?: string; manufacturer?
 }
 
 /** Airport panel for a company base: vector diagram + counters + runways, and a lazily loaded Traffic section. */
-export function AirportPanel({ airport, icao, baseType, isHq }: { airport: DiagramAirport | null; icao: string; baseType: string; isHq: boolean }) {
+export function AirportPanel({ airport, icao, baseType, isHq = false }: { airport: DiagramAirport | null; icao: string; baseType?: string; isHq?: boolean }) {
   const [trafficOpen, setTrafficOpen] = useState(false);
   const fallback = useMemo(() => schematicDiagram(airport ?? { icao }), [airport, icao]);
   const diagramQ = useQuery(airportDiagramQuery(icao));
@@ -34,7 +34,7 @@ export function AirportPanel({ airport, icao, baseType, isHq }: { airport: Diagr
   const ops = t ? shareRows(t.operators, t.operators_other, t.total) : [], types = t ? shareRows(t.types, t.types_other, t.total) : [];
   const stat = (label: string, value: string | number) => <div><p className="readout text-2xl">{value}</p><p className="text-[11px] uppercase tracking-wider text-muted-foreground">{label}</p></div>;
   return <section className="instrument p-5" aria-label={`Airport ${icao}`}>
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><h2 className="text-lg font-semibold"><span className="readout text-primary">{icao}</span> {airport?.name}</h2><span className="readout text-xs text-muted-foreground">{baseType} FBO{isHq ? " · HQ" : ""}</span></div>
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><h2 className="text-lg font-semibold"><span className="readout text-primary">{icao}</span> {airport?.name}</h2><span className="readout text-xs text-muted-foreground">{baseType ? `${baseType} FBO${isHq ? " · HQ" : ""}` : ""}</span></div>
     <div className="mt-4 grid gap-5 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <div className="overflow-hidden rounded border border-border"><AirportDiagram diagram={d} className="block aspect-square w-full" /></div>
       <div className="flex min-w-0 flex-col">

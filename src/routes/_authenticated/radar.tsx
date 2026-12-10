@@ -9,6 +9,8 @@ import { operationsQuery, type Airport } from "@/lib/operations";
 import { radarWorldQuery, radarTierQuery, radarContextQuery, radarPortCodes } from "@/lib/radar-world";
 import { projectedPassengers, type Economy } from "@/lib/dispatch-engine";
 import { fleetOverviewQuery } from "@/lib/fleet";
+import { fboRegistryQuery, type FboRegistryAirport } from "@/lib/fbo-registry";
+import { FboRegistryPanel } from "@/components/game/FboRegistryPanel";
 import { RadarAirportDetails, RadarFlightDetails } from "@/components/game/RadarDetails";
 import { airportCategories, airportMatches, type AirportCategory } from "@/lib/radar-filters";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -105,6 +107,11 @@ function Radar() {
   const [flight, setFlight] = useState<LiveRadarFlight | null>(null);
   const currentFlight = liveFlights.find((f) => f.id === flight?.id) ?? null;
   const [layers, setLayers] = useState({ pax: true, activity: true, flights: true });
+  // CR-35: public FBO registry — fetched once (staleTime 15 min, no polling) and only while the layer is on.
+  const [showFbo, setShowFbo] = useState(true);
+  const [fboAirport, setFboAirport] = useState<FboRegistryAirport | null>(null);
+  const { data: fboRegistry = null, isError: fboError } = useQuery(fboRegistryQuery(showFbo));
+  const onFboAirport = useCallback((a: FboRegistryAirport) => { setFboAirport(a); setAirport(null); setFlight(null); }, []);
   const [categories, setCategories] = useState<AirportCategory[]>([...airportCategories]);
   const visible = useMemo(() => {
     const priority = new Set(priorityCodes);
@@ -113,11 +120,13 @@ function Radar() {
   const airportFilter = useMemo(() => visible.map((a) => a.icao), [visible]);
   const onAirport = useCallback((a: Airport) => {
     setAirport(a);
+    setFboAirport(null);
     setFlight(null);
   }, []);
   const onFlight = useCallback((f: LiveRadarFlight) => {
     setFlight(f);
     setAirport(null);
+    setFboAirport(null);
   }, []);
   const metric = d.metrics.find((m) => m.icao === airport?.icao);
   const [now, setNow] = useState(d.serverTime);
@@ -238,6 +247,10 @@ function Radar() {
           <Switch checked={rangeOnly} onCheckedChange={setRangeOnly} disabled={!chosen} />
           Within aircraft range
         </label>
+        <label className="flex items-center gap-2 text-sm">
+          <Switch checked={showFbo} onCheckedChange={(v) => { setShowFbo(v); if (!v) setFboAirport(null); }} />
+          FBO registry
+        </label>
         {(["pax", "activity", "flights"] as const).map((key) => (
           <label key={key} className="flex items-center gap-2 text-sm">
             <Switch
@@ -308,6 +321,8 @@ function Radar() {
               usableRangePct={1}
               onAirport={onAirport}
               onFlight={onFlight}
+              fboRegistry={showFbo ? fboRegistry : null}
+              onFboAirport={onFboAirport}
             />
           </Suspense>
         </ClientOnly>
@@ -328,7 +343,8 @@ function Radar() {
             Max range · payload reduced by MTOW
           </span>
           <span className="text-radar-activity">◎ Pulse · Active airport (7 days)</span>
-          <span className="text-amber">⚑ Company FBO</span>
+          <span className="text-amber">⚑ Your FBO</span>
+          <span className="text-primary">⚑ Other companies' FBO · number = companies</span>
         </div>
       </div>
       <p className="mt-1 text-right text-[10px] text-muted-foreground">
@@ -367,6 +383,8 @@ function Radar() {
             }}
           />
         ) : null}
+        {!airport && !currentFlight && fboAirport && <FboRegistryPanel key={fboAirport.icao} airport={fboAirport} onClose={() => setFboAirport(null)} />}
+        {showFbo && fboError && <p role="alert" className="mt-2 text-xs text-amber">FBO registry unavailable right now.</p>}
       </div>
     </AppShell>
   );

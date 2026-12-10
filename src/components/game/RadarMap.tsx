@@ -7,6 +7,7 @@ import type { WorldActivity } from '@/lib/radar-world';
 import { fuelLabel } from "@/lib/fleet-rules";
 import { routeWaypointsSchema } from "@/lib/route-waypoints";
 import { drawRoute } from "./route-layer";
+import { fboServices, type FboRegistryAirport } from "@/lib/fbo-registry";
 import { cargoPoolLabel, cargoPoolQuery } from "@/lib/cargo-pool";
 import {
   distanceNm,
@@ -26,6 +27,8 @@ export default function RadarMap({
   usableRangePct = 0.75,
   onAirport,
   onFlight,
+  fboRegistry = null,
+  onFboAirport,
 }: {
   data: Operations;
   flights: LiveRadarFlight[];
@@ -39,6 +42,9 @@ export default function RadarMap({
   usableRangePct?: number;
   onAirport: (a: Airport) => void;
   onFlight: (f: LiveRadarFlight) => void;
+  /** CR-35: public FBO registry (null = layer off / not loaded). */
+  fboRegistry?: FboRegistryAirport[] | null;
+  onFboAirport?: (a: FboRegistryAirport) => void;
 }) {
   const queryClient = useQueryClient();
   const div = useRef<HTMLDivElement>(null);
@@ -46,6 +52,7 @@ export default function RadarMap({
   const map = useRef<L.Map | null>(null);
   const airportLayer = useRef<L.LayerGroup | null>(null);
   const flightLayer = useRef<L.LayerGroup | null>(null);
+  const fboLayer = useRef<L.LayerGroup | null>(null);
   const airportPopup = useRef<L.Popup | null>(null);
   const popupAirport = useRef<string | null>(null);
   const center = useRef("");
@@ -57,6 +64,21 @@ export default function RadarMap({
     const p = liveRadarPosition(f, Date.now());
     if (p) map.current.panTo([p.lat, p.lon]);
   }, [focusedFlight]);
+  // CR-35: public FBO registry. Own layer, rebuilt only when the (15 min cached) registry or own bases change; never with the 60 s flight data.
+  useEffect(() => {
+    const layer = fboLayer.current;
+    if (!layer) return;
+    layer.clearLayers();
+    if (!fboRegistry || !onFboAirport) return;
+    const own = new Set(data.bases.map(b => b.airport_icao));
+    for (const a of fboRegistry) {
+      const mine = own.has(a.icao), tone = mine ? "border-amber text-amber" : "border-primary text-primary";
+      L.marker([a.lat, a.lon], { icon: L.divIcon({ className: "radar-fbo-registry", iconSize: [22, 22], iconAnchor: [-6, 30],
+        html: `<span class="flex h-5 min-w-5 items-center justify-center border bg-panel px-1 text-[10px] font-semibold ${tone}">${a.n > 1 ? a.n : "⚑"}</span>` }) })
+        .bindTooltip(`${a.icao} · ${a.n} FBO${a.n > 1 ? "s" : ""}${fboServices(a) ? ` · ${fboServices(a)}` : ""}`)
+        .on("click", () => onFboAirport(a)).addTo(layer);
+    }
+  }, [fboRegistry, data.bases, onFboAirport]);
   useEffect(() => {
     if (!div.current) return;
     const m = L.map(div.current, { preferCanvas: false }).setView([50, 15], 5);
@@ -70,6 +92,7 @@ export default function RadarMap({
     }).addTo(m);
     airportLayer.current = L.layerGroup().addTo(m);
     flightLayer.current = L.layerGroup().addTo(m);
+    fboLayer.current = L.layerGroup().addTo(m);
     const resize = new ResizeObserver(() => m.invalidateSize());
     resize.observe(div.current);
     return () => {
