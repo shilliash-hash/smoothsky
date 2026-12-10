@@ -38,8 +38,18 @@ describe("bakeDiagram", () => {
     const empty = await bakeDiagram({ anchor: async () => anchor(), overpass: async () => [], now }, "ENVA");
     expect(empty).toMatchObject({ status: 200, persist: true, body: { src: "empty" } });
     const failed = await bakeDiagram({ anchor: async () => anchor(), overpass: async () => { throw new Error("429"); }, now }, "ENVA");
-    expect(failed).toMatchObject({ status: 502, persist: false, cacheSeconds: 300, body: { detail: "429" } });
+    expect(failed).toMatchObject({ status: 502, persist: false, cacheSeconds: 120, body: { detail: "429" } });
     const down = await bakeDiagram({ anchor: async () => { throw new Error("db"); }, overpass: vi.fn(), now }, "ENVA");
     expect(down).toMatchObject({ status: 502, persist: false });
+  });
+  it("hands the browser an anchor when Overpass fails (only for FBO airports) and can skip the server attempt", async () => {
+    const failed = await bakeDiagram({ anchor: async () => anchor(), overpass: async () => { throw new Error("overpass-api.de: HTTP 403"); }, now }, "ENVA");
+    expect(failed).toMatchObject({ status: 502, persist: false, cacheSeconds: 120, body: { detail: expect.stringContaining("403"), anchor: { lat: 63.457, lon: 10.924, radius_m: 3146, longest_runway_ft: 9000 } } });
+    const overpass = vi.fn();
+    const paused = await bakeDiagram({ anchor: async () => anchor(), overpass, now, skipOverpass: true }, "ENVA");
+    expect(overpass).not.toHaveBeenCalled();
+    expect(paused).toMatchObject({ status: 502, body: { anchor: { radius_m: 3146 } } });
+    const none = await bakeDiagram({ anchor: async () => anchor({ eligible: false }), overpass, now, skipOverpass: true }, "ENVA");
+    expect(none).toMatchObject({ status: 200, body: { src: "none" } }); // no anchor leaks for airports without an FBO
   });
 });

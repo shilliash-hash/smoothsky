@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DIAGRAM_TTL, diagramView, isDiagram, niceScale, readCachedDiagram, runwayTitle, schematicDiagram, writeCachedDiagram, type StorageLike } from "./airport-diagram";
+import { vi } from "vitest";
+import { BROWSER_OVERPASS_URLS, ClientBakeNeeded, DIAGRAM_TTL, bakeInBrowser, clientAssistedBake, diagramView, fetchDiagram, isDiagram, niceScale, readCachedDiagram, runwayTitle, schematicDiagram, uploadDiagram, writeCachedDiagram, type StorageLike } from "./airport-diagram";
 import type { Diagram } from "./airport-diagram-geo";
 
 const mem = (): StorageLike & { data: Map<string, string> } => { const data = new Map<string, string>(); return { data, getItem: k => data.get(k) ?? null, setItem: (k, v) => { data.set(k, v); }, removeItem: k => { data.delete(k); } }; };
@@ -56,5 +57,62 @@ describe("view helpers", () => {
     expect(niceScale(4000)).toEqual({ meters: 1000, label: "1 KM" });
     expect(niceScale(1500)).toEqual({ meters: 250, label: "250 M" });
     expect(niceScale(30)).toEqual({ meters: 100, label: "100 M" });
+  });
+});
+
+describe("client-assisted bake", () => {
+  const anchor = { lat: 63.457, lon: 10.924, radius_m: 5200, size: 5, longest_runway_ft: 9022 };
+  const k = Math.cos((63.457 * Math.PI) / 180) * 111_320;
+  const elements = [{ type: "way", tags: { aeroway: "runway", ref: "09/27" }, geometry: [{ lat: 63.457, lon: 10.924 - 1375 / k }, { lat: 63.457, lon: 10.924 + 1375 / k }] }];
+  const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+  it("fetchDiagram turns a 502 with an anchor into ClientBakeNeeded, other failures stay plain errors", async () => {
+    const f = vi.fn(async () => ok({ error: "x", detail: "403", anchor }, 502)) as unknown as typeof fetch;
+    await expect(fetchDiagram("ENVA", f)).rejects.toBeInstanceOf(ClientBakeNeeded);
+    await expect(fetchDiagram("ENVA", (async () => ok({ error: "x" }, 502)) as typeof fetch)).rejects.toThrow("unavailable (502)");
+    await expect(fetchDiagram("ENVA", (async () => ok({ error: "x", anchor: { lat: 999, lon: 0, radius_m: 1 } }, 502)) as typeof fetch)).rejects.toThrow("unavailable");
+    expect(await fetchDiagram("ENVA", (async () => ok(osm("ENVA"))) as typeof fetch)).toMatchObject({ icao: "ENVA" });
+  });
+  it("bakes with the shared normalizer, trying the next instance when one fails", async () => {
+    const urls: string[] = [];
+    const f = (async (url: string, init: RequestInit) => { urls.push(url); expect(decodeURIComponent(String(init.body))).toContain("around:5200"); return urls.length === 1 ? ok({}, 429) : ok({ elements }); }) as unknown as typeof fetch;
+    const d = await bakeInBrowser("enva", anchor, f);
+    expect(urls).toEqual(BROWSER_OVERPASS_URLS);
+    expect(d).toMatchObject({ icao: "ENVA", src: "osm", rwy: [{ ends: ["09", "27"], l: 2750 }] });
+  });
+  it("falls back to the aerodrome outline, and returns null when OSM has no runway at all", async () => {
+    const queries: string[] = [];
+    const f = (async (_u: string, init: RequestInit) => { queries.push(decodeURIComponent(String(init.body))); return ok({ elements: queries.length === 2 ? elements : [] }); }) as unknown as typeof fetch;
+    expect(await bakeInBrowser("ENVA", anchor, f)).not.toBeNull();
+    expect(queries[1]).toContain("map_to_area");
+    expect(await bakeInBrowser("ENVA", anchor, (async () => ok({ elements: [] })) as typeof fetch)).toBeNull();
+    await expect(bakeInBrowser("ENVA", anchor, (async () => ok({}, 403)) as typeof fetch)).rejects.toThrow("HTTP 403");
+  });
+  it("uploads with the user's token and accepts only a valid diagram back", async () => {
+    const f = vi.fn(async (_u: string, init: RequestInit) => { expect((init.headers as Record<string, string>)["authorization"]).toBe("Bearer tok"); return ok({ ok: true, diagram: osm("ENVA") }, 201); }) as unknown as typeof fetch;
+    expect(await uploadDiagram("ENVA", osm("ENVA"), "tok", f)).toMatchObject({ icao: "ENVA" });
+    expect(await uploadDiagram("ENVA", osm("ENVA"), "tok", (async () => ok({ error: "no" }, 403)) as typeof fetch)).toBeNull();
+    expect(await uploadDiagram("ENVA", osm("ENVA"), "tok", (async () => ok({ diagram: { v: 3 } })) as typeof fetch)).toBeNull();
+  });
+  it("one bake per airport at a time, uploads the result, and keeps the local diagram when the upload is refused", async () => {
+    const calls: string[] = [];
+    const f = (async (url: string, init?: RequestInit) => { calls.push(`${init?.method ?? "GET"} ${url}`); return url.includes("overpass") ? ok({ elements }) : ok({ error: "nope" }, 503); }) as unknown as typeof fetch;
+    const storage = mem(), getToken = async () => "tok";
+    const [a, b] = await Promise.all([clientAssistedBake("ENVA", anchor, { fetchImpl: f, getToken, storage }), clientAssistedBake("ENVA", anchor, { fetchImpl: f, getToken, storage })]);
+    expect(a).toBe(b); expect(a.src).toBe("osm");
+    expect(calls.filter(c => c.includes("overpass"))).toHaveLength(1);
+    expect(calls.filter(c => c.startsWith("POST /api/"))).toHaveLength(1);
+  });
+  it("does not upload when signed out, and pauses 30 minutes after a failed bake", async () => {
+    const calls: string[] = [], storage = mem();
+    const ok1 = (async (url: string) => { calls.push(url); return ok({ elements }); }) as unknown as typeof fetch;
+    await clientAssistedBake("ENGM", anchor, { fetchImpl: ok1, getToken: async () => null, storage });
+    expect(calls.some(c => c.startsWith("/api/"))).toBe(false);
+    const boom = (async () => ok({}, 403)) as typeof fetch, T = 1_800_000_000_000;
+    await expect(clientAssistedBake("ENBR", anchor, { fetchImpl: boom, getToken: async () => "t", storage, now: T })).rejects.toThrow();
+    const again = vi.fn();
+    await expect(clientAssistedBake("ENBR", anchor, { fetchImpl: again as unknown as typeof fetch, storage, now: T + 60_000 })).rejects.toThrow("paused");
+    expect(again).not.toHaveBeenCalled();
+    await expect(clientAssistedBake("ENBR", anchor, { fetchImpl: ok1, getToken: async () => null, storage, now: T + 31 * 60_000 })).resolves.toMatchObject({ src: "osm" });
   });
 });

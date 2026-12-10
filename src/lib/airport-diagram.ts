@@ -1,7 +1,7 @@
 // CR-44 — client side of the Airport Diagram: schematic fallback, localStorage LRU cache (90 days) and the TanStack query.
 // No polling: the diagram is immutable once baked (staleTime Infinity) and read from localStorage before any network call.
 import { queryOptions } from "@tanstack/react-query";
-import { FT_TO_M, type Diagram } from "./airport-diagram-geo";
+import { FT_TO_M, normalizeOverpass, overpassAreaQuery, overpassAroundQuery, type Diagram, type OverpassElement } from "./airport-diagram-geo";
 export type { Diagram, DiagramRunway, DiagramTaxiway } from "./airport-diagram-geo";
 
 export type DiagramAirport = {
@@ -70,15 +70,92 @@ export function niceScale(viewWidthM: number): { meters: number; label: string }
 }
 export const runwayTitle = (r: Diagram["rwy"][number]) => r.ends[0] && r.ends[1] ? `${r.ends[0]}-${r.ends[1]}` : r.ref ?? "RWY";
 
+/** The Worker could not bake (Overpass blocks Cloudflare IPs) and hands the browser what it needs to do it once. */
+export type ClientBakeAnchor = { lat: number; lon: number; radius_m: number; size?: number | null; longest_runway_ft?: number | null };
+export class ClientBakeNeeded extends Error {
+  constructor(readonly anchor: ClientBakeAnchor, readonly detail?: string) { super("Airport diagram must be baked by the browser"); }
+}
+const isAnchor = (a: unknown): a is ClientBakeAnchor => { const x = a as ClientBakeAnchor | null; return Boolean(x && typeof x === "object" && Number.isFinite(x.lat) && Number.isFinite(x.lon) && Number.isFinite(x.radius_m) && Math.abs(x.lat) <= 90 && Math.abs(x.lon) <= 180); };
+
 export async function fetchDiagram(icao: string, fetchImpl: typeof fetch = fetch): Promise<Diagram> {
   const res = await fetchImpl(`/api/public/airport-diagram/${encodeURIComponent(icao.toUpperCase())}`, { headers: { accept: "application/json" } });
-  if (!res.ok) throw new Error(`Airport diagram unavailable (${res.status})`);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { anchor?: unknown; detail?: string } | null;
+    if (res.status === 502 && body && isAnchor(body.anchor)) throw new ClientBakeNeeded(body.anchor, body.detail);
+    throw new Error(`Airport diagram unavailable (${res.status})`);
+  }
   const d: unknown = await res.json();
   if (!isDiagram(d)) throw new Error("Airport diagram has an unexpected shape");
   return d;
 }
+
+/** Public Overpass instances that answer browsers (CORS). Requests come from the player's own IP, not from Cloudflare. */
+export const BROWSER_OVERPASS_URLS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+async function overpassFromBrowser(query: string, fetchImpl: typeof fetch): Promise<OverpassElement[]> {
+  const failures: string[] = [];
+  for (const url of BROWSER_OVERPASS_URLS) {
+    try {
+      const res = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `data=${encodeURIComponent(query)}`, signal: AbortSignal.timeout(20_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as { elements?: OverpassElement[]; remark?: string };
+      if (!Array.isArray(json.elements)) throw new Error("no elements");
+      if (json.elements.length === 0 && /error|timed out|out of memory|too many/i.test(json.remark ?? "")) throw new Error(json.remark);
+      return json.elements;
+    } catch (e) { failures.push(`${new URL(url).host}: ${e instanceof Error ? e.message : String(e)}`); }
+  }
+  throw new Error(failures.join(" | "));
+}
+/** Runs the Overpass query in the browser and converts it with the same normalizer the Worker uses. Null when OSM has no runway here. */
+export async function bakeInBrowser(icao: string, anchor: ClientBakeAnchor, fetchImpl: typeof fetch = fetch): Promise<Diagram | null> {
+  const base = { icao: icao.toUpperCase(), lat: anchor.lat, lon: anchor.lon, size: anchor.size ?? null, longest_runway_ft: anchor.longest_runway_ft ?? null };
+  let d = normalizeOverpass(await overpassFromBrowser(overpassAroundQuery(anchor.lat, anchor.lon, anchor.radius_m), fetchImpl), base);
+  if (d.rwy.length === 0) d = normalizeOverpass(await overpassFromBrowser(overpassAreaQuery(icao), fetchImpl), base);
+  return d.rwy.length > 0 ? d : null;
+}
+/** Hands the baked diagram to the Worker (stored once in R2 for every later player). Resolves to the diagram the server holds, or null when it did not accept. */
+export async function uploadDiagram(icao: string, diagram: Diagram, token: string, fetchImpl: typeof fetch = fetch): Promise<Diagram | null> {
+  const res = await fetchImpl(`/api/public/airport-diagram/${encodeURIComponent(icao.toUpperCase())}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify(diagram) });
+  if (!res.ok) return null;
+  const body = (await res.json().catch(() => null)) as { diagram?: unknown } | null;
+  return body && isDiagram(body.diagram) ? body.diagram : null;
+}
+
+const CB_LOCK = `${PREFIX}cb:`, CB_BACKOFF = 30 * 60_000;
+const baking = new Map<string, Promise<Diagram>>();
+/** One bake per airport per tab, and at most one attempt per 30 minutes after a failure (no hammering of Overpass). */
+export function clientAssistedBake(icao: string, anchor: ClientBakeAnchor, opts: { fetchImpl?: typeof fetch; getToken?: () => Promise<string | null>; storage?: StorageLike | null; now?: number } = {}): Promise<Diagram> {
+  const code = icao.toUpperCase(), storage = opts.storage === undefined ? browserStorage() : opts.storage, now = opts.now ?? Date.now(), fetchImpl = opts.fetchImpl ?? fetch;
+  const running = baking.get(code);
+  if (running) return running;
+  const last = Number(storage?.getItem(CB_LOCK + code) ?? 0);
+  if (last && now - last < CB_BACKOFF) return Promise.reject(new Error("Airport diagram bake paused after a recent failure"));
+  const job = (async () => {
+    try {
+      const diagram = await bakeInBrowser(code, anchor, fetchImpl);
+      if (!diagram) throw new Error("No runway data in OpenStreetMap for this airport");
+      const token = await (opts.getToken ?? defaultToken)().catch(() => null);
+      const stored = token ? await uploadDiagram(code, diagram, token, fetchImpl).catch(() => null) : null;
+      return stored ?? diagram; // even if the upload is refused the player keeps the diagram he just baked
+    } catch (e) { try { storage?.setItem(CB_LOCK + code, String(now)); } catch { /* ignore */ } throw e; }
+  })().finally(() => baking.delete(code));
+  baking.set(code, job);
+  return job;
+}
+async function defaultToken(): Promise<string | null> {
+  const { supabase } = await import("@/integrations/supabase/client");
+  return (await supabase.auth.getSession()).data.session?.access_token ?? null;
+}
+
 export const airportDiagramQuery = (icao: string) => queryOptions({
   queryKey: ["airport-diagram", icao.toUpperCase(), 1],
-  staleTime: Infinity, gcTime: DAY, retry: 1, refetchInterval: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
-  queryFn: async () => { const cached = readCachedDiagram(icao); if (cached) return cached; const d = await fetchDiagram(icao); writeCachedDiagram(icao, d); return d; },
+  staleTime: Infinity, gcTime: DAY, retry: false, refetchInterval: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
+  queryFn: async () => {
+    const cached = readCachedDiagram(icao);
+    if (cached) return cached;
+    let d: Diagram;
+    try { d = await fetchDiagram(icao); }
+    catch (e) { if (!(e instanceof ClientBakeNeeded)) throw e; d = await clientAssistedBake(icao, e.anchor); }
+    writeCachedDiagram(icao, d);
+    return d;
+  },
 });
