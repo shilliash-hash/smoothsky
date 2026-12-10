@@ -14,3 +14,24 @@ describe("FBO size multipliers", () => {
   it("Size 1 is 30% cheaper", () => expect(scaledCost(5000, m, 1)).toBe(3500));
   it("Size 7 costs 2.5x", () => expect(scaledCost(250, m, 7)).toBe(625));
 });
+
+describe("CR-46 decommission countdown and actions", () => {
+  it("computes the remaining time locally and clamps at zero", async () => {
+    const { decommissionMsLeft, formatCountdown } = await import("./bases-rules");
+    const now = Date.parse("2026-12-10T12:00:00Z");
+    expect(decommissionMsLeft(null, now)).toBeNull();
+    expect(decommissionMsLeft("2026-12-14T12:00:00Z", now)).toBe(96 * 3_600_000);
+    expect(decommissionMsLeft("2026-12-09T12:00:00Z", now)).toBe(0);
+    expect(formatCountdown(96 * 3_600_000)).toBe("4d 0h");
+    expect(formatCountdown(5 * 3_600_000 + 31 * 60_000)).toBe("5h 31m");
+    expect(formatCountdown(61_000)).toBe("2m");
+  });
+  it("validates the new action payloads", async () => {
+    const { baseActionSchema } = await import("./bases-rules");
+    const uuid = "00000000-0000-4000-8000-000000000001";
+    expect(baseActionSchema.safeParse({ action: "decommission", base: uuid }).success).toBe(true);
+    expect(baseActionSchema.safeParse({ action: "cancel_decommission", base: "x" }).success).toBe(false);
+    expect(baseActionSchema.safeParse({ action: "relocate", airport: " epgd " }).success).toBe(true);
+    expect(baseActionSchema.safeParse({ action: "relocate", airport: "" }).success).toBe(false);
+  });
+});

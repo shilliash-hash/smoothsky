@@ -329,6 +329,7 @@ export type Database = {
           created_at: string
           freelance_commission_pct: number
           home_base_icao: string
+          hq_relocated_at: string | null
           icao_code: string
           id: string
           is_hiring: boolean
@@ -351,6 +352,7 @@ export type Database = {
           created_at?: string
           freelance_commission_pct?: number
           home_base_icao: string
+          hq_relocated_at?: string | null
           icao_code: string
           id?: string
           is_hiring?: boolean
@@ -372,6 +374,7 @@ export type Database = {
           created_at?: string
           freelance_commission_pct?: number
           home_base_icao?: string
+          hq_relocated_at?: string | null
           icao_code?: string
           id?: string
           is_hiring?: boolean
@@ -406,6 +409,8 @@ export type Database = {
           closed_at: string | null
           company_id: string
           created_at: string
+          decommission_effective_at: string | null
+          decommission_requested_at: string | null
           has_fuel_contract: boolean
           has_handling_desk: boolean
           has_maintenance_bay: boolean
@@ -419,6 +424,8 @@ export type Database = {
           closed_at?: string | null
           company_id: string
           created_at?: string
+          decommission_effective_at?: string | null
+          decommission_requested_at?: string | null
           has_fuel_contract?: boolean
           has_handling_desk?: boolean
           has_maintenance_bay?: boolean
@@ -431,6 +438,8 @@ export type Database = {
           closed_at?: string | null
           company_id?: string
           created_at?: string
+          decommission_effective_at?: string | null
+          decommission_requested_at?: string | null
           has_fuel_contract?: boolean
           has_handling_desk?: boolean
           has_maintenance_bay?: boolean
@@ -1984,6 +1993,11 @@ export type Database = {
         Args: { p_aircraft: string; p_kind: string }
         Returns: Json
       }
+      cancel_fob_decommission: { Args: { p_base: string }; Returns: Json }
+      decommission_fob: { Args: { p_base: string }; Returns: Json }
+      fob_decommission_preview: { Args: { p_base: string }; Returns: Json }
+      hq_relocation_preview: { Args: { p_airport: string }; Returns: Json }
+      relocate_hq: { Args: { p_airport: string }; Returns: Json }
       manage_fob: {
         Args: {
           p_action: string
