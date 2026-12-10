@@ -1,7 +1,7 @@
 import { accountLabel, cleanLedgerDescription, entryTypeLabel } from "@/lib/ledger-format";
 import { displayTerminology } from "@/lib/display-terminology";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { MapPin } from "lucide-react";
 import { companyQuery, fleetQuery, ledgerQuery, ledgerAircraftQuery, transactionHistoryQuery } from "@/lib/game";
 import { economyQuery } from "@/lib/game";
@@ -51,14 +51,14 @@ function Dashboard() {
   const { data: overview } = useSuspenseQuery(fleetOverviewQuery);
   const [selected, setSelected] = useState<string | null>(null);
   const [ledgerAircraft, setLedgerAircraft] = useState<string | null>(null);
-  const [txLimit, setTxLimit] = useState(20);
   const { data: company } = useSuspenseQuery(companyQuery);
   const { data: economy } = useQuery(economyQuery);
   const c = company;
   const { data: ledger = [] } = useQuery(ledgerQuery(c?.id ?? ""));
   const { data: fleet = [] } = useQuery(fleetQuery(c?.id ?? ""));
   const { data: historyAircraft = [] } = useQuery(ledgerAircraftQuery(c?.id ?? ""));
-  const { data: transactions = [], isPending: historyPending, error: historyError } = useQuery(transactionHistoryQuery(c?.id ?? "", ledgerAircraft));
+  const { data: history, isPending: historyPending, error: historyError, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({ ...transactionHistoryQuery(c?.id ?? "", ledgerAircraft), enabled: !!c?.id, placeholderData: keepPreviousData });
+  const transactions = history?.pages.flatMap(p => p.rows) ?? [];
   const balance = bases.health?.balance ?? ledger[0]?.balance_after ?? 0;
   if (!c) return null;
   const hb = c.home_base;
@@ -117,7 +117,6 @@ function Dashboard() {
             value={ledgerAircraft ?? "all"}
             onValueChange={(value) => {
               setLedgerAircraft(value === "all" ? null : value);
-              setTxLimit(20);
             }}
           >
             <SelectTrigger aria-label="Filter transactions by aircraft" className="w-full sm:w-64"><SelectValue /></SelectTrigger>
@@ -134,7 +133,7 @@ function Dashboard() {
             </thead>
             <tbody className="readout">
               {(historyPending || historyError || transactions.length === 0) && <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">{historyPending ? "Loading transactions…" : historyError ? "Unable to load transactions." : "No transactions for this aircraft."}</td></tr>}
-              {transactions.slice(0, txLimit).map((e) => (
+              {transactions.map((e) => (
                 <tr key={e.id} className="border-b border-border/50 last:border-0">
                   <td className="p-3 text-muted-foreground">{new Date(e.created_at).toLocaleString("en-US")}</td>
                   <td className="p-3">{entryTypeLabel(e.entry_type)}</td>
@@ -147,10 +146,10 @@ function Dashboard() {
             </tbody>
           </table>
         </div>
-        {transactions.length > txLimit && (
+        {hasNextPage && (
           <div className="mt-3 flex justify-center">
-            <Button variant="outline" size="sm" onClick={() => setTxLimit((prev) => prev + 20)}>
-              Show more ({transactions.length - txLimit} remaining)
+            <Button variant="outline" size="sm" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+              {isFetchingNextPage ? "Loading…" : "Show more"}
             </Button>
           </div>
         )}
