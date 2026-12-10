@@ -42,7 +42,7 @@ export function AircraftDetails({ aircraft, registration, renewalDiscount, baseR
       const result = await terminate({ data: { aircraft } });
       setTermination(null);
       await qc.invalidateQueries();
-      toast.success(`Lease terminated · ${formatCr(result.refund)} refunded · ${formatCr(result.penalty)} fee`);
+      toast.success(`Lease terminated · ${formatCr(result.refund + Number(result.rent_refund ?? 0))} refunded · ${formatCr(result.penalty)} fee`);
     } catch (e) { toast.error(displayTerminology(e instanceof Error ? e.message : 'Lease termination failed')); setTermination(null); }
     finally { setBusy(false); }
   }
@@ -101,11 +101,12 @@ export function AircraftDetails({ aircraft, registration, renewalDiscount, baseR
     </DialogContent> :
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg" onEscapeKeyDown={(e) => { if (busy) e.preventDefault(); }} onInteractOutside={(e) => { if (busy) e.preventDefault(); }}>
         <DialogTitle>Terminate Lease Early · {registration}</DialogTitle>
-        <DialogDescription>This decision is final. The aircraft is returned immediately, and all future weekly payments stop. The already-paid current week is not refunded.</DialogDescription>
+        <DialogDescription>This decision is final. The aircraft is returned immediately, and all future weekly payments stop. Whole unused days of the already-paid current week are refunded pro rata; the day in progress counts as used.</DialogDescription>
         {termination && <><dl className="readout space-y-3 text-sm">
           <div className="flex justify-between gap-4"><dt>Deposit paid</dt><dd className="shrink-0">{formatCr(termination.deposit)}</dd></div>
           <div className="flex justify-between gap-4"><dt>Termination fee ({(termination.penalty_rate * 100).toFixed(0)}%)</dt><dd className="shrink-0 text-destructive">−{formatCr(termination.penalty)}</dd></div>
           <div className="flex justify-between gap-4"><dt>Deposit refund</dt><dd className="shrink-0 text-primary">+{formatCr(termination.refund)}</dd></div>
+          {Number(termination.rent_refund ?? 0) > 0 && <div className="flex justify-between gap-4"><dt>Unused rent refund ({termination.remaining_days} {termination.remaining_days === 1 ? 'day' : 'days'} of 7)</dt><dd className="shrink-0 text-primary">+{formatCr(Number(termination.rent_refund))}</dd></div>}
           <div className="flex justify-between gap-4"><dt>Current balance</dt><dd className="shrink-0">{formatCr(termination.balance_before)}</dd></div>
           <div className="flex justify-between gap-4 border-t border-border pt-3 font-semibold"><dt>Balance after termination</dt><dd className="shrink-0 text-primary">{formatCr(termination.balance_after)}</dd></div>
         </dl><p className="text-xs text-muted-foreground">Due obligations are included. Final balance reflects any new obligations due at confirmation.</p></>}

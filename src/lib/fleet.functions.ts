@@ -67,7 +67,9 @@ export const quoteLeaseBuyout = createServerFn({ method: "POST" })
     if (result.error) throw new Error(result.error.message);
     return result.data as LeaseBuyoutQuote;
   });
-export type LeaseTerminationQuote = { deposit: number; penalty_rate: number; penalty: number; refund: number; balance_before: number; balance_after: number };
+export type LeaseTerminationQuote = { deposit: number; penalty_rate: number; penalty: number; refund: number; balance_before: number; balance_after: number;
+  /** CR-39: optional so the UI also works before docs/sql/0125 is applied. */
+  rent_refund?: number; remaining_days?: number; weekly_rate?: number; net_refund?: number };
 export const quoteLeaseTermination = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ aircraft: z.string().uuid() }))

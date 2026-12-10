@@ -2,7 +2,7 @@
 export const ENTRY_TYPE_LABELS: Record<string, string> = {
   TICKET_REVENUE: "Ticket revenue", PASSENGER_TIP: "Passenger tip (soft landing)", FUEL_EXPENSE: "Fuel", FUEL_REFUND: "Fuel refund",
   AIRPORT_FEES: "Airport fees", HANDLING_FEES: "Handling fees", MAINTENANCE_RESERVE: "Maintenance reserve", MAINTENANCE: "Aircraft maintenance",
-  LEASE_DEPOSIT: "Lease deposit", LEASE_DEPOSIT_REFUND: "Lease deposit refund", LEASE_PAYMENT: "Lease payment", LEASE_TERMINATION_FEE: "Lease termination fee",
+  LEASE_DEPOSIT: "Lease deposit", LEASE_DEPOSIT_REFUND: "Lease deposit refund", LEASE_PAYMENT: "Lease payment", LEASE_PAYMENT_REFUND: "Unused lease rent refund", LEASE_TERMINATION_FEE: "Lease termination fee",
   SPOT_RENTAL: "Single-flight rental", RENTAL_DAMAGE: "Rental landing penalty", AIRCRAFT_PURCHASE: "Aircraft purchase", USED_AIRCRAFT_SALE: "Aircraft sale",
   FOB_SETUP: "FBO base setup", FOB_MODULE: "FBO module installation", FOB_UPKEEP: "FBO upkeep", TYPE_RATING: "Type rating",
   PILOT_COMMISSION: "Pilot commission", PERSONAL_PAYOUT: "Personal flight payout", PILOT_FUNDING: "Pilot funding", PILOT_FUNDING_REFUND: "Pilot funding refund",
