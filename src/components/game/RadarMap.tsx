@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import L from "leaflet";
 import type { Operations, Airport } from "@/lib/operations";
-import { liveRadarPosition, type LiveRadarFlight } from '@/lib/live-radar';
+import { liveRadarPosition, liveRadarRouteQuery, type LiveRadarFlight } from '@/lib/live-radar';
 import type { WorldActivity } from '@/lib/radar-world';
 import { fuelLabel } from "@/lib/fleet-rules";
 import { routeWaypointsSchema } from "@/lib/route-waypoints";
@@ -42,6 +42,7 @@ export default function RadarMap({
 }) {
   const queryClient = useQueryClient();
   const div = useRef<HTMLDivElement>(null);
+  const { data: focusedRoute = null } = useQuery(liveRadarRouteQuery(focusedFlight));
   const map = useRef<L.Map | null>(null);
   const airportLayer = useRef<L.LayerGroup | null>(null);
   const flightLayer = useRef<L.LayerGroup | null>(null);
@@ -246,7 +247,7 @@ export default function RadarMap({
         const a = { lat: f.origin_lat, lon: f.origin_lon },
           b = { lat: f.destination_lat, lon: f.destination_lon };
         const p = liveRadarPosition(f, Date.now());
-        const planned = f.id === focusedFlight ? routeWaypointsSchema.safeParse(f.route_waypoints) : null;
+        const planned = f.id === focusedFlight ? routeWaypointsSchema.safeParse(focusedRoute) : null;
         if (planned?.success) drawRoute(layer, planned.data, f.status === "EN_ROUTE" ? p : null);
         else L.geoJSON(routeArc(a, b), {
           style: {
@@ -277,7 +278,7 @@ export default function RadarMap({
     draw();
     const timer = setInterval(draw, 1000);
     return () => clearInterval(timer);
-  }, [flights, onFlight, layers.flights, focusedFlight]);
+  }, [flights, onFlight, layers.flights, focusedFlight, focusedRoute]);
   return (
     <div
       ref={div}
