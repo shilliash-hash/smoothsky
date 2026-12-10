@@ -8,14 +8,21 @@ export const getFleetOverview = createServerFn({ method: "POST" })
     const db = context.supabase;
     const sync = await db.rpc("process_due_obligations");
     if (sync.error) throw new Error(sync.error.message);
-    const [fleet, contracts, rules] = await Promise.all([
-      db.from("fleet_aircraft").select("*, type:aircraft_types(*)").order("leased_at"),
-      db.from("lease_contracts").select("*").order("starts_at", { ascending: false }),
+    const [fleet, rules, company] = await Promise.all([
+      // Returned aircraft (every finished spot rental) are not used by Dashboard/Missions/Dispatch overview.
+      db.from("fleet_aircraft").select("*, type:aircraft_types(*)").is("returned_at", null).order("leased_at"),
       db.from("operating_rules").select("*").single(),
+      db.from("companies").select("id").eq("user_id", context.userId).eq("is_personal", false).maybeSingle(),
     ]);
     if (fleet.error) throw new Error(fleet.error.message);
-    if (contracts.error) throw new Error(contracts.error.message);
     if (rules.error) throw new Error(rules.error.message);
+    if (company.error) throw new Error(company.error.message);
+    // Contracts only for the airline's aircraft still in the fleet (contract end on fleet cards), not the full lease history.
+    const activeIds = fleet.data.filter(a => a.company_id === company.data?.id).map(a => a.id);
+    const contracts = activeIds.length
+      ? await db.from("lease_contracts").select("*").in("aircraft_id", activeIds).order("starts_at", { ascending: false })
+      : { data: [], error: null };
+    if (contracts.error) throw new Error(contracts.error.message);
     return { fleet: fleet.data, contracts: contracts.data, rules: rules.data };
   });
 export const leaseAction = createServerFn({ method: "POST" })
