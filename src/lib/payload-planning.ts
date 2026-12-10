@@ -1,6 +1,6 @@
 import type { Quote } from './operations';
 import type { FlightMode } from './flight-mode';
-import { freightLoadRevenue, priceFreightLoad } from './freight-market';
+import { degressiveScale, freightLoadRevenue, priceFreightLoad } from './freight-market';
 
 const money = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 export function payloadPlanning(q: Quote, mode: FlightMode, passengers: number | null, cargoKg: number, targetFuel: number | null) {
@@ -19,7 +19,7 @@ export function payloadPlanning(q: Quote, mode: FlightMode, passengers: number |
   const maxCargo = Math.min(cargoLimit, Math.floor(Math.max(0, capacity - pax * paxWeight)));
   const ticket = money(pax * limits.ticket_unit_revenue);
   const freightLoad = q.freight_market && q.freight_load ? priceFreightLoad(cargo, q.freight_market, q.freight_load) : undefined;
-  const cargoRevenue = freightLoad ? freightLoadRevenue(freightLoad) : money(cargo * limits.cargo_unit_revenue);
+  const cargoRevenue = freightLoad ? freightLoadRevenue(freightLoad) : money(cargo * limits.cargo_unit_revenue * degressiveScale(cargo, limits.degressive_threshold_kg, limits.degressive_factor));
   const revenue = ticket + cargoRevenue;
   const handling = money(revenue * limits.handling_rate_effective);
   const payload = pax * paxWeight + cargo;
