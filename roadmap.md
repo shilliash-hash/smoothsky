@@ -426,7 +426,13 @@
 - [x] 100% static: zero Supabase queries, server functions or polling in the page (AppShell keeps its existing cached shell queries). `tsc --noEmit` clean, `vite build` OK. No SQL.
 - [ ] Manual signed-in visual check (desktop + mobile chapter bar).
 
-## Release 1.0 plan
+## Landing page refresh — "No grind. Real stakes." (`/`)
+- [x] Rewrite everything below the hero and World traffic board in `src/routes/index.tsx` (both kept as they were; container widened to 1320 px to use the sides). New order: Live crisis strip (CR-47) → "No grind. Real stakes." (Easy to start / Hard to master) → One shared world (9 cards: careers, economy, fleet/CR-48, freighters/CR-43, missions, relay/CR-32, FBO+HQ/CR-44/46, MRO, ACARS+radar) → 5-step first-flight checklist → CTA + Discord.
+- [x] Removed outdated claims: X-Plane 11, debt reset / 30-day starter grant, "twelve missions always live", raw lease/deposit percentages, leaderboard CTA behind login. Airports quoted as 31,000+ (the flap board stays live). No raw rates from `economy_config`; macOS and X-Plane 11 stay off the page until ACARS 1.3 ships them.
+- [x] Static: no new Supabase queries, server functions or polling (only the existing `getWorldTelemetry` loader and session check). `tsc --noEmit` clean, `vite build` OK. No SQL.
+- [ ] Re-add X-Plane 11 / macOS to the copy when ACARS 1.3 is released.
+
+
 - [x] Step 2: CR-46 — HQ relocation & satellite FBO decommissioning (0129 run on PROD).
 - [x] Step 3: CR-35 (0131 run on PROD, frontend deployed) — public FBO registry on Live Radar (will reuse the CR-44 Airport panel as a pop-out instead of the bottom table).
 - [x] CR-44 — Airport Diagram (EFB, baked once in the Worker/R2) — 0130 run on PROD, see below.
