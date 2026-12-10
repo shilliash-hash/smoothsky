@@ -17,7 +17,7 @@ export function CompanyDossier({ icao, open, onOpenChange }: { icao: string | nu
   const { data: p, isLoading } = useQuery({ queryKey: ["public-company", icao], queryFn: () => {
     if (!icao) return null;
     return fn({ data: { icao } });
-  }, enabled: open && !!icao, staleTime: 30000 });
+  }, enabled: open && !!icao, staleTime: 5 * 60_000 });
   const [all, setAll] = useState(false);
   const flights = p ? (all ? p.flights : p.flights.slice(0, 6)) : [];
   const owned = p?.fleet.filter(f => f.ownership === "OWNED").length ?? 0;
