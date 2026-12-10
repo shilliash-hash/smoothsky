@@ -54,9 +54,9 @@ export function DeparturesBoardDialog({ open, onOpenChange, view, onViewChange, 
       </div>
       <div className="max-h-[calc(92vh-7.5rem)] overflow-auto">
         <div className="min-w-[56rem]">
-          <div className="readout grid grid-cols-[7.5rem_11.5rem_7rem_7rem_minmax(8rem,1fr)_minmax(12rem,1.3fr)] gap-4 border-b border-[color:var(--fids-board-edge)] px-5 py-2 text-[11px] uppercase tracking-[0.1em] text-muted-foreground"><span>Time</span><span>Flight</span><span>From</span><span>To</span><span>Aircraft</span><span>Remarks</span></div>
+          <div className="readout grid grid-cols-[7.5rem_13rem_7rem_7rem_minmax(8rem,1fr)_minmax(12rem,1.3fr)] gap-4 border-b border-[color:var(--fids-board-edge)] px-5 py-2 text-[11px] uppercase tracking-[0.1em] text-muted-foreground"><span>Time</span><span>Flight</span><span>From</span><span>To</span><span>Aircraft</span><span>Remarks</span></div>
           {pending || rows.length === 0 ? <p className="readout px-5 py-16 text-center text-sm uppercase text-muted-foreground">{pending ? "Loading flight board…" : "No flights on this board"}</p>
-            : <ol>{rows.map(row => <li key={row.id} className={`grid grid-cols-[7.5rem_11.5rem_7rem_7rem_minmax(8rem,1fr)_minmax(12rem,1.3fr)] items-center gap-4 border-b border-[oklch(0.2_0.006_155)] px-5 py-2.5 text-lg md:text-xl ${row.own ? "bg-primary/5" : ""}`}>
+            : <ol>{rows.map(row => <li key={row.id} className={`grid grid-cols-[7.5rem_13rem_7rem_7rem_minmax(8rem,1fr)_minmax(12rem,1.3fr)] items-center gap-4 border-b border-[oklch(0.2_0.006_155)] px-5 py-2.5 text-lg md:text-xl ${row.own ? "bg-primary/5" : ""}`}>
               <FidsReadout variant="board" flip={open} value={row.time} />
               <FidsReadout variant="board" flip={open} className="fids-amber" value={row.flight} />
               <FidsReadout variant="board" flip={open} value={row.origin} />
