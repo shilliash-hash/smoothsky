@@ -8,6 +8,7 @@ import { DEFAULT_SORT, nextSort, showsWeeklyMovement, sortLeaderboard, type Lead
 import { AppShell } from "@/components/game/AppShell";
 import { SupporterBadge } from "@/components/game/SupporterBadge";
 import { CompanyDossier } from "@/components/game/CompanyDossier";
+import { SpecializationLeagues } from "@/components/game/SpecializationLeagues";
 import { Input } from "@/components/ui/input";
 import { leaderboardQuery } from "@/lib/leaderboard";
 import { rankMovement } from "@/lib/leaderboard-rules";
@@ -18,7 +19,7 @@ export const Route = createFileRoute("/_authenticated/leaderboard")({
   loader: async ({ context }) => { await Promise.all([context.queryClient.ensureQueryData(leaderboardQuery), context.queryClient.ensureQueryData(companyQuery)]); },
   head: () => ({ meta: [
     { title: "Company leaderboard — SmoothSky" },
-    { name: "description", content: "SmoothSky company rankings by net worth, completed flights, flight hours and passengers." },
+    { name: "description", content: "SmoothSky company rankings by net worth, completed flights, flight hours, passengers and eight specialization leagues." },
     { property: "og:title", content: "Company leaderboard — SmoothSky" },
     { property: "og:description", content: "Compare SmoothSky airlines and celebrate community supporters." },
     { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" },
@@ -30,7 +31,7 @@ function Leaderboard() {
   const { data: company } = useSuspenseQuery(companyQuery);
   const [search, setSearch] = useState("");
   const [dossier, setDossier] = useState<string | null>(null);
-  const [tab, setTab] = useState<"airlines" | "pilots">("airlines");
+  const [tab, setTab] = useState<"airlines" | "pilots" | "leagues">("airlines");
   const pilotsFn = useServerFn(getPilotLeaderboard);
   const { data: pilots = [] } = useQuery({ queryKey: ["pilot-leaderboard"], queryFn: () => pilotsFn(), enabled: tab === "pilots", staleTime: 15 * 60_000, refetchInterval: false });
   const [sort, setSort] = useState(DEFAULT_SORT);
@@ -42,10 +43,10 @@ function Leaderboard() {
       <div><p className="readout flex items-center gap-2 text-xs uppercase text-amber"><Trophy className="h-4 w-4" />World airlines · {rows.length} companies</p><h1 className="mt-2 text-3xl font-semibold">Leaderboard</h1></div>
       <Input aria-label="Search leaderboard" placeholder="Company, ICAO or home base" value={search} onChange={e => setSearch(e.target.value)} className="w-full sm:max-w-xs" />
     </div>
-    <div className="mt-5 flex gap-2" role="tablist">
-      {(["airlines", "pilots"] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`readout rounded-sm border px-3 py-1 text-xs uppercase ${tab === t ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>{t === "airlines" ? "Airlines · net worth" : "Pilots · hours"}</button>)}
+    <div className="mt-5 flex flex-wrap gap-2" role="tablist">
+      {(["airlines", "pilots", "leagues"] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`readout rounded-sm border px-3 py-1 text-xs uppercase ${tab === t ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>{t === "airlines" ? "Airlines · net worth" : t === "pilots" ? "Pilots · hours" : "Specialization leagues"}</button>)}
     </div>
-    {tab === "pilots" ? <div className="mt-4 overflow-x-auto border-y border-border">
+    {tab === "leagues" ? <SpecializationLeagues search={search} onOpenDossier={setDossier} /> : tab === "pilots" ? <div className="mt-4 overflow-x-auto border-y border-border">
       <table className="w-full min-w-[640px] text-left text-sm"><thead className="bg-panel text-muted-foreground"><tr><th className="p-3">Rank</th><th className="p-3">Pilot</th><th className="p-3 text-right">Hours</th><th className="p-3 text-right">Flights</th><th className="p-3 text-right">Earned</th></tr></thead>
       <tbody>{pilots.filter(p => p.pilot_name.toLowerCase().includes(search.toLowerCase())).map((p, i) => <tr key={i} className={`border-t border-border ${p.is_me ? "bg-primary/5" : ""}`}>
         <td className="readout p-3 text-lg">{i + 1}</td>
@@ -66,6 +67,6 @@ function Leaderboard() {
     </div>
     </>}
     <CompanyDossier icao={dossier} open={!!dossier} onOpenChange={o => { if (!o) setDossier(null); }} />
-    <p className="mt-4 max-w-3xl text-xs leading-relaxed text-muted-foreground">Net worth = ledger cash + owned aircraft purchase value + active lease deposits + invested value of active FBOs and modules. Flight totals include completed flights; test hours use simulated flight time, not accelerated wall-clock time. Weekly positions are recorded on the first ranking visit of each UTC week.</p>
+    {tab !== "leagues" && <p className="mt-4 max-w-3xl text-xs leading-relaxed text-muted-foreground">Net worth = ledger cash + owned aircraft purchase value + active lease deposits + invested value of active FBOs and modules. Flight totals include completed flights; test hours use simulated flight time, not accelerated wall-clock time. Weekly positions are recorded on the first ranking visit of each UTC week.</p>}
   </AppShell>;
 }
