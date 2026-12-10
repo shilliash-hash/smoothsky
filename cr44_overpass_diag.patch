@@ -1,0 +1,122 @@
+diff --git a/roadmap.md b/roadmap.md
+index bca6b69..2241eda 100644
+--- a/roadmap.md
++++ b/roadmap.md
+@@ -440,3 +440,4 @@
+ - [ ] Follow-ups: public FBO registry + panel on /radar (CR-35); CR-45 services legend; optional `airports.primary_runway_hdg` for rotated schematics.
+ - [x] CR-44 client-assisted bake: when the Worker's own Overpass attempt fails (public instances often block Cloudflare IPs) `GET` answers 502 with `anchor {lat, lon, radius_m}` (only for airports with an active FBO) and pauses server-side Overpass for 15 min (`OVERPASS_SERVER_BAKE=off` disables it). The first player's browser queries Overpass itself, normalizes with the same `normalizeOverpass`, and `POST`s the diagram (signed-in users only, ≤ 150 KB, strict rebuild/validation in `airport-diagram-validate.ts`, longest runway must match the catalogue, create-if-absent in R2 `diagrams/v1/:icao.json`, `by:"client"`). Everyone after gets it from R2. Browser retries are limited to one per airport per 30 min.
+ - [x] CR-44 fast Overpass: both the Worker and the browser now use one plain bounding-box query (`[out:json][timeout:12][bbox:…]`, `way[aeroway~runway|taxiway|apron|helipad]` + `node[aeroway~gate|parking_position]`, `out tags geom qt`) instead of `around:` / `area` (504 on overpass-api.de). No `relation`, no recursion; empty result → one retry with a box twice as wide. Browser chain: overpass-api.de → overpass.kumi.systems → overpass.private.coffee, each with its own 18 s signal, 429/504/network errors move on to the next.
++- [x] CR-44 Overpass diagnostics (`overpass-reply.ts`, shared by Worker and browser): every failure now carries the real reason (HTTP status plus the text of the error page, e.g. `HTTP 521 — Web server is down`, or the XML `Error: runtime error: Query timed out`); a reply with a limit remark (timeout / out of memory / rate limit) is rejected even when it contains elements, so a partial diagram is never baked or uploaded.
+diff --git a/src/lib/airport-diagram-serve.server.ts b/src/lib/airport-diagram-serve.server.ts
+index a9d2f48..ef6aae1 100644
+--- a/src/lib/airport-diagram-serve.server.ts
++++ b/src/lib/airport-diagram-serve.server.ts
+@@ -4,6 +4,7 @@ import { acceptClientDiagram, type BucketLike } from "./airport-diagram-accept";
+ import { bakeDiagram, ICAO_RE, type AnchorRow, type BakeResult } from "./airport-diagram-bake";
+ import { MAX_DIAGRAM_BYTES } from "./airport-diagram-validate";
+ import type { OverpassElement } from "./airport-diagram-geo";
++import { parseOverpassReply } from "./overpass-reply";
+ 
+ type R2Like = { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, o?: { httpMetadata?: { contentType?: string } }): Promise<unknown> };
+ type CacheLike = { match(r: Request): Promise<Response | undefined>; put(r: Request, res: Response): Promise<void>; delete?(r: Request): Promise<boolean> };
+@@ -33,11 +34,7 @@ async function overpassRequest(query: string): Promise<OverpassElement[]> {
+     const host = new URL(url).host;
+     try {
+       const res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": USER_AGENT }, body: `data=${encodeURIComponent(query)}`, signal: AbortSignal.timeout(18_000) });
+-      if (!res.ok) throw new Error(`HTTP ${res.status}${res.status === 429 || res.status === 504 ? " (busy)" : ""}`);
+-      const json = (await res.json()) as { elements?: OverpassElement[]; remark?: string };
+-      if (!Array.isArray(json.elements)) throw new Error("no elements in reply");
+-      if (json.elements.length === 0 && /error|timed out|out of memory|too many/i.test(json.remark ?? "")) throw new Error(`remark: ${json.remark}`);
+-      return json.elements;
++      return parseOverpassReply(res.status, await res.text());
+     } catch (e) { failures.push(`${host}: ${e instanceof Error ? e.message : String(e)}`); }
+   }
+   console.error("airport-diagram overpass failed", failures.join(" | "));
+diff --git a/src/lib/airport-diagram.ts b/src/lib/airport-diagram.ts
+index 90e58d9..db0fafb 100644
+--- a/src/lib/airport-diagram.ts
++++ b/src/lib/airport-diagram.ts
+@@ -1,6 +1,7 @@
+ // CR-44 — client side of the Airport Diagram: schematic fallback, localStorage LRU cache (90 days) and the TanStack query.
+ // No polling: the diagram is immutable once baked (staleTime Infinity) and read from localStorage before any network call.
+ import { queryOptions } from "@tanstack/react-query";
++import { parseOverpassReply } from "./overpass-reply";
+ import { FT_TO_M, normalizeOverpass, overpassBboxQuery, type Diagram, type OverpassElement } from "./airport-diagram-geo";
+ export type { Diagram, DiagramRunway, DiagramTaxiway } from "./airport-diagram-geo";
+ 
+@@ -97,11 +98,7 @@ async function overpassFromBrowser(query: string, fetchImpl: typeof fetch): Prom
+   for (const url of BROWSER_OVERPASS_URLS) {
+     try {
+       const res = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `data=${encodeURIComponent(query)}`, signal: AbortSignal.timeout(18_000) });
+-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+-      const json = (await res.json()) as { elements?: OverpassElement[]; remark?: string };
+-      if (!Array.isArray(json.elements)) throw new Error("no elements");
+-      if (json.elements.length === 0 && /error|timed out|out of memory|too many/i.test(json.remark ?? "")) throw new Error(json.remark);
+-      return json.elements;
++      return parseOverpassReply(res.status, await res.text());
+     } catch (e) { failures.push(`${new URL(url).host}: ${e instanceof Error ? e.message : String(e)}`); }
+   }
+   throw new Error(failures.join(" | "));
+diff --git a/src/lib/overpass-reply.test.ts b/src/lib/overpass-reply.test.ts
+new file mode 100644
+index 0000000..568c5e7
+--- /dev/null
++++ b/src/lib/overpass-reply.test.ts
+@@ -0,0 +1,29 @@
++import { describe, expect, it } from "vitest";
++import { bodySnippet, parseOverpassReply } from "./overpass-reply";
++
++describe("parseOverpassReply", () => {
++  it("returns the elements of a normal reply (also an empty one)", () => {
++    expect(parseOverpassReply(200, JSON.stringify({ elements: [{ type: "node" }] }))).toHaveLength(1);
++    expect(parseOverpassReply(200, JSON.stringify({ elements: [], remark: "" }))).toEqual([]);
++  });
++  it("says what a Cloudflare 521 page or other HTTP error page actually says", () => {
++    const page = '<!DOCTYPE html><html><head><title>overpass-api.de | 521: Web server is down</title><style>body{}</style></head><body><h1>Web server is down</h1><p>Error code 521</p></body></html>';
++    expect(() => parseOverpassReply(521, page)).toThrow(/^HTTP 521 — overpass-api\.de \| 521: Web server is down Web server is down Error code 521/);
++    expect(() => parseOverpassReply(504, "")).toThrow("HTTP 504");
++  });
++  it("explains XML/HTML error pages that arrive with status 200", () => {
++    const xml = '<?xml version="1.0" encoding="UTF-8"?><html><body><p><strong style="color:#FF0000">Error</strong>: runtime error: Query timed out in "query" at line 1 after 13 seconds.</p></body></html>';
++    expect(() => parseOverpassReply(200, xml)).toThrow(/HTTP 200 but not JSON — .*Error: runtime error: Query timed out/);
++    expect(() => parseOverpassReply(200, "")).toThrow("empty reply");
++  });
++  it("refuses partial results that carry a limit remark, but not harmless remarks", () => {
++    expect(() => parseOverpassReply(200, JSON.stringify({ elements: [{ type: "way" }], remark: "runtime error: Query ran out of memory" }))).toThrow(/Overpass remark/);
++    expect(() => parseOverpassReply(200, JSON.stringify({ elements: [], remark: "Dispatcher_Client::request_read_and_idx::rate_limited. Please check /api/status for the quota of your IP address." }))).toThrow(/rate_limited/);
++    expect(parseOverpassReply(200, JSON.stringify({ elements: [{ type: "way" }], remark: "ok" }))).toHaveLength(1);
++  });
++  it("rejects replies without elements", () => { expect(() => parseOverpassReply(200, "{}")).toThrow("without elements"); });
++  it("snippets are plain, short and without markup or scripts", () => {
++    const s = bodySnippet("<p>a &amp; b</p><script>alert(1)</script>" + "x".repeat(500));
++    expect(s.startsWith("a & b")).toBe(true); expect(s).not.toMatch(/alert|<|>/); expect(s.length).toBeLessThanOrEqual(160);
++  });
++});
+diff --git a/src/lib/overpass-reply.ts b/src/lib/overpass-reply.ts
+new file mode 100644
+index 0000000..597c2b3
+--- /dev/null
++++ b/src/lib/overpass-reply.ts
+@@ -0,0 +1,22 @@
++// CR-44 — turns an Overpass HTTP reply into elements, or into ONE readable error (shared by the Worker and the browser).
++// Public instances answer failures with HTML/XML pages (sometimes with status 200), Cloudflare error pages (521) or JSON with a "remark";
++// the old code only said "not valid JSON", which hid the real reason.
++import type { OverpassElement } from "./airport-diagram-geo";
++
++/** First readable sentence of an HTML/XML/plain error page. */
++export function bodySnippet(text: string, max = 160): string {
++  const plain = text.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").replace(/ ([:;,.])/g, "$1").trim();
++  return plain.length > max ? `${plain.slice(0, max - 1)}…` : plain;
++}
++/** A remark means the query ran into a limit: the elements may be partial, so a diagram must not be built from them. */
++const BAD_REMARK = /runtime error|timed out|out of memory|too many|rate.?limit|dispatcher|server is probably too busy/i;
++
++export function parseOverpassReply(status: number, text: string): OverpassElement[] {
++  const snip = bodySnippet(text);
++  if (status < 200 || status >= 300) throw new Error(`HTTP ${status}${snip ? ` — ${snip}` : ""}`);
++  let json: { elements?: unknown; remark?: unknown };
++  try { json = JSON.parse(text) as typeof json; } catch { throw new Error(`HTTP ${status} but not JSON — ${snip || "empty reply"}`); }
++  if (typeof json.remark === "string" && BAD_REMARK.test(json.remark)) throw new Error(`Overpass remark — ${bodySnippet(json.remark)}`);
++  if (!Array.isArray(json.elements)) throw new Error("JSON reply without elements");
++  return json.elements as OverpassElement[];
++}

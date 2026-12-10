@@ -4,6 +4,7 @@ import { acceptClientDiagram, type BucketLike } from "./airport-diagram-accept";
 import { bakeDiagram, ICAO_RE, type AnchorRow, type BakeResult } from "./airport-diagram-bake";
 import { MAX_DIAGRAM_BYTES } from "./airport-diagram-validate";
 import type { OverpassElement } from "./airport-diagram-geo";
+import { parseOverpassReply } from "./overpass-reply";
 
 type R2Like = { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, o?: { httpMetadata?: { contentType?: string } }): Promise<unknown> };
 type CacheLike = { match(r: Request): Promise<Response | undefined>; put(r: Request, res: Response): Promise<void>; delete?(r: Request): Promise<boolean> };
@@ -33,11 +34,7 @@ async function overpassRequest(query: string): Promise<OverpassElement[]> {
     const host = new URL(url).host;
     try {
       const res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": USER_AGENT }, body: `data=${encodeURIComponent(query)}`, signal: AbortSignal.timeout(18_000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}${res.status === 429 || res.status === 504 ? " (busy)" : ""}`);
-      const json = (await res.json()) as { elements?: OverpassElement[]; remark?: string };
-      if (!Array.isArray(json.elements)) throw new Error("no elements in reply");
-      if (json.elements.length === 0 && /error|timed out|out of memory|too many/i.test(json.remark ?? "")) throw new Error(`remark: ${json.remark}`);
-      return json.elements;
+      return parseOverpassReply(res.status, await res.text());
     } catch (e) { failures.push(`${host}: ${e instanceof Error ? e.message : String(e)}`); }
   }
   console.error("airport-diagram overpass failed", failures.join(" | "));

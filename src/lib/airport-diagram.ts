@@ -1,6 +1,7 @@
 // CR-44 — client side of the Airport Diagram: schematic fallback, localStorage LRU cache (90 days) and the TanStack query.
 // No polling: the diagram is immutable once baked (staleTime Infinity) and read from localStorage before any network call.
 import { queryOptions } from "@tanstack/react-query";
+import { parseOverpassReply } from "./overpass-reply";
 import { FT_TO_M, normalizeOverpass, overpassBboxQuery, type Diagram, type OverpassElement } from "./airport-diagram-geo";
 export type { Diagram, DiagramRunway, DiagramTaxiway } from "./airport-diagram-geo";
 
@@ -97,11 +98,7 @@ async function overpassFromBrowser(query: string, fetchImpl: typeof fetch): Prom
   for (const url of BROWSER_OVERPASS_URLS) {
     try {
       const res = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `data=${encodeURIComponent(query)}`, signal: AbortSignal.timeout(18_000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await res.json()) as { elements?: OverpassElement[]; remark?: string };
-      if (!Array.isArray(json.elements)) throw new Error("no elements");
-      if (json.elements.length === 0 && /error|timed out|out of memory|too many/i.test(json.remark ?? "")) throw new Error(json.remark);
-      return json.elements;
+      return parseOverpassReply(res.status, await res.text());
     } catch (e) { failures.push(`${new URL(url).host}: ${e instanceof Error ? e.message : String(e)}`); }
   }
   throw new Error(failures.join(" | "));
