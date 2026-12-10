@@ -4,14 +4,14 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { getPilotProfile } from "@/lib/pilot.functions";
 import { acarsOnline } from "@/lib/acars-status";
-import { LogOut, Shield } from "lucide-react";
+import { Info, LogOut, Shield } from "lucide-react";
 import { adminAccessQuery } from "@/lib/admin";
 import { companyQuery } from "@/lib/game";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Logo } from "./Logo";
 import aurora from "@/assets/smoothsky-aurora-logo.png.asset.json";
-import { GameInfo } from "./GameInfo";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SupporterBadge } from "./SupporterBadge";
 
 export function AppShell({
@@ -99,7 +99,16 @@ export function AppShell({
             )}
           </div>
           <div className="flex items-center gap-3">
-            <GameInfo />
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button asChild variant="ghost" size="icon">
+                  <Link to="/guide" aria-label="Pilot's Guide" className="text-muted-foreground" activeProps={{ className: "bg-primary/10 text-primary" }}>
+                    <Info className="h-4 w-4" />
+                  </Link>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Pilot's Guide</TooltipContent>
+            </Tooltip>
             {company?.is_supporter && <SupporterBadge />}
             {isAdmin && (
               <Button asChild variant="ghost" size="sm">

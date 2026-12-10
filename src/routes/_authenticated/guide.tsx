@@ -1,0 +1,220 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import type { ComponentType, ReactNode } from "react";
+import { BookOpen, Building2, Compass, Package, PlaneTakeoff, Radio, Wrench } from "lucide-react";
+import { AppShell } from "@/components/game/AppShell";
+
+/**
+ * Pilot's Operations Manual (/guide). Replaces the legacy "SmoothSky rules" modal.
+ * 100 % static: no Supabase reads, no server functions, no polling. The only state is the
+ * selected chapter, kept in the URL (?ch=) so chapters can be linked directly.
+ * Deliberately free of economy_config / operating_rules numbers: it explains how the game
+ * works and which decisions pay off, the live numbers stay in the screens that quote them.
+ */
+const CHAPTERS = ["first-flight", "fleet", "operations", "fbo", "cargo"] as const;
+type Chapter = (typeof CHAPTERS)[number];
+const isChapter = (v: unknown): v is Chapter => typeof v === "string" && (CHAPTERS as readonly string[]).includes(v);
+
+export const Route = createFileRoute("/_authenticated/guide")({
+  validateSearch: (search: Record<string, unknown>): { ch?: Chapter } => (isChapter(search["ch"]) ? { ch: search["ch"] } : {}),
+  head: () => ({ meta: [
+    { title: "Pilot's Operations Manual — SmoothSky" },
+    { name: "description", content: "The SmoothSky Pilot's Guide: first flight with ACARS, leasing vs. ownership, fuel and maintenance, FBO strategy, freighters, missions and leagues." },
+  ] }),
+  component: GuidePage,
+});
+
+type Step = { title: string; body: ReactNode };
+type Block = { heading: string; steps?: Step[]; points?: ReactNode[] };
+type ChapterDef = { id: Chapter; code: string; label: string; icon: ComponentType<{ className?: string }>; title: string; lead: string; blocks: Block[]; captain: ReactNode };
+
+const L = ({ to, children }: { to: "/profile" | "/market" | "/dispatch" | "/dashboard" | "/radar" | "/bases" | "/missions" | "/leaderboard" | "/logbook" | "/finances" | "/crew" | "/used-market"; children: ReactNode }) =>
+  <Link to={to} className="readout text-primary underline-offset-2 hover:underline">{children}</Link>;
+const K = ({ children }: { children: ReactNode }) => <span className="readout rounded-sm border border-border bg-background/40 px-1 py-px text-[0.85em] text-foreground">{children}</span>;
+
+const MANUAL: ChapterDef[] = [
+  {
+    id: "first-flight", code: "01", label: "First Flight & ACARS", icon: Radio,
+    title: "From sign-up to your first settled flight",
+    lead: "Every SmoothSky flight is flown for real in your simulator and reported by the ACARS client. The web app plans and pays; the sim is where the work happens.",
+    blocks: [
+      { heading: "Before-start checklist", steps: [
+        { title: "Generate your ACARS key", body: <>Open <L to="/profile">/profile</L> and find the <K>ACARS Connection</K> card. Reveal and copy your personal key. Treat it like a password: if it ever leaks, press <K>Regenerate key</K> and the old one stops working at once.</> },
+        { title: "Connect SmoothSky ACARS", body: <>Install the lightweight SmoothSky ACARS desktop client, paste the key and start it next to <K>MSFS 2020 / 2024</K> or <K>X-Plane</K>. The status dot next to your company code in the top bar lights up when the client is talking to SmoothSky.</> },
+        { title: "Lease your first aircraft", body: <>Go to <L to="/market">/market</L>. Leasing is the low-cost way in: you pay a refundable deposit and a weekly rent instead of the full price. Pick a type your licence tier allows and that suits the airports around your home base.</> },
+        { title: "Plan, load and refuel in Dispatch", body: <>In <L to="/dispatch">/dispatch</L> choose a destination from the Route Board (or type an ICAO), pick the flight mode, set passengers and cargo, and plan your fuel. You can import a SimBrief OFP to prefill the route and weights. Fuel is taken from the departure airport's real stock, so check it is there before you commit.</> },
+        { title: "Fly it", body: <>Load the same aircraft at the departure airport in your sim. ACARS streams your position to the Live Radar; the first report takes your flight airborne. If the sim crashes, restart the client: it resumes the active flight within the reconnect window.</> },
+        { title: "Send PIREP", body: <>After landing, taxi in, park and shut the engines down, then press <K>Send PIREP</K> in the client. The flight is settled in your ledger, the aircraft moves to the destination and the debrief appears on the <L to="/dashboard">dashboard</L>.</> },
+      ] },
+      { heading: "Good to know", points: [
+        <>The quote you see at dispatch is frozen. Prices that move afterwards never change a flight you already have in the air or one that is already settled.</>,
+        <>ACARS checks that your fuel burn, position and landing are physically plausible. Flying honestly is always the fastest way up.</>,
+        <>Weather or runway trouble? You can divert, and continue from the alternate later without losing the flight.</>,
+        <>Your <K>Pilot career</K> card in <L to="/profile">/profile</L> keeps your block hours, countries, best landing and touchdown grades across every airline you fly for. Touchdown records count ACARS flights only.</>,
+        <>Prefer to fly for others? A pilot-only career lets you join an airline roster or take freelance jobs in <L to="/crew">Crew ops</L>.</>,
+      ] },
+    ],
+    captain: <>Your landing rate is recorded on every ACARS flight. Smooth arrivals keep your airframe healthy, your passengers happy and your name on a leaderboard.</>,
+  },
+  {
+    id: "fleet", code: "02", label: "Fleet: Leasing vs. Ownership", icon: PlaneTakeoff,
+    title: "Rent the first wings, own the ones that earn",
+    lead: "Both paths are valid. Leasing keeps cash free while you learn routes; owning pays off once an aircraft flies often and you plan to keep it.",
+    blocks: [
+      { heading: "When leasing makes sense", points: [
+        <>Low barrier to entry: a deposit and weekly rent instead of the full purchase price.</>,
+        <>Ideal for trying a new type or region before committing your savings.</>,
+        <>The number of active lease contracts is limited, so leasing alone will not grow a large fleet.</>,
+        <>Rent runs whether you fly or not. An idle leased aircraft is a pure cost; return it or terminate early when it stops earning.</>,
+        <>Lessors charge an insurance fee on every leased flight. It is shown in your Dispatch quote.</>,
+      ] },
+      { heading: "When to buy", points: [
+        <>No rent and no lessor insurance: every flight keeps more of its revenue.</>,
+        <>Cheaper checks in the Maintenance Bay of your own FBO than a leased aircraft gets.</>,
+        <>Airframe and avionics retrofit (winglets / modern avionics) lowers the fuel bill of that airframe for good.</>,
+        <>Give your aircraft its own name, shown on your fleet cards, and a custom registration under your home country's rules.</>,
+        <>Guaranteed buyback: SmoothSky Aircraft Brokers will always make an offer. An aircraft with a fresh heavy check gets a better one.</>,
+        <>Owned aircraft do not count toward the lease limit, which is how bigger airlines grow.</>,
+      ] },
+      { heading: "Things to weigh", points: [
+        <>Every airframe slowly loses value with flight hours, so buy what you will actually fly.</>,
+        <>Each aircraft tier needs the matching licence, whether you lease, buy new or buy used.</>,
+        <>The aircraft details show each airframe's logbook since new, plus your own airline's hours, landing grades and last flights on it.</>,
+        <>The <L to="/used-market">used market</L> can be a bargain, but check the hours and the maintenance history first.</>,
+      ] },
+    ],
+    captain: <>A good first milestone: lease to learn, then buy the type you fly most once your cash comfortably covers it and still leaves a reserve for fuel and checks.</>,
+  },
+  {
+    id: "operations", code: "03", label: "Fuel, Maintenance & Vacation", icon: Wrench,
+    title: "Keep the airline flying, and resting",
+    lead: "The world is shared: every airline draws from the same airport fuel tanks and passenger pools. Planning around that is half of good dispatching.",
+    blocks: [
+      { heading: "Fuel and passenger supply", points: [
+        <>Each airport holds its own stock of <K>100LL</K> and <K>Jet-A1</K>. Every departure takes fuel out; the tanks refill gradually over time. Small fields can run dry when several airlines use them.</>,
+        <>Passenger demand works the same way: a busy route empties its pool and recovers slowly. Spread your network instead of hammering one city pair.</>,
+        <>Fuel prices change from day to day and from airport to airport, and fuel and payload share the same MTOW budget.</>,
+        <>Plan enough fuel for the trip plus a sensible reserve. The flight debrief compares your planned and actual burn: efficient flying saves money, an overburn costs it.</>,
+      ] },
+      { heading: "Maintenance and the A / C / D checks", points: [
+        <>Reliability drops with flight hours and rough landings. Keep an eye on it in the aircraft details.</>,
+        <><K>A-check</K> is the light, frequent service. <K>C-check</K> is the heavy one. <K>D-check</K> is the full overhaul that restores the airframe completely.</>,
+        <>Book checks before they are overdue. A hard landing can cause a defect; a severe one grounds the aircraft as <K>AOG</K> until it is repaired.</>,
+        <>Not every airport can perform every check; larger airports and your own Maintenance Bay offer more.</>,
+      ] },
+      { heading: "Ferry flights", points: [
+        <>Choose the <K>Ferry</K> mode in Dispatch to reposition an empty aircraft: to a better market, to your hub, or to a maintenance airport.</>,
+        <>An aircraft with a major defect may only fly an empty ferry to an airport that can fix it.</>,
+      ] },
+      { heading: "Vacation Mode", points: [
+        <>Going away for a while? Start <K>Vacation Mode</K> in <L to="/profile">/profile</L> when no flights are active.</>,
+        <>While it runs, weekly lease payments and FBO upkeep are frozen and dispatch is paused, so your airline does not bleed cash while you are offline.</>,
+        <>Contract due dates shift by the time you were away. Vacation days come from a yearly allowance, and you can end it early.</>,
+      ] },
+    ],
+    captain: <>Fixed costs never sleep. If you know you will be away for more than a few days, use Vacation Mode before you leave, not after you come back.</>,
+  },
+  {
+    id: "fbo", code: "04", label: "FBO Network & Hub Strategy", icon: Building2,
+    title: "Build a home and a network around it",
+    lead: "A Fixed-Base Operator is your own infrastructure on the ground. One Main FBO is your HQ; up to two Satellite FBOs extend your reach.",
+    blocks: [
+      { heading: "What an FBO gives you", points: [
+        <><K>Fuel contract</K>: cheaper fuel at that airport, frozen into your quotes.</>,
+        <><K>Handling desk</K>: lower ground handling costs on your flights there.</>,
+        <><K>Maintenance Bay</K>: an MRO hangar with better check availability and cheaper checks, best for owned aircraft.</>,
+        <>An EFB <K>Airport Diagram</K> of every base on <L to="/bases">/bases</L>, with runways, taxiways and stands, plus a traffic summary of who operates there.</>,
+        <>Visibility: airports with active FBOs appear on the <K>FBO registry</K> layer of the <L to="/radar">Live Radar</L>, so other airlines can see who is based where.</>,
+      ] },
+      { heading: "Choosing a hub", points: [
+        <>Place the HQ where you fly most: a base pays off only when your aircraft actually pass through it.</>,
+        <>Use Satellites to cover a second region or a busy destination, not to collect logos on the map.</>,
+        <>FBOs cost a setup fee and weekly upkeep. If your finances fall behind, new investments are suspended until you recover.</>,
+      ] },
+      { heading: "Moving the HQ and closing Satellites", points: [
+        <>The HQ can only move to an airport where you already run a Satellite FBO: open the Satellite first, then use <K>Relocate HQ here</K>.</>,
+        <>Relocation costs a fee, has a cooldown before the next move, and is not possible during Vacation Mode or with outstanding obligations.</>,
+        <>A Satellite is closed with <K>Schedule closure</K>: it keeps working during a countdown, you can cancel it in that window, and you recover part of the investment when it closes.</>,
+      ] },
+    ],
+    captain: <>Before relocating, park your aircraft where the new hub will be and finish their checks. A move is cheap compared with a fleet scattered far from its maintenance.</>,
+  },
+  {
+    id: "cargo", code: "05", label: "Freighters, Missions & Leagues", icon: Package,
+    title: "Cargo, contracts and a name on the board",
+    lead: "Passengers are only part of the game. Freight, urgent contracts and the community relays reward pilots who plan well and land softly.",
+    blocks: [
+      { heading: "Belly cargo vs. dedicated freighters", points: [
+        <>In <K>Commercial</K> mode a passenger aircraft carries bags and some cargo in its lower hold alongside passengers.</>,
+        <>Dedicated freighters (marked <K>FREIGHTER</K> in the market) fly in <K>Freighter</K> mode and load from a separate freighter terminal at each airport, so they do not compete with belly cargo.</>,
+        <>A full freighter out-earns its passenger twin; a half-empty one does not. Freighters reward hub-to-hub planning.</>,
+        <>Airports marked <K>ISOLATED</K> (Remote) pay a bonus on tickets and cargo, frozen in your quote. Bush pilots, this is your market.</>,
+      ] },
+      { heading: "Missions board", points: [
+        <><L to="/missions">/missions</L> offers MEDEVAC, AOG cargo, VIP and Group charters, and Relief flights with fixed payouts and deadlines. Your aircraft must already be parked at the origin; late delivery cuts the payout.</>,
+        <>Relief missions marked <K>LIVE CRISIS</K> follow real-world earthquakes, wildfires, volcanoes and storms.</>,
+        <><K>Relay Freight</K> is cooperative: big shipments are carried leg by leg by several airlines. Each leg is paid for the real progress it makes toward the final destination, not for the miles flown.</>,
+        <>Touchdown quality matters on relays: a hard landing damages the cargo and a severe one destroys it.</>,
+      ] },
+      { heading: "Departures board", points: [
+        <>The Solari-style <K>FIDS</K> departures board on the <L to="/dashboard">dashboard</L> and the <L to="/radar">radar</L> shows what is flying in the SmoothSky world right now, including your own flights.</>,
+      ] },
+      { heading: "Specialization leagues", points: [
+        <>Beyond net worth, the <L to="/leaderboard">leaderboard</L> runs eight flying leagues: <K>Bush Master</K>, <K>Globetrotter</K>, <K>GA</K>, <K>Bizjet</K>, <K>Regional</K>, <K>Longhaul</K>, <K>Cargo</K> and <K>🧈 Butter Boss</K>.</>,
+        <>Butter Boss crowns the softest average touchdown from ACARS, overall and per aircraft tier.</>,
+        <>A Business & Community group adds <K>Freighter Kings</K>, <K>Contract Hunter</K> and <K>Apes Strong Together</K> for relay partners.</>,
+        <>A top-3 place in any league earns a badge on your public company dossier; click an airline on the leaderboard to see its badges and Butter Boss tiers.</>,
+      ] },
+    ],
+    captain: <>Pick one league that fits your flying and aim for it. A focused airline climbs faster than one that tries everything at once.</>,
+  },
+];
+
+function GuidePage() {
+  const { ch } = Route.useSearch();
+  const index = Math.max(0, MANUAL.findIndex(c => c.id === ch));
+  const active = MANUAL[index]!;
+  const prev = MANUAL[index - 1], next = MANUAL[index + 1];
+  return <AppShell>
+    <div>
+      <p className="readout flex items-center gap-2 text-xs uppercase text-amber"><BookOpen className="h-4 w-4" />Flight Deck · Pilot's Guide</p>
+      <h1 className="mt-2 text-3xl font-semibold">Pilot's Operations Manual</h1>
+      <p className="mt-2 max-w-3xl text-sm text-muted-foreground">Everything a new captain needs to run a SmoothSky airline: how a flight works, how to grow a fleet and where the good decisions are. Exact prices and rates always appear in the screen that quotes them.</p>
+    </div>
+    <div className="mt-6 grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+      <nav aria-label="Manual chapters" className="flex gap-2 overflow-x-auto lg:sticky lg:top-4 lg:flex-col lg:self-start lg:overflow-visible">
+        {MANUAL.map(c => {
+          const on = c.id === active.id;
+          return <Link key={c.id} to="/guide" search={{ ch: c.id }} replace aria-current={on ? "page" : undefined}
+            className={`flex shrink-0 items-center gap-3 rounded-sm border px-3 py-2 text-left text-sm transition-colors ${on ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground"}`}>
+            <span className="readout text-xs text-amber">{c.code}</span><c.icon className="h-4 w-4 shrink-0" /><span className="whitespace-nowrap lg:whitespace-normal">{c.label}</span>
+          </Link>;
+        })}
+      </nav>
+      <article className="min-w-0 space-y-5" aria-labelledby={`chapter-${active.id}`}>
+        <header className="instrument p-5">
+          <p className="readout flex items-center gap-2 text-xs uppercase text-muted-foreground"><active.icon className="h-4 w-4 text-primary" />Chapter {active.code} · {active.label}</p>
+          <h2 id={`chapter-${active.id}`} className="mt-2 text-2xl font-semibold">{active.title}</h2>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{active.lead}</p>
+        </header>
+        {active.blocks.map(block => <section key={block.heading} className="instrument p-5">
+          <h3 className="readout text-xs uppercase tracking-wide text-amber">{block.heading}</h3>
+          {block.steps && <ol className="mt-4 space-y-4">{block.steps.map((s, i) => <li key={s.title} className="flex gap-4">
+            <span className="readout flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-primary/60 text-xs text-primary">{String(i + 1).padStart(2, "0")}</span>
+            <div><p className="font-semibold">{s.title}</p><p className="mt-1 text-sm leading-relaxed text-muted-foreground">{s.body}</p></div>
+          </li>)}</ol>}
+          {block.points && <ul className="mt-3 space-y-2">{block.points.map((p, i) => <li key={i} className="flex gap-3 text-sm leading-relaxed text-muted-foreground">
+            <span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary/70" /><span>{p}</span>
+          </li>)}</ul>}
+        </section>)}
+        <aside className="rounded-sm border border-amber/50 bg-amber/10 p-4 text-sm text-amber">
+          <p className="readout flex items-center gap-2 text-xs uppercase"><Compass className="h-3.5 w-3.5" />Captain's note</p>
+          <p className="mt-1 leading-relaxed">{active.captain}</p>
+        </aside>
+        <div className="flex justify-between gap-2 text-sm">
+          {prev ? <Link to="/guide" search={{ ch: prev.id }} replace className="text-muted-foreground hover:text-primary">← {prev.code} {prev.label}</Link> : <span />}
+          {next ? <Link to="/guide" search={{ ch: next.id }} replace className="text-muted-foreground hover:text-primary">{next.code} {next.label} →</Link> : <span />}
+        </div>
+      </article>
+    </div>
+  </AppShell>;
+}

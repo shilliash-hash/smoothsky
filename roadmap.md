@@ -417,16 +417,23 @@
 - [x] `get_public_company_profile`: `league_badges` (TOP-3), `butter_tiers`, `leagues_as_of` read from the CR-41 snapshot without refreshing it.
 - [x] `get_my_pilot_career()` (own flights by `operator_id`, freelance included): /profile Pilot career card (30-min cache, no polling) and a landing note in the arrival toast (one ~0.4 KB read per observed arrival; operational board query unchanged).
 - [x] Local PostgreSQL 16 with all migrations to 0127 + PROD definitions: 47/47 tests (3× replay, backfill incl. NULL operator_id fallback, real `settle_flight` trigger path, rollback, frozen grades, non-blocking ingest, freelancer, privacy, permissions, Dossier without league refresh); `tsc --noEmit` clean; 31 related unit tests.
-- [ ] Run 0128 on PROD (manual), then push the frontend to main.
+- [x] 0128 run on PROD (manual); frontend on main.
+
+## Pilot's Guide — /guide (Pilot's Operations Manual)
+- [x] Replace the legacy "SmoothSky rules" modal (`GameInfo.tsx`, deleted) with the `/guide` page; the top-bar (i) button in `AppShell.tsx` now links there (tooltip "Pilot's Guide", active state on /guide). The disabled "Support SmoothSky (Donate)" button is removed, not carried over.
+- [x] Five Flight Deck chapters in English (`?ch=` deep links): First Flight & ACARS; Fleet: Leasing vs. Ownership; Fuel, Maintenance & Vacation; FBO Network & Hub Strategy; Freighters, Missions & Leagues. Only mechanics present in main are described (Pre-1.0 league badges + Pilot career card (0128), CR-30, CR-43, CR-44, CR-46, CR-47, CR-48, CR-32, CR-35, CR-41/41b, Solari FIDS).
+- [x] No raw percentages, rates, prices or formulas from `economy_config` / `operating_rules`: rules are explained in words, live numbers stay in the screens that quote them.
+- [x] 100% static: zero Supabase queries, server functions or polling in the page (AppShell keeps its existing cached shell queries). `tsc --noEmit` clean, `vite build` OK. No SQL.
+- [ ] Manual signed-in visual check (desktop + mobile chapter bar).
 
 ## Release 1.0 plan
-- [ ] Step 2: CR-46 — HQ relocation & satellite FBO decommissioning (0129+).
-- [x] Step 3: CR-35 (coded, 0131 awaits manual PROD run) — public FBO registry on Live Radar (will reuse the CR-44 Airport panel as a pop-out instead of the bottom table).
-- [x] CR-44 — Airport Diagram (EFB, baked once in the Worker/R2) — coded, see below (0130 awaits manual PROD run + R2 bucket).
+- [x] Step 2: CR-46 — HQ relocation & satellite FBO decommissioning (0129 run on PROD).
+- [x] Step 3: CR-35 (0131 run on PROD, frontend deployed) — public FBO registry on Live Radar (will reuse the CR-44 Airport panel as a pop-out instead of the bottom table).
+- [x] CR-44 — Airport Diagram (EFB, baked once in the Worker/R2) — 0130 run on PROD, see below.
 
 ## Post-1.0 backlog
 - [ ] CR-45 — Commercial FBO tiers & guest revenue (needs anti-laundering design between own companies / multi-accounts).
-- [ ] Activate donation link — waiting for the user's payment/support destination.
+- [ ] Donation link — the disabled placeholder was removed with the rules modal (Pilot's Guide); re-add only when a payment/support destination exists.
 - [ ] Verify and apply repair in the user's isolated 49,000-airport database — current development and production query tools both return the 7,529-airport database without CYYR.
 - [ ] Full historical rental type attribution and realized FBO/MRO/feeder ROI require owner-safe historical identity/savings snapshots; current report retains unidentified entries and labels plan savings rather than inventing results.
 
