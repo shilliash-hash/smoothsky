@@ -7,14 +7,29 @@ type RadarRow = Database['public']['Functions']['get_live_radar_flights']['Retur
 type NullableTelemetry = 'route_waypoints' | 'last_lat' | 'last_lon' | 'last_altitude_ft' | 'last_groundspeed_kts' | 'last_heading' | 'last_telemetry_at' | 'departed_at' | 'eta_at';
 // SQL function result introspection does not preserve nullable expressions.
 export type LiveRadarFlight = Omit<RadarRow, NullableTelemetry> & { [K in NullableTelemetry]: RadarRow[K] | null };
+const LIVE_RADAR_COLUMNS = 'id,flight_number,origin_icao,destination_icao,status,execution_source,last_lat,last_lon,last_altitude_ft,last_groundspeed_kts,last_heading,last_telemetry_at,departed_at,eta_at,airline_name,aircraft_model,registration,origin_lat,origin_lon,destination_lat,destination_lon,is_own';
+
+/** Planned route of one focused live flight (get_live_radar_route, docs/sql/0112). */
+export const liveRadarRouteQuery = (flightId: string | null) => queryOptions({
+  queryKey: ['live-radar-route', flightId],
+  enabled: !!flightId,
+  staleTime: 10 * 60_000,
+  queryFn: async () => {
+    const { data, error } = await supabase.rpc('get_live_radar_route' as never, { p_flight: flightId } as never);
+    if (error) throw new Error(error.message);
+    return (data ?? null) as LiveRadarFlight['route_waypoints'];
+  },
+});
+
 export const liveRadarQuery = queryOptions({
   queryKey: ['live-radar-flights'],
   queryFn: async () => {
     const flights: LiveRadarFlight[] = [];
     for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await supabase.rpc('get_live_radar_flights').order('id').range(offset, offset + 999);
+      // route_waypoints is excluded from the 60 s poll; the focused flight loads it via liveRadarRouteQuery.
+      const { data, error } = await supabase.rpc('get_live_radar_flights').select(LIVE_RADAR_COLUMNS).order('id').range(offset, offset + 999);
       if (error) throw new Error(error.message);
-      flights.push(...(data ?? []));
+      flights.push(...(data ?? []).map(f => ({ ...f, route_waypoints: null })));
       if ((data?.length ?? 0) < 1000) break;
     }
     return flights;
