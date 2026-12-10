@@ -1,5 +1,6 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import type { Database } from "@/integrations/supabase/types";
 import { ACTIVE_OPERATION_STATUSES } from "./dashboard-operations";
 
 export const companyQuery = queryOptions({
@@ -18,6 +19,7 @@ export const companyQuery = queryOptions({
 export const ledgerQuery = (companyId: string) =>
   queryOptions({
     queryKey: ["ledger", companyId],
+    staleTime: 60_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("company_ledger")
@@ -31,22 +33,35 @@ export const ledgerQuery = (companyId: string) =>
   });
 
 
+export type TransactionHistoryRow = Database["public"]["Functions"]["transaction_history_numbered"]["Returns"][number];
+export const TRANSACTION_PAGE_SIZE = 20;
+
+/** Keyset pages by ledger id (transaction_history_page, docs/sql/0112); no hidden 100-row cap. */
 export const transactionHistoryQuery = (companyId: string, aircraftId: string | null) =>
-  queryOptions({
+  infiniteQueryOptions({
     queryKey: ["transaction-history", companyId, aircraftId],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("transaction_history_numbered", {
+    initialPageParam: null as number | null,
+    // Dashboard arrival sync invalidates this key; no need to refetch on every mount.
+    staleTime: 5 * 60_000,
+    queryFn: async ({ pageParam }) => {
+      const { data, error } = await supabase.rpc("transaction_history_page" as never, {
         p_company: companyId,
+        p_limit: TRANSACTION_PAGE_SIZE + 1,
         ...(aircraftId ? { p_aircraft: aircraftId } : {}),
-      });
+        ...(pageParam !== null ? { p_before_id: pageParam } : {}),
+      } as never);
       if (error) throw error;
-      return data;
+      const rows = ((data ?? []) as TransactionHistoryRow[]);
+      const page = rows.slice(0, TRANSACTION_PAGE_SIZE);
+      return { rows: page, next: rows.length > TRANSACTION_PAGE_SIZE ? page[page.length - 1]?.id ?? null : null };
     },
+    getNextPageParam: (lastPage) => lastPage.next,
   });
 
 export const ledgerAircraftQuery = (companyId: string) =>
   queryOptions({
     queryKey: ["ledger-aircraft", companyId],
+    staleTime: 10 * 60_000,
     queryFn: async () => {
       const { data, error } = await supabase.from("fleet_aircraft")
         .select("id, registration, returned_at").eq("company_id", companyId).order("registration");
@@ -58,6 +73,7 @@ export const ledgerAircraftQuery = (companyId: string) =>
 export const fleetQuery = (companyId: string) =>
   queryOptions({
     queryKey: ["fleet", companyId],
+    staleTime: 60_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("fleet_aircraft")
@@ -72,6 +88,7 @@ export const fleetQuery = (companyId: string) =>
 
 export const aircraftTypesQuery = queryOptions({
   queryKey: ["aircraft_types"],
+  staleTime: 60 * 60_000,
   queryFn: async () => {
     const { data, error } = await supabase.from("aircraft_types").select("*").order("tier");
     if (error) throw error;
