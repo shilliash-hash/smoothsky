@@ -20,12 +20,12 @@ const MAX_RADIUS_M = 12_000, MAX_TWY = 600, MAX_APR = 300, POINT_BUDGET = 9_000;
 /** Overpass QL, step 1: everything inside the aerodrome's own outline (accurate, no neighbouring airfields). */
 export function overpassAreaQuery(icao: string): string {
   const code = icao.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  return `[out:json][timeout:25];(way["aeroway"="aerodrome"]["icao"="${code}"];relation["aeroway"="aerodrome"]["icao"="${code}"];)->.ad;.ad map_to_area->.a;(way["aeroway"~"^(runway|taxiway|apron|helipad)$"](area.a);node["aeroway"~"^(gate|parking_position)$"](area.a););out tags geom qt;`;
+  return `[out:json][timeout:15];(way["aeroway"="aerodrome"]["icao"="${code}"];relation["aeroway"="aerodrome"]["icao"="${code}"];)->.ad;.ad map_to_area->.a;(way["aeroway"~"^(runway|taxiway|apron|helipad)$"](area.a);node["aeroway"~"^(gate|parking_position)$"](area.a););out tags geom qt;`;
 }
 /** Step 2 (aerodrome mapped only as a point): runways/aprons around the catalogue coordinates. */
 export function overpassAroundQuery(lat: number, lon: number, radiusM: number): string {
   const r = Math.round(Math.min(6000, Math.max(1500, radiusM)));
-  return `[out:json][timeout:25];(way["aeroway"~"^(runway|taxiway|apron|helipad)$"](around:${r},${lat.toFixed(5)},${lon.toFixed(5)});node["aeroway"~"^(gate|parking_position)$"](around:${r},${lat.toFixed(5)},${lon.toFixed(5)}););out tags geom qt;`;
+  return `[out:json][timeout:15];(way["aeroway"~"^(runway|taxiway|apron|helipad)$"](around:${r},${lat.toFixed(5)},${lon.toFixed(5)});node["aeroway"~"^(gate|parking_position)$"](around:${r},${lat.toFixed(5)},${lon.toFixed(5)}););out tags geom qt;`;
 }
 export const aroundRadiusM = (longestRunwayFt: number | null | undefined) => Math.min(6000, Math.max(2000, 0.6 * (longestRunwayFt ?? 3000) * FT_TO_M + 1500));
 

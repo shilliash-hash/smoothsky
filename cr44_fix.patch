@@ -1,0 +1,130 @@
+diff --git a/src/lib/airport-diagram-serve.server.ts b/src/lib/airport-diagram-serve.server.ts
+index 583adb2..1461540 100644
+--- a/src/lib/airport-diagram-serve.server.ts
++++ b/src/lib/airport-diagram-serve.server.ts
+@@ -5,7 +5,8 @@ import type { OverpassElement } from "./airport-diagram-geo";
+ 
+ type R2Like = { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, o?: { httpMetadata?: { contentType?: string } }): Promise<unknown> };
+ type CacheLike = { match(r: Request): Promise<Response | undefined>; put(r: Request, res: Response): Promise<void> };
+-const DEFAULT_OVERPASS = ["https://overpass.private.coffee/api/interpreter", "https://overpass-api.de/api/interpreter"];
++const DEFAULT_OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
++const USER_AGENT = "SmoothSky/1.0 (https://smoothsky.shilliash.workers.dev)";
+ const inflight = new Map<string, Promise<BakeResult>>();
+ 
+ async function workerEnv(): Promise<Record<string, unknown>> {
+@@ -20,20 +21,23 @@ async function anchorFromCatalogue(icao: string): Promise<AnchorRow | null> {
+   if (!res.ok) throw new Error(`anchor rpc ${res.status}`);
+   return (await res.json()) as AnchorRow | null;
+ }
++/** Tries each instance in order (15 s server-side budget in the query, 18 s on the wire). Throws one error that names every instance and why it failed. */
+ async function overpassRequest(query: string): Promise<OverpassElement[]> {
+   const urls = (process.env["OVERPASS_URLS"] ?? "").split(",").map(u => u.trim()).filter(u => u.startsWith("https://"));
+-  let last: unknown = new Error("no overpass endpoint");
++  const failures: string[] = [];
+   for (const url of urls.length ? urls : DEFAULT_OVERPASS) {
++    const host = new URL(url).host;
+     try {
+-      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": "SmoothSky-airport-diagrams/1.0 (server-side, one request per airport)" }, body: `data=${encodeURIComponent(query)}`, signal: AbortSignal.timeout(22_000) });
+-      if (!res.ok) throw new Error(`overpass ${res.status}`);
++      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": USER_AGENT }, body: `data=${encodeURIComponent(query)}`, signal: AbortSignal.timeout(18_000) });
++      if (!res.ok) throw new Error(`HTTP ${res.status}${res.status === 429 || res.status === 504 ? " (busy)" : ""}`);
+       const json = (await res.json()) as { elements?: OverpassElement[]; remark?: string };
+-      if (!Array.isArray(json.elements)) throw new Error("overpass: no elements");
+-      if (json.elements.length === 0 && /error|timed out|out of memory|too many/i.test(json.remark ?? "")) throw new Error(`overpass remark: ${json.remark}`);
++      if (!Array.isArray(json.elements)) throw new Error("no elements in reply");
++      if (json.elements.length === 0 && /error|timed out|out of memory|too many/i.test(json.remark ?? "")) throw new Error(`remark: ${json.remark}`);
+       return json.elements;
+-    } catch (e) { last = e; }
++    } catch (e) { failures.push(`${host}: ${e instanceof Error ? e.message : String(e)}`); }
+   }
+-  throw last;
++  console.error("airport-diagram overpass failed", failures.join(" | "));
++  throw new Error(failures.join(" | "));
+ }
+ 
+ const headers = (cacheSeconds: number, source: string) => ({ "content-type": "application/json; charset=utf-8", "cache-control": `public, max-age=${Math.min(cacheSeconds, 86_400)}, s-maxage=${cacheSeconds}`, "x-diagram-source": source });
+diff --git a/src/lib/airport-diagram-bake.ts b/src/lib/airport-diagram-bake.ts
+index 737ea6f..ff95acf 100644
+--- a/src/lib/airport-diagram-bake.ts
++++ b/src/lib/airport-diagram-bake.ts
+@@ -8,7 +8,7 @@ export type BakeDeps = {
+   overpass: (query: string) => Promise<OverpassElement[]>;
+   now?: () => Date;
+ };
+-export type BakeResult = { status: 200 | 404 | 502; body: Diagram | { error: string }; /** seconds the response may be cached */ cacheSeconds: number; /** store durably (R2) */ persist: boolean };
++export type BakeResult = { status: 200 | 404 | 502; body: Diagram | { error: string; detail?: string }; /** seconds the response may be cached */ cacheSeconds: number; /** store durably (R2) */ persist: boolean };
+ 
+ export const ICAO_RE = /^[A-Z0-9]{2,6}$/;
+ const DAY = 86_400;
+@@ -23,11 +23,12 @@ export async function bakeDiagram(deps: BakeDeps, rawIcao: string): Promise<Bake
+   // Only airports that host an active FBO are baked: the set of Overpass requests is bounded by the number of FBO airports in the game.
+   if (!anchor.eligible) return { status: 200, body: stub(icao, "none", today), cacheSeconds: 3600, persist: false };
+   try {
+-    let d = normalizeOverpass(await deps.overpass(overpassAreaQuery(icao)), anchor, today);
+-    if (d.rwy.length === 0) { // aerodrome mapped only as a point/with other tags: fall back to a radius around the catalogue position
+-      const around = normalizeOverpass(await deps.overpass(overpassAroundQuery(anchor.lat, anchor.lon, aroundRadiusM(anchor.longest_runway_ft))), anchor, today);
+-      if (around.rwy.length > 0 || d.src === "empty") d = around;
++    // 1) radius around the catalogue position: one cheap indexed query (fast and reliable on the free public instances)
++    let d = normalizeOverpass(await deps.overpass(overpassAroundQuery(anchor.lat, anchor.lon, aroundRadiusM(anchor.longest_runway_ft))), anchor, today);
++    if (d.rwy.length === 0) { // 2) nothing found: try the aerodrome outline (heavier "area" query) before giving up
++      const outline = normalizeOverpass(await deps.overpass(overpassAreaQuery(icao)), anchor, today);
++      if (outline.rwy.length > 0 || d.src === "empty") d = outline;
+     }
+     return { status: 200, body: d, cacheSeconds: d.src === "osm" ? 90 * DAY : 30 * DAY, persist: true };
+-  } catch { return { status: 502, body: { error: "OpenStreetMap data temporarily unavailable" }, cacheSeconds: 900, persist: false }; }
++  } catch (e) { return { status: 502, body: { error: "OpenStreetMap data temporarily unavailable", detail: (e instanceof Error ? e.message : String(e)).slice(0, 400) }, cacheSeconds: 300, persist: false }; }
+ }
+diff --git a/src/lib/airport-diagram-geo.ts b/src/lib/airport-diagram-geo.ts
+index ae86c68..ff93b2d 100644
+--- a/src/lib/airport-diagram-geo.ts
++++ b/src/lib/airport-diagram-geo.ts
+@@ -20,12 +20,12 @@ const MAX_RADIUS_M = 12_000, MAX_TWY = 600, MAX_APR = 300, POINT_BUDGET = 9_000;
+ /** Overpass QL, step 1: everything inside the aerodrome's own outline (accurate, no neighbouring airfields). */
+ export function overpassAreaQuery(icao: string): string {
+   const code = icao.toUpperCase().replace(/[^A-Z0-9]/g, "");
+-  return `[out:json][timeout:25];(way["aeroway"="aerodrome"]["icao"="${code}"];relation["aeroway"="aerodrome"]["icao"="${code}"];)->.ad;.ad map_to_area->.a;(way["aeroway"~"^(runway|taxiway|apron|helipad)$"](area.a);node["aeroway"~"^(gate|parking_position)$"](area.a););out tags geom qt;`;
++  return `[out:json][timeout:15];(way["aeroway"="aerodrome"]["icao"="${code}"];relation["aeroway"="aerodrome"]["icao"="${code}"];)->.ad;.ad map_to_area->.a;(way["aeroway"~"^(runway|taxiway|apron|helipad)$"](area.a);node["aeroway"~"^(gate|parking_position)$"](area.a););out tags geom qt;`;
+ }
+ /** Step 2 (aerodrome mapped only as a point): runways/aprons around the catalogue coordinates. */
+ export function overpassAroundQuery(lat: number, lon: number, radiusM: number): string {
+   const r = Math.round(Math.min(6000, Math.max(1500, radiusM)));
+-  return `[out:json][timeout:25];(way["aeroway"~"^(runway|taxiway|apron|helipad)$"](around:${r},${lat.toFixed(5)},${lon.toFixed(5)});node["aeroway"~"^(gate|parking_position)$"](around:${r},${lat.toFixed(5)},${lon.toFixed(5)}););out tags geom qt;`;
++  return `[out:json][timeout:15];(way["aeroway"~"^(runway|taxiway|apron|helipad)$"](around:${r},${lat.toFixed(5)},${lon.toFixed(5)});node["aeroway"~"^(gate|parking_position)$"](around:${r},${lat.toFixed(5)},${lon.toFixed(5)}););out tags geom qt;`;
+ }
+ export const aroundRadiusM = (longestRunwayFt: number | null | undefined) => Math.min(6000, Math.max(2000, 0.6 * (longestRunwayFt ?? 3000) * FT_TO_M + 1500));
+ 
+diff --git a/src/lib/airport-diagram-bake.test.ts b/src/lib/airport-diagram-bake.test.ts
+index 2d903ad..376eed6 100644
+--- a/src/lib/airport-diagram-bake.test.ts
++++ b/src/lib/airport-diagram-bake.test.ts
+@@ -20,24 +20,25 @@ describe("bakeDiagram", () => {
+     expect((await bakeDiagram({ anchor: a, overpass, now }, "ZZZZ")).status).toBe(404);
+     expect(overpass).not.toHaveBeenCalled();
+   });
+-  it("bakes and persists a diagram from the aerodrome outline (one request)", async () => {
+-    const overpass = vi.fn(async () => [rwy]);
++  it("bakes and persists a diagram with one radius query (no heavy area search when it finds runways)", async () => {
++    const overpass = vi.fn(async (_q: string) => [rwy]);
+     const r = await bakeDiagram({ anchor: async () => anchor(), overpass, now }, "ENVA");
+     expect(overpass).toHaveBeenCalledTimes(1);
++    expect(overpass.mock.calls[0]![0]).toContain("around:");
+     expect(r).toMatchObject({ status: 200, persist: true, body: { src: "osm", baked_at: "2026-12-10" } });
+   });
+-  it("falls back to a radius query when the outline holds no runway", async () => {
++  it("falls back to the aerodrome outline when the radius query finds no runway", async () => {
+     const overpass = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([rwy]);
+     const r = await bakeDiagram({ anchor: async () => anchor(), overpass, now }, "ENVA");
+     expect(overpass).toHaveBeenCalledTimes(2);
+-    expect(overpass.mock.calls[1]![0]).toContain("around:");
++    expect(overpass.mock.calls[1]![0]).toContain("map_to_area");
+     expect(r.body).toMatchObject({ src: "osm" });
+   });
+   it("stores a negative result when OSM has nothing, but never stores failures", async () => {
+     const empty = await bakeDiagram({ anchor: async () => anchor(), overpass: async () => [], now }, "ENVA");
+     expect(empty).toMatchObject({ status: 200, persist: true, body: { src: "empty" } });
+     const failed = await bakeDiagram({ anchor: async () => anchor(), overpass: async () => { throw new Error("429"); }, now }, "ENVA");
+-    expect(failed).toMatchObject({ status: 502, persist: false, cacheSeconds: 900 });
++    expect(failed).toMatchObject({ status: 502, persist: false, cacheSeconds: 300, body: { detail: "429" } });
+     const down = await bakeDiagram({ anchor: async () => { throw new Error("db"); }, overpass: vi.fn(), now }, "ENVA");
+     expect(down).toMatchObject({ status: 502, persist: false });
+   });

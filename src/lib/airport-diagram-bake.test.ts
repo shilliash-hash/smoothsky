@@ -20,24 +20,25 @@ describe("bakeDiagram", () => {
     expect((await bakeDiagram({ anchor: a, overpass, now }, "ZZZZ")).status).toBe(404);
     expect(overpass).not.toHaveBeenCalled();
   });
-  it("bakes and persists a diagram from the aerodrome outline (one request)", async () => {
-    const overpass = vi.fn(async () => [rwy]);
+  it("bakes and persists a diagram with one radius query (no heavy area search when it finds runways)", async () => {
+    const overpass = vi.fn(async (_q: string) => [rwy]);
     const r = await bakeDiagram({ anchor: async () => anchor(), overpass, now }, "ENVA");
     expect(overpass).toHaveBeenCalledTimes(1);
+    expect(overpass.mock.calls[0]![0]).toContain("around:");
     expect(r).toMatchObject({ status: 200, persist: true, body: { src: "osm", baked_at: "2026-12-10" } });
   });
-  it("falls back to a radius query when the outline holds no runway", async () => {
+  it("falls back to the aerodrome outline when the radius query finds no runway", async () => {
     const overpass = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([rwy]);
     const r = await bakeDiagram({ anchor: async () => anchor(), overpass, now }, "ENVA");
     expect(overpass).toHaveBeenCalledTimes(2);
-    expect(overpass.mock.calls[1]![0]).toContain("around:");
+    expect(overpass.mock.calls[1]![0]).toContain("map_to_area");
     expect(r.body).toMatchObject({ src: "osm" });
   });
   it("stores a negative result when OSM has nothing, but never stores failures", async () => {
     const empty = await bakeDiagram({ anchor: async () => anchor(), overpass: async () => [], now }, "ENVA");
     expect(empty).toMatchObject({ status: 200, persist: true, body: { src: "empty" } });
     const failed = await bakeDiagram({ anchor: async () => anchor(), overpass: async () => { throw new Error("429"); }, now }, "ENVA");
-    expect(failed).toMatchObject({ status: 502, persist: false, cacheSeconds: 900 });
+    expect(failed).toMatchObject({ status: 502, persist: false, cacheSeconds: 300, body: { detail: "429" } });
     const down = await bakeDiagram({ anchor: async () => { throw new Error("db"); }, overpass: vi.fn(), now }, "ENVA");
     expect(down).toMatchObject({ status: 502, persist: false });
   });

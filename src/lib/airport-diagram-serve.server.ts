@@ -5,7 +5,8 @@ import type { OverpassElement } from "./airport-diagram-geo";
 
 type R2Like = { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, o?: { httpMetadata?: { contentType?: string } }): Promise<unknown> };
 type CacheLike = { match(r: Request): Promise<Response | undefined>; put(r: Request, res: Response): Promise<void> };
-const DEFAULT_OVERPASS = ["https://overpass.private.coffee/api/interpreter", "https://overpass-api.de/api/interpreter"];
+const DEFAULT_OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+const USER_AGENT = "SmoothSky/1.0 (https://smoothsky.shilliash.workers.dev)";
 const inflight = new Map<string, Promise<BakeResult>>();
 
 async function workerEnv(): Promise<Record<string, unknown>> {
@@ -20,20 +21,23 @@ async function anchorFromCatalogue(icao: string): Promise<AnchorRow | null> {
   if (!res.ok) throw new Error(`anchor rpc ${res.status}`);
   return (await res.json()) as AnchorRow | null;
 }
+/** Tries each instance in order (15 s server-side budget in the query, 18 s on the wire). Throws one error that names every instance and why it failed. */
 async function overpassRequest(query: string): Promise<OverpassElement[]> {
   const urls = (process.env["OVERPASS_URLS"] ?? "").split(",").map(u => u.trim()).filter(u => u.startsWith("https://"));
-  let last: unknown = new Error("no overpass endpoint");
+  const failures: string[] = [];
   for (const url of urls.length ? urls : DEFAULT_OVERPASS) {
+    const host = new URL(url).host;
     try {
-      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": "SmoothSky-airport-diagrams/1.0 (server-side, one request per airport)" }, body: `data=${encodeURIComponent(query)}`, signal: AbortSignal.timeout(22_000) });
-      if (!res.ok) throw new Error(`overpass ${res.status}`);
+      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": USER_AGENT }, body: `data=${encodeURIComponent(query)}`, signal: AbortSignal.timeout(18_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}${res.status === 429 || res.status === 504 ? " (busy)" : ""}`);
       const json = (await res.json()) as { elements?: OverpassElement[]; remark?: string };
-      if (!Array.isArray(json.elements)) throw new Error("overpass: no elements");
-      if (json.elements.length === 0 && /error|timed out|out of memory|too many/i.test(json.remark ?? "")) throw new Error(`overpass remark: ${json.remark}`);
+      if (!Array.isArray(json.elements)) throw new Error("no elements in reply");
+      if (json.elements.length === 0 && /error|timed out|out of memory|too many/i.test(json.remark ?? "")) throw new Error(`remark: ${json.remark}`);
       return json.elements;
-    } catch (e) { last = e; }
+    } catch (e) { failures.push(`${host}: ${e instanceof Error ? e.message : String(e)}`); }
   }
-  throw last;
+  console.error("airport-diagram overpass failed", failures.join(" | "));
+  throw new Error(failures.join(" | "));
 }
 
 const headers = (cacheSeconds: number, source: string) => ({ "content-type": "application/json; charset=utf-8", "cache-control": `public, max-age=${Math.min(cacheSeconds, 86_400)}, s-maxage=${cacheSeconds}`, "x-diagram-source": source });

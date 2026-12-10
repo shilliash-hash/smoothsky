@@ -8,7 +8,7 @@ export type BakeDeps = {
   overpass: (query: string) => Promise<OverpassElement[]>;
   now?: () => Date;
 };
-export type BakeResult = { status: 200 | 404 | 502; body: Diagram | { error: string }; /** seconds the response may be cached */ cacheSeconds: number; /** store durably (R2) */ persist: boolean };
+export type BakeResult = { status: 200 | 404 | 502; body: Diagram | { error: string; detail?: string }; /** seconds the response may be cached */ cacheSeconds: number; /** store durably (R2) */ persist: boolean };
 
 export const ICAO_RE = /^[A-Z0-9]{2,6}$/;
 const DAY = 86_400;
@@ -23,11 +23,12 @@ export async function bakeDiagram(deps: BakeDeps, rawIcao: string): Promise<Bake
   // Only airports that host an active FBO are baked: the set of Overpass requests is bounded by the number of FBO airports in the game.
   if (!anchor.eligible) return { status: 200, body: stub(icao, "none", today), cacheSeconds: 3600, persist: false };
   try {
-    let d = normalizeOverpass(await deps.overpass(overpassAreaQuery(icao)), anchor, today);
-    if (d.rwy.length === 0) { // aerodrome mapped only as a point/with other tags: fall back to a radius around the catalogue position
-      const around = normalizeOverpass(await deps.overpass(overpassAroundQuery(anchor.lat, anchor.lon, aroundRadiusM(anchor.longest_runway_ft))), anchor, today);
-      if (around.rwy.length > 0 || d.src === "empty") d = around;
+    // 1) radius around the catalogue position: one cheap indexed query (fast and reliable on the free public instances)
+    let d = normalizeOverpass(await deps.overpass(overpassAroundQuery(anchor.lat, anchor.lon, aroundRadiusM(anchor.longest_runway_ft))), anchor, today);
+    if (d.rwy.length === 0) { // 2) nothing found: try the aerodrome outline (heavier "area" query) before giving up
+      const outline = normalizeOverpass(await deps.overpass(overpassAreaQuery(icao)), anchor, today);
+      if (outline.rwy.length > 0 || d.src === "empty") d = outline;
     }
     return { status: 200, body: d, cacheSeconds: d.src === "osm" ? 90 * DAY : 30 * DAY, persist: true };
-  } catch { return { status: 502, body: { error: "OpenStreetMap data temporarily unavailable" }, cacheSeconds: 900, persist: false }; }
+  } catch (e) { return { status: 502, body: { error: "OpenStreetMap data temporarily unavailable", detail: (e instanceof Error ? e.message : String(e)).slice(0, 400) }, cacheSeconds: 300, persist: false }; }
 }
