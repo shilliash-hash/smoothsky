@@ -32,7 +32,7 @@ function Leaderboard() {
   const [dossier, setDossier] = useState<string | null>(null);
   const [tab, setTab] = useState<"airlines" | "pilots">("airlines");
   const pilotsFn = useServerFn(getPilotLeaderboard);
-  const { data: pilots = [] } = useQuery({ queryKey: ["pilot-leaderboard"], queryFn: () => pilotsFn(), enabled: tab === "pilots" });
+  const { data: pilots = [] } = useQuery({ queryKey: ["pilot-leaderboard"], queryFn: () => pilotsFn(), enabled: tab === "pilots", staleTime: 15 * 60_000, refetchInterval: false });
   const [sort, setSort] = useState(DEFAULT_SORT);
   const filtered = useMemo(() => sortLeaderboard(rows.filter(row => `${row.company_name} ${row.icao_code} ${row.home_base_icao}`.toLowerCase().includes(search.toLowerCase())), sort), [rows, search, sort]);
   const showMovement = showsWeeklyMovement(sort);
