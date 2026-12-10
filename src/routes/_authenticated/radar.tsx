@@ -1,7 +1,7 @@
 import { createFileRoute, ClientOnly } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useState, useEffect, useCallback, useMemo } from "react";
-import { Plane } from "lucide-react";
+import { Maximize2 } from "lucide-react";
 import { AppShell } from "@/components/game/AppShell";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -18,6 +18,8 @@ import { RouteError } from "@/components/game/RouteError";
 import { acarsLinkLabel } from '@/lib/acars-status';
 import { useIdle, RADAR_IDLE_MS } from '@/lib/use-idle';
 import { liveRadarQuery, type LiveRadarFlight } from '@/lib/live-radar';
+import { DeparturesBoardDialog } from '@/components/game/DeparturesBoardDialog';
+import { liveRadarBoardRow } from '@/lib/departures-board';
 const RadarMap = lazy(() => import("@/components/game/RadarMap"));
 export const Route = createFileRoute("/_authenticated/radar")({
   loader: async ({ context }) => {
@@ -92,6 +94,16 @@ function Radar() {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
+  // Departures board renders the radar's own live-flights cache: no extra query, no extra polling.
+  const [boardOpen, setBoardOpen] = useState(false);
+  const boardRows = useMemo(() => liveFlights.map(f => liveRadarBoardRow(f, f.status === 'DISPATCHED' ? 'Awaiting departure' : f.execution_source === 'ACARS_AGENT' ? acarsLinkLabel(f.status, { live: { received_at: f.last_telemetry_at } }, f.departed_at, now).replace(' — use Cancel flight', '') : 'Simulated')), [liveFlights, now]);
+  const onBoardSelect = useCallback((id: string) => {
+    const f = liveFlights.find(x => x.id === id);
+    if (!f) return;
+    onFlight(f);
+    setBoardOpen(false);
+    requestAnimationFrame(() => document.getElementById('radar-details')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }, [liveFlights, onFlight]);
   const chosen = selected === "__default" ? (d.fleet[0]?.id ?? "") : selected;
   const pool = d.pools.find((p) => p.airport_icao === airport?.icao);
   const rules = d.rules as Economy;
@@ -121,11 +133,17 @@ function Radar() {
           <p className="readout text-xs uppercase text-amber">Fleet & World · Live operations</p>
           <h1 className="mt-1 text-3xl font-semibold">Operational radar</h1>
         </div>
-        <span className="readout text-xs text-muted-foreground">
-          {visible.length.toLocaleString()} / {d.airports.length.toLocaleString()} airports ·{" "}
-          {liveFlights.filter((f) => f.status === "EN_ROUTE").length} airborne · {liveFlights.filter(f => f.status === "DISPATCHED").length} dispatched
-        </span>
+        <div className="flex flex-col items-end gap-2">
+          <Button size="sm" variant="outline" onClick={() => setBoardOpen(true)} aria-label={`Open departures board, ${liveFlights.length} active flights worldwide`}>
+            <Maximize2 className="h-3.5 w-3.5" />Departures board <span className="readout text-amber">{liveFlights.length}</span>
+          </Button>
+          <span className="readout text-xs text-muted-foreground">
+            {visible.length.toLocaleString()} / {d.airports.length.toLocaleString()} airports ·{" "}
+            {liveFlights.filter((f) => f.status === "EN_ROUTE").length} airborne · {liveFlights.filter(f => f.status === "DISPATCHED").length} dispatched
+          </span>
+        </div>
       </div>
+      <DeparturesBoardDialog open={boardOpen} onOpenChange={setBoardOpen} view="global" rows={boardRows} pending={false} updatedAt={dataUpdatedAt} onRowSelect={onBoardSelect} footerLabel="Worldwide active flights · 60s refresh" notice={isRefetchError ? "Live update unavailable — showing last received flights. Retrying…" : undefined} />
       {radarPaused && (
         <button type="button" onClick={() => { resumeRadar(); void refetchRadar(); }} className="readout mt-4 w-full rounded-sm border border-amber/60 bg-amber/10 p-3 text-sm text-amber hover:bg-amber/20">
           Radar paused after 5m inactivity · Click to resume
@@ -215,24 +233,8 @@ function Radar() {
       <p className="mt-1 text-right text-[10px] text-muted-foreground">
         Airports & runways: OurAirports · provisional classification · fuel: SmoothSky simulation
       </p>
-      <section className="mt-6 border-y border-border py-5" aria-label="Worldwide active flights">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-xl font-semibold">Worldwide active flights <span className="readout text-sm text-amber">{liveFlights.length}</span></h2>
-          <span className="readout text-xs text-muted-foreground">Updated {new Date(dataUpdatedAt).toLocaleTimeString()} · 60s refresh</span>
-        </div>
-        {isRefetchError && <p role="alert" className="mb-3 text-sm text-amber">Live update unavailable — showing last received flights. Retrying…</p>}
-        {liveFlights.length === 0 ? <p className="text-sm text-muted-foreground">No active flights worldwide.</p> :
-          <div className="max-h-96 overflow-y-auto divide-y divide-border">
-            {liveFlights.map(f => <Button key={f.id} variant="ghost" onClick={() => onFlight(f)} className={`h-auto w-full justify-start whitespace-normal rounded-none py-3 text-left ${f.is_own ? 'text-primary' : ''}`}>
-              <Plane className="mr-3 h-5 w-5 shrink-0" />
-              <span className="grid min-w-0 flex-1 gap-1 sm:grid-cols-3">
-                <span className="min-w-0 break-words"><span className="readout">{f.flight_number}</span> · {f.airline_name}{f.is_own && <span className="ml-2 text-xs text-primary">YOUR FLIGHT</span>}</span>
-                <span className="readout text-xs">{f.origin_icao} → {f.destination_icao}<span className="block text-muted-foreground">{f.registration} · {f.aircraft_model}</span></span>
-                <span className="text-xs text-muted-foreground">{f.status === 'DISPATCHED' ? 'DISPATCHED · Awaiting departure' : f.execution_source === 'ACARS_AGENT' ? acarsLinkLabel(f.status, { live: { received_at: f.last_telemetry_at } }, f.departed_at, now).replace(' — use Cancel flight', '') : 'EN ROUTE · Simulated'}{f.eta_at && <span className="block">ETA {new Date(f.eta_at).toLocaleTimeString()}</span>}</span>
-              </span>
-            </Button>)}
-          </div>}
-      </section>
+      {isRefetchError && <p role="alert" className="mt-4 text-sm text-amber">Live update unavailable — showing last received flights. Retrying…</p>}
+      <div id="radar-details" className="scroll-mt-6">
       {airport ? (
         <RadarAirportDetails
           airport={airport}
@@ -260,6 +262,7 @@ function Radar() {
           }}
         />
       ) : null}
+      </div>
     </AppShell>
   );
 }

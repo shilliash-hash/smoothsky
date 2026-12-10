@@ -9,12 +9,10 @@ import { FidsReadout } from "./FidsReadout";
 import { readDivertState } from "@/lib/divert";
 import { FlightBriefing } from "./FlightBriefing";
 import { RecallFlightButton } from "./RecallFlightButton";
-import { DeparturesBoardDialog, type BoardTone, type BoardView, type DepartureBoardRow } from "./DeparturesBoardDialog";
+import { DeparturesBoardDialog } from "./DeparturesBoardDialog";
+import { boardFlightNumber, boardStatuses as statuses, boardTone as tone, boardUtcTime as utcTime, liveRadarBoardRow, type BoardView, type DepartureBoardRow } from "@/lib/departures-board";
 
-const statuses: Record<string, string> = { EN_ROUTE: "EN ROUTE", DISPATCHED: "READY", DIVERTED: "DIVERTED", COMPLETED: "ARRIVED", CANCELLED: "CANCELLED" };
 const pilots: Record<string, string> = { ROSTER: "ROSTER PILOT", FREELANCE: "FREELANCER", FREELANCER: "FREELANCER", OWNER: "OWNER" };
-const utcTime = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleTimeString("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit" }) : "--:--";
-const tone = (status: string): BoardTone => status === "CANCELLED" ? "alert" : status === "EN_ROUTE" || status === "COMPLETED" ? "mint" : "amber";
 
 function BoardRoute({ origin, destination }: { origin: string; destination: string }) {
   return <div className="flex flex-wrap items-center gap-1.5 text-[15px] sm:text-[17px]"><FidsReadout variant="board" value={origin} /><ArrowRight aria-label="to" className="h-4 w-4 shrink-0 text-amber" /><FidsReadout variant="board" value={destination} /></div>;
@@ -34,8 +32,8 @@ export function OperationalFlightsBoard({ companyId }: { companyId: string }) {
   const boardEmpty = isGlobal ? (global.data?.length ?? 0) === 0 : flights.length === 0;
   const refresh = () => void (isGlobal ? global.refetch() : refetch());
   const boardRows = useMemo<DepartureBoardRow[]>(() => isGlobal
-    ? (global.data ?? []).map(f => ({ id: f.id, time: utcTime(f.departed_at), flight: (f.flight_number ?? "—").padEnd(8, " "), origin: f.origin_icao, destination: f.destination_icao, aircraft: `${f.registration} · ${f.aircraft_model}`, detail: f.status === "EN_ROUTE" ? `${f.airline_name} · ETA ${utcTime(f.eta_at)}` : f.airline_name, status: statuses[f.status] ?? f.status, tone: tone(f.status), own: f.is_own }))
-    : (data?.[view] ?? []).map(f => ({ id: f.id, time: utcTime(f.completed_at ?? f.created_at), flight: (f.flight_number ?? "—").padEnd(8, " "), origin: f.origin_icao, destination: f.destination_icao, aircraft: f.aircraft?.registration ?? "—", detail: `${pilots[f.pilot_mode ?? "OWNER"] ?? f.pilot_mode} · ${f.passengers} PAX`, status: statuses[f.status] ?? f.status, tone: tone(f.status) })),
+    ? (global.data ?? []).map(f => liveRadarBoardRow(f))
+    : (data?.[view] ?? []).map(f => ({ id: f.id, time: utcTime(f.completed_at ?? f.created_at), flight: boardFlightNumber(f.flight_number), origin: f.origin_icao, destination: f.destination_icao, aircraft: f.aircraft?.registration ?? "—", detail: `${pilots[f.pilot_mode ?? "OWNER"] ?? f.pilot_mode} · ${f.passengers} PAX`, status: statuses[f.status] ?? f.status, tone: tone(f.status) })),
   [isGlobal, global.data, data, view]);
   return <section className="min-w-0" aria-label="Operational flights">
     <div className="flex flex-wrap items-center justify-between gap-3">
