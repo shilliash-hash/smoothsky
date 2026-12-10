@@ -376,3 +376,4 @@
 ##  CR-41: 8 Specialization Leagues & Category Leaderboards (feature complete) 
 - [x] (`docs/sql/0114_cr41_specialization_leagues.sql` — deployed to PROD only): 
 - [x] Categories for leaderboard specs|: Bush Master, Globetrotter, GA, Bizjet, Regional, Longhaul, Cargo, Smooth Landing (🧈 Butter Boss by Tier) with 15-min snapshot cache.
+- [x] (`docs/sql/0116_cr41_leagues_safeupdate_fix.sql` = deployed to PROD only) CR-41 Hotfix
