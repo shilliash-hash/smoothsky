@@ -377,3 +377,14 @@
 - [x] (`docs/sql/0114_cr41_specialization_leagues.sql` — deployed to PROD only): 
 - [x] Categories for leaderboard specs|: Bush Master, Globetrotter, GA, Bizjet, Regional, Longhaul, Cargo, Smooth Landing (🧈 Butter Boss by Tier) with 15-min snapshot cache.
 - [x] (`docs/sql/0116_cr41_leagues_safeupdate_fix.sql` = deployed to PROD only) CR-41 Hotfix
+
+## CR-43 — Dedicated Freighter Fleet & Isolated Cargo Economy
+- [x] Add replayable manual SQL 0115: `aircraft_types.is_freighter` (CHECK pax = 0) and 9 freighters — C208F, BN2PF (T2), DHC6F (T3), AT76F (T5), B738F, B752F (T6), B763F, MD11F, B77LF (T7); prices, weekly rates and deposits = passenger counterpart × 1.10.
+- [x] Isolated freighter terminal `airport_freighter_pools` with `freighter_capacity()`/`freighter_stock()`: Size 1–7 = 1.5/2.5/4/6/25/65/135 t (× development level), own refill `freighter_refill_per_hour` 0.03; passenger belly pool and its refill untouched.
+- [x] `flight_quote_freighter()`: forced All-Cargo, catalogue capacity without `all_cargo_capacity_bonus`, `freighter_rate_ratio_by_tier` [1.00, 0.90, 0.90, 1.00, 1.41, 1.17, 1.00], degressive rate above 25 t (×0.475), short-hop scaling (min 0.5), −40% cargo airport fees; CR-18/33 market and CR-38 remote boost unchanged. All values admin-editable in `economy_config`.
+- [x] Retire the All-Cargo seat-removal conversion for passenger aircraft on new quotes/dispatches (quote clamps to 0 kg, dispatch rejects); belly cargo, Ferry and AOG/MEDEVAC mission cabin bonus for PAX unchanged. Frozen quotes and settled flights never recalculated.
+- [x] Terminal bookkeeping: dispatch debits, cancellation credits exactly once (trigger); `acars_invalidate` no longer credits freighter cargo to the passenger pool. Freighter missions use catalogue capacity; Route Board picks ideal airport size from cargo_kg.
+- [x] Calibrated on PROD catalogue/economy with the real quote functions: at full hub-to-hub load freighters earn +15–21% vs passenger counterparts with full cabin + belly (e.g. B77LF ~93k vs B77W ~78k SC/h), parity at ~85% load, below PAX at ~70%.
+- [x] UI: /market FREIGHTER badge and local All | Passenger | Freighters filter (localStorage, no extra queries); /dispatch Freighter/Ferry modes for freighters, Commercial/Ferry for PAX, no PAX slider, freighter terminal stock (10-min cache); missions use freighter capacity without bonus.
+- [x] Verified locally on PostgreSQL 16 with all migrations to 0114 + PROD data: 3× replay (idempotent), 25/25 functional tests, PAX quote regression identical, `tsc --noEmit` clean, 48/48 related unit tests. Live ACARS freighter flight and browser UI not yet tested.
+- [x] CR-41 leagues work unchanged: freighters count to Cargo (by kg), Butter Boss by tier; AT76F → Regional, T6/T7 → Longhaul.
