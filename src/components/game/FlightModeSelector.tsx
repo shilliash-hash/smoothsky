@@ -1,24 +1,27 @@
 import { Package, PlaneTakeoff, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { flightModeRange, type FlightMode } from "@/lib/flight-mode";
+import { availableFlightModes, flightModeRange, type FlightMode } from "@/lib/flight-mode";
 
 const modes = [
   { value: "commercial", label: "Commercial", detail: "PAX + belly cargo", icon: Users },
-  { value: "cargo", label: "All-Cargo", detail: "Dedicated freight", icon: Package },
+  { value: "cargo", label: "Freighter", detail: "Main deck + lower hold", icon: Package },
   { value: "ferry", label: "Ferry", detail: "Empty repositioning", icon: PlaneTakeoff },
 ] as const;
 
-export function FlightModeSelector({ value, onChange, rangeNm, usableRangePct, cargoAvailable }: {
+/** CR-43: PAX aircraft show Commercial/Ferry, dedicated freighters show Freighter/Ferry (All-Cargo conversion retired). */
+export function FlightModeSelector({ value, onChange, rangeNm, usableRangePct, isFreighter = false }: {
   value: FlightMode; onChange: (mode: FlightMode) => void;
-  rangeNm: number; usableRangePct: number; cargoAvailable: boolean;
+  rangeNm: number; usableRangePct: number; isFreighter?: boolean;
 }) {
+  const allowed = availableFlightModes(isFreighter);
+  const available = modes.filter(item => allowed.includes(item.value));
   return <fieldset>
     <legend className="mb-3 text-xs uppercase text-muted-foreground">Flight mode</legend>
-    <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Flight mode">
-      {modes.map(({ value: mode, label, detail, icon: Icon }) => <Button
+    <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Flight mode">
+      {available.map(({ value: mode, label, detail, icon: Icon }, index) => <Button
         key={mode} role="radio" aria-checked={value === mode} aria-label={label}
-        tabIndex={value === mode ? 0 : -1} disabled={mode === "cargo" && !cargoAvailable}
-        title={mode === "cargo" && !cargoAvailable ? "This aircraft has no freight capacity" : detail}
+        tabIndex={value === mode ? 0 : -1}
+        title={detail}
         variant={value === mode ? "default" : "outline"}
         className="h-auto min-h-28 min-w-0 flex-col gap-1.5 rounded-sm px-1.5 py-3 text-center whitespace-normal"
         onClick={() => onChange(mode)}
@@ -26,14 +29,11 @@ export function FlightModeSelector({ value, onChange, rangeNm, usableRangePct, c
           const direction = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
           if (!direction && event.key !== "Home" && event.key !== "End") return;
           event.preventDefault();
-          const available = modes.filter(item => item.value !== "cargo" || cargoAvailable);
-          const current = available.findIndex(item => item.value === mode);
-          const next = available[event.key === "Home" ? 0 : event.key === "End" ? available.length - 1 : (current + direction + available.length) % available.length];
+          const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? available.length - 1 : (index + direction + available.length) % available.length;
+          const next = available[nextIndex];
           if (!next) return;
           onChange(next.value);
-          const group = event.currentTarget.parentElement;
-          const nextIndex = modes.findIndex(item => item.value === next.value);
-          (group?.children.item(nextIndex) as HTMLElement | null)?.focus();
+          (event.currentTarget.parentElement?.children.item(nextIndex) as HTMLElement | null)?.focus();
         }}
       >
         <Icon aria-hidden="true" />
