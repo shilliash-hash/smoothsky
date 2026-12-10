@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
-import { Boxes, Lock, Plane, RefreshCw, Undo2, Info } from "lucide-react";
+import { Boxes, ChevronUp, Info, Lock, Map, Plane, RefreshCw, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatCr } from "@/lib/rules";
+import { RelayPreview } from "./RelayPreview";
 import { missionCargoCapacity } from "@/lib/missions";
 import type { PreviewAircraft } from "@/lib/mission-preview";
 import {
@@ -147,6 +148,7 @@ function RelayRow({
   const refresh = useRefreshCoop();
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState(false);
   const open = r.state === "AVAILABLE" || (r.state === "ROFR" && r.rofr_mine);
   const ready = fleet.find(
     (f) =>
@@ -221,6 +223,16 @@ function RelayRow({
             Release to all airlines
           </Button>
         )}
+        <Button
+          size="sm"
+          variant="outline"
+          aria-expanded={preview}
+          aria-controls={`relay-preview-${r.id}`}
+          onClick={() => setPreview((v) => !v)}
+        >
+          {preview ? <ChevronUp className="h-4 w-4" /> : <Map className="h-4 w-4" />}
+          Preview
+        </Button>
         <Button size="sm" variant="outline" onClick={onDetails}>
           <Info className="h-4 w-4" />
           Details
@@ -272,6 +284,7 @@ function RelayRow({
           </form>
         )}
       </div>
+      {preview && <RelayPreview row={r} fleet={fleet} bonus={bonus} />}
     </div>
   );
 }
