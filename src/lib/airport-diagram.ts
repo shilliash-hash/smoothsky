@@ -1,7 +1,7 @@
 // CR-44 — client side of the Airport Diagram: schematic fallback, localStorage LRU cache (90 days) and the TanStack query.
 // No polling: the diagram is immutable once baked (staleTime Infinity) and read from localStorage before any network call.
 import { queryOptions } from "@tanstack/react-query";
-import { FT_TO_M, normalizeOverpass, overpassAreaQuery, overpassAroundQuery, type Diagram, type OverpassElement } from "./airport-diagram-geo";
+import { FT_TO_M, normalizeOverpass, overpassBboxQuery, type Diagram, type OverpassElement } from "./airport-diagram-geo";
 export type { Diagram, DiagramRunway, DiagramTaxiway } from "./airport-diagram-geo";
 
 export type DiagramAirport = {
@@ -90,12 +90,13 @@ export async function fetchDiagram(icao: string, fetchImpl: typeof fetch = fetch
 }
 
 /** Public Overpass instances that answer browsers (CORS). Requests come from the player's own IP, not from Cloudflare. */
-export const BROWSER_OVERPASS_URLS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+export const BROWSER_OVERPASS_URLS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+/** Every instance gets its own timeout signal; any failure (HTTP 429/504, network error, abort) simply moves on to the next instance. */
 async function overpassFromBrowser(query: string, fetchImpl: typeof fetch): Promise<OverpassElement[]> {
   const failures: string[] = [];
   for (const url of BROWSER_OVERPASS_URLS) {
     try {
-      const res = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `data=${encodeURIComponent(query)}`, signal: AbortSignal.timeout(20_000) });
+      const res = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `data=${encodeURIComponent(query)}`, signal: AbortSignal.timeout(18_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as { elements?: OverpassElement[]; remark?: string };
       if (!Array.isArray(json.elements)) throw new Error("no elements");
@@ -108,8 +109,8 @@ async function overpassFromBrowser(query: string, fetchImpl: typeof fetch): Prom
 /** Runs the Overpass query in the browser and converts it with the same normalizer the Worker uses. Null when OSM has no runway here. */
 export async function bakeInBrowser(icao: string, anchor: ClientBakeAnchor, fetchImpl: typeof fetch = fetch): Promise<Diagram | null> {
   const base = { icao: icao.toUpperCase(), lat: anchor.lat, lon: anchor.lon, size: anchor.size ?? null, longest_runway_ft: anchor.longest_runway_ft ?? null };
-  let d = normalizeOverpass(await overpassFromBrowser(overpassAroundQuery(anchor.lat, anchor.lon, anchor.radius_m), fetchImpl), base);
-  if (d.rwy.length === 0) d = normalizeOverpass(await overpassFromBrowser(overpassAreaQuery(icao), fetchImpl), base);
+  let d = normalizeOverpass(await overpassFromBrowser(overpassBboxQuery(anchor.lat, anchor.lon, anchor.radius_m), fetchImpl), base);
+  if (d.rwy.length === 0) d = normalizeOverpass(await overpassFromBrowser(overpassBboxQuery(anchor.lat, anchor.lon, anchor.radius_m * 2), fetchImpl), base);
   return d.rwy.length > 0 ? d : null;
 }
 /** Hands the baked diagram to the Worker (stored once in R2 for every later player). Resolves to the diagram the server holds, or null when it did not accept. */

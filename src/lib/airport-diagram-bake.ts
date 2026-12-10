@@ -1,5 +1,5 @@
 // CR-44 — "bake once, serve forever" core: anchor RPC → Overpass → compact diagram. No Cloudflare/DOM types, so it is unit-testable.
-import { aroundRadiusM, normalizeOverpass, overpassAreaQuery, overpassAroundQuery, type Diagram, type DiagramAnchor, type OverpassElement } from "./airport-diagram-geo";
+import { aroundRadiusM, normalizeOverpass, overpassBboxQuery, type Diagram, type DiagramAnchor, type OverpassElement } from "./airport-diagram-geo";
 
 export type AnchorRow = DiagramAnchor & { name?: string | null; elevation_ft?: number | null; runway_surface?: string | null; has_water?: boolean | null; eligible: boolean };
 export type BakeDeps = {
@@ -29,11 +29,12 @@ export async function bakeDiagram(deps: BakeDeps, rawIcao: string): Promise<Bake
   const hint: BakeAnchor = { lat: anchor.lat, lon: anchor.lon, radius_m: Math.round(aroundRadiusM(anchor.longest_runway_ft)), size: anchor.size ?? null, longest_runway_ft: anchor.longest_runway_ft ?? null };
   if (deps.skipOverpass) return { status: 502, body: { error: "OpenStreetMap data temporarily unavailable", detail: "server-side Overpass paused", anchor: hint }, cacheSeconds: 120, persist: false };
   try {
-    // 1) radius around the catalogue position: one cheap indexed query (fast and reliable on the free public instances)
-    let d = normalizeOverpass(await deps.overpass(overpassAroundQuery(anchor.lat, anchor.lon, aroundRadiusM(anchor.longest_runway_ft))), anchor, today);
-    if (d.rwy.length === 0) { // 2) nothing found: try the aerodrome outline (heavier "area" query) before giving up
-      const outline = normalizeOverpass(await deps.overpass(overpassAreaQuery(icao)), anchor, today);
-      if (outline.rwy.length > 0 || d.src === "empty") d = outline;
+    // 1) bounding box around the catalogue position: one cheap indexed query
+    const radius = aroundRadiusM(anchor.longest_runway_ft);
+    let d = normalizeOverpass(await deps.overpass(overpassBboxQuery(anchor.lat, anchor.lon, radius)), anchor, today);
+    if (d.rwy.length === 0) { // 2) nothing found: one retry with a box twice as wide (catalogue position off the runway)
+      const wider = normalizeOverpass(await deps.overpass(overpassBboxQuery(anchor.lat, anchor.lon, radius * 2)), anchor, today);
+      if (wider.rwy.length > 0 || d.src === "empty") d = wider;
     }
     return { status: 200, body: d, cacheSeconds: d.src === "osm" ? 90 * DAY : 30 * DAY, persist: true };
   } catch (e) { return { status: 502, body: { error: "OpenStreetMap data temporarily unavailable", detail: (e instanceof Error ? e.message : String(e)).slice(0, 400), anchor: hint }, cacheSeconds: 120, persist: false }; }

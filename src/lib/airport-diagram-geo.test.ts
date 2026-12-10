@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aroundRadiusM, labelRunwayEnds, makeProjector, normalizeOverpass, overpassAreaQuery, overpassAroundQuery, parseRunwayRef, simplify, type OverpassElement, type Pt } from "./airport-diagram-geo";
+import { aroundRadiusM, labelRunwayEnds, makeProjector, normalizeOverpass, overpassBboxQuery, parseRunwayRef, simplify, type OverpassElement, type Pt } from "./airport-diagram-geo";
 
 const anchor = { icao: "BIKF", lat: 63.985, lon: -22.605, size: 5 };
 const proj = makeProjector(anchor.lat, anchor.lon);
@@ -80,11 +80,25 @@ describe("normalizeOverpass", () => {
 });
 
 describe("queries", () => {
-  it("only embeds a sanitised ICAO and bounds the radius", () => {
-    expect(overpassAreaQuery('EN"VA; drop')).toContain('"icao"="ENVADROP"');
-    expect(overpassAreaQuery("enva")).toContain('"icao"="ENVA"');
-    expect(overpassAroundQuery(63.45, 10.92, 99_999)).toContain("around:6000,63.45000,10.92000");
-    expect(aroundRadiusM(null)).toBeGreaterThanOrEqual(2000);
-    expect(aroundRadiusM(30_000)).toBe(6000);
+  const box = (q: string) => { const m = /\[bbox:([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\]/.exec(q)!; return m.slice(1).map(Number) as [number, number, number, number]; };
+  it("is a plain, short bounding-box query without around/area/relation/recursion", () => {
+    const q = overpassBboxQuery(63.457, 10.924, 3146);
+    expect(q).toMatch(/^\[out:json\]\[timeout:12\]\[bbox:/);
+    expect(q).not.toMatch(/around|map_to_area|relation|>;|out body/);
+    expect(q).toContain('way["aeroway"~"^(runway|taxiway|apron|helipad)$"]');
+    expect(q).toContain('node["aeroway"~"^(gate|parking_position)$"]');
+    expect(q.endsWith("out tags geom qt;")).toBe(true);
   });
+  it("is symmetric in metres (longitude degrees widen with latitude) and bounded", () => {
+    const [s, w, n, e] = box(overpassBboxQuery(63.457, 10.924, 3000));
+    expect((n - s) * 110_540).toBeCloseTo(6000, -1);
+    expect((e - w) * 111_320 * Math.cos((63.457 * Math.PI) / 180)).toBeCloseTo(6000, -1);
+    const [s2, , n2] = box(overpassBboxQuery(0, 0, 99_999)); expect((n2 - s2) * 110_540).toBeCloseTo(14_000, -1);
+    const [s3, , n3] = box(overpassBboxQuery(0, 0, 1)); expect((n3 - s3) * 110_540).toBeCloseTo(3000, -1);
+  });
+  it("stays inside valid coordinates near the poles and the date line", () => {
+    const [s, w, n, e] = box(overpassBboxQuery(89.99, 179.99, 7000));
+    expect(n).toBeLessThanOrEqual(90); expect(e).toBeLessThanOrEqual(180); expect(s).toBeGreaterThan(-90); expect(w).toBeGreaterThanOrEqual(-180);
+  });
+  it("bounds the catalogue-based radius", () => { expect(aroundRadiusM(null)).toBeGreaterThanOrEqual(2000); expect(aroundRadiusM(30_000)).toBe(6000); });
 });

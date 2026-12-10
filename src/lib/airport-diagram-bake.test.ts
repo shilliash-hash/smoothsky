@@ -20,18 +20,19 @@ describe("bakeDiagram", () => {
     expect((await bakeDiagram({ anchor: a, overpass, now }, "ZZZZ")).status).toBe(404);
     expect(overpass).not.toHaveBeenCalled();
   });
-  it("bakes and persists a diagram with one radius query (no heavy area search when it finds runways)", async () => {
+  it("bakes and persists a diagram with one bounding-box query when it finds runways", async () => {
     const overpass = vi.fn(async (_q: string) => [rwy]);
     const r = await bakeDiagram({ anchor: async () => anchor(), overpass, now }, "ENVA");
     expect(overpass).toHaveBeenCalledTimes(1);
-    expect(overpass.mock.calls[0]![0]).toContain("around:");
+    expect(overpass.mock.calls[0]![0]).toContain("[bbox:");
     expect(r).toMatchObject({ status: 200, persist: true, body: { src: "osm", baked_at: "2026-12-10" } });
   });
-  it("falls back to the aerodrome outline when the radius query finds no runway", async () => {
+  it("retries once with a box twice as wide when the first one holds no runway", async () => {
     const overpass = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([rwy]);
     const r = await bakeDiagram({ anchor: async () => anchor(), overpass, now }, "ENVA");
     expect(overpass).toHaveBeenCalledTimes(2);
-    expect(overpass.mock.calls[1]![0]).toContain("map_to_area");
+    const span = (q: string) => { const m = /\[bbox:([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\]/.exec(q)!; return Number(m[3]) - Number(m[1]); };
+    expect(span(overpass.mock.calls[1]![0])).toBeGreaterThan(span(overpass.mock.calls[0]![0]) * 1.9);
     expect(r.body).toMatchObject({ src: "osm" });
   });
   it("stores a negative result when OSM has nothing, but never stores failures", async () => {

@@ -17,15 +17,13 @@ const M_PER_DEG_LAT = 110_540, M_PER_DEG_LON = 111_320;
 export const FT_TO_M = 0.3048;
 const MAX_RADIUS_M = 12_000, MAX_TWY = 600, MAX_APR = 300, POINT_BUDGET = 9_000;
 
-/** Overpass QL, step 1: everything inside the aerodrome's own outline (accurate, no neighbouring airfields). */
-export function overpassAreaQuery(icao: string): string {
-  const code = icao.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  return `[out:json][timeout:15];(way["aeroway"="aerodrome"]["icao"="${code}"];relation["aeroway"="aerodrome"]["icao"="${code}"];)->.ad;.ad map_to_area->.a;(way["aeroway"~"^(runway|taxiway|apron|helipad)$"](area.a);node["aeroway"~"^(gate|parking_position)$"](area.a););out tags geom qt;`;
-}
-/** Step 2 (aerodrome mapped only as a point): runways/aprons around the catalogue coordinates. */
-export function overpassAroundQuery(lat: number, lon: number, radiusM: number): string {
-  const r = Math.round(Math.min(6000, Math.max(1500, radiusM)));
-  return `[out:json][timeout:15];(way["aeroway"~"^(runway|taxiway|apron|helipad)$"](around:${r},${lat.toFixed(5)},${lon.toFixed(5)});node["aeroway"~"^(gate|parking_position)$"](around:${r},${lat.toFixed(5)},${lon.toFixed(5)}););out tags geom qt;`;
+/** Overpass QL: a plain bounding box around the catalogue position. Indexed and cheap (the `around:` operator and `area` look-ups
+ *  time out with 504 on the free public instances). Geometry comes inline (`out geom`), so no recursion `>;` is needed. */
+export function overpassBboxQuery(lat: number, lon: number, radiusM: number): string {
+  const r = Math.min(7000, Math.max(1500, radiusM));
+  const dLat = r / M_PER_DEG_LAT, dLon = r / (M_PER_DEG_LON * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
+  const bb = [Math.max(-90, lat - dLat), Math.max(-180, lon - dLon), Math.min(90, lat + dLat), Math.min(180, lon + dLon)].map(v => v.toFixed(5)).join(",");
+  return `[out:json][timeout:12][bbox:${bb}];(way["aeroway"~"^(runway|taxiway|apron|helipad)$"];node["aeroway"~"^(gate|parking_position)$"];);out tags geom qt;`;
 }
 export const aroundRadiusM = (longestRunwayFt: number | null | undefined) => Math.min(6000, Math.max(2000, 0.6 * (longestRunwayFt ?? 3000) * FT_TO_M + 1500));
 

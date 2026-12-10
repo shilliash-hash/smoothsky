@@ -75,18 +75,28 @@ describe("client-assisted bake", () => {
   });
   it("bakes with the shared normalizer, trying the next instance when one fails", async () => {
     const urls: string[] = [];
-    const f = (async (url: string, init: RequestInit) => { urls.push(url); expect(decodeURIComponent(String(init.body))).toContain("around:5200"); return urls.length === 1 ? ok({}, 429) : ok({ elements }); }) as unknown as typeof fetch;
+    const f = (async (url: string, init: RequestInit) => { urls.push(url); expect(decodeURIComponent(String(init.body))).toContain("[timeout:12][bbox:"); return urls.length === 1 ? ok({}, 429) : ok({ elements }); }) as unknown as typeof fetch;
     const d = await bakeInBrowser("enva", anchor, f);
-    expect(urls).toEqual(BROWSER_OVERPASS_URLS);
+    expect(urls).toEqual(BROWSER_OVERPASS_URLS.slice(0, 2)); // stops at the first instance that answers
     expect(d).toMatchObject({ icao: "ENVA", src: "osm", rwy: [{ ends: ["09", "27"], l: 2750 }] });
   });
-  it("falls back to the aerodrome outline, and returns null when OSM has no runway at all", async () => {
+  it("retries with a wider box, and returns null when OSM has no runway at all", async () => {
     const queries: string[] = [];
     const f = (async (_u: string, init: RequestInit) => { queries.push(decodeURIComponent(String(init.body))); return ok({ elements: queries.length === 2 ? elements : [] }); }) as unknown as typeof fetch;
     expect(await bakeInBrowser("ENVA", anchor, f)).not.toBeNull();
-    expect(queries[1]).toContain("map_to_area");
+    expect(queries[1]).toContain("[bbox:"); expect(queries[1]).not.toBe(queries[0]);
     expect(await bakeInBrowser("ENVA", anchor, (async () => ok({ elements: [] })) as typeof fetch)).toBeNull();
     await expect(bakeInBrowser("ENVA", anchor, (async () => ok({}, 403)) as typeof fetch)).rejects.toThrow("HTTP 403");
+  });
+  it("a 504, a network error or a timeout on one instance never stops the fallback chain", async () => {
+    const seen: string[] = [];
+    const f = (async (url: string) => { seen.push(url); if (seen.length === 1) return ok({}, 504); if (seen.length === 2) throw new DOMException("timed out", "TimeoutError"); return ok({ elements }); }) as unknown as typeof fetch;
+    expect(await bakeInBrowser("ENVA", anchor, f)).toMatchObject({ src: "osm" });
+    expect(seen).toEqual(BROWSER_OVERPASS_URLS);
+    const signals: AbortSignal[] = [];
+    const g = (async (_u: string, init: RequestInit) => { signals.push(init.signal as AbortSignal); return ok({}, 504); }) as unknown as typeof fetch;
+    await expect(bakeInBrowser("ENVA", anchor, g)).rejects.toThrow(/HTTP 504.*HTTP 504.*HTTP 504/);
+    expect(new Set(signals).size).toBe(3); // independent timeout per instance, none shared
   });
   it("uploads with the user's token and accepts only a valid diagram back", async () => {
     const f = vi.fn(async (_u: string, init: RequestInit) => { expect((init.headers as Record<string, string>)["authorization"]).toBe("Bearer tok"); return ok({ ok: true, diagram: osm("ENVA") }, 201); }) as unknown as typeof fetch;
