@@ -7,6 +7,8 @@
   "compatibility_flags": ["nodejs_compat"],
   "assets": { "directory": ".output/public", "binding": "ASSETS" },
   "observability": { "enabled": true },
+  // CR-44: durable store for baked airport diagrams. The bucket must exist BEFORE this config is deployed (see roadmap.md / CR-44).
+  "r2_buckets": [{ "binding": "AIRPORT_DIAGRAMS", "bucket_name": "smoothsky-airport-diagrams" }],
  "vars": {
     "SUPABASE_PROJECT_ID": "pqofzefcjtqwrkgoggcg",
     "VITE_SUPABASE_PROJECT_ID": "pqofzefcjtqwrkgoggcg",

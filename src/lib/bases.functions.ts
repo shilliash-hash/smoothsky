@@ -6,7 +6,7 @@ export const getBases = createServerFn({ method: "POST" }).middleware([requireSu
   const db = context.supabase;
   const sync = await db.rpc("process_due_obligations");
   if (sync.error) throw new Error(sync.error.message);
-  const [bases, health] = await Promise.all([db.from("company_fobs").select("id, airport_icao, base_type, has_fuel_contract, has_handling_desk, has_maintenance_bay, created_at, next_payment_due, decommission_requested_at, decommission_effective_at, airport:airports(icao, name, size)").is("closed_at", null).order("created_at").limit(10), db.rpc("company_financial_health")]);
+  const [bases, health] = await Promise.all([db.from("company_fobs").select("id, airport_icao, base_type, has_fuel_contract, has_handling_desk, has_maintenance_bay, created_at, next_payment_due, decommission_requested_at, decommission_effective_at, airport:airports(icao, name, size, elevation_ft, longest_runway_ft, longest_paved_ft, longest_unpaved_ft, runway_surface, has_water)").is("closed_at", null).order("created_at").limit(10), db.rpc("company_financial_health")]);
   if (bases.error) throw new Error(bases.error.message);
   if (health.error) throw new Error(health.error.message);
   return { bases: bases.data, health: health.data as unknown as FinancialHealth | null };

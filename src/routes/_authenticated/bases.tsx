@@ -3,7 +3,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
-import { Landmark, Fuel, Wrench, Plus, Check, Home, Power, Undo2 } from "lucide-react";
+import { Landmark, Fuel, Wrench, Plus, Check, Home, Power, Undo2, Info } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/game/AppShell";
 import { Button } from "@/components/ui/button";
@@ -12,13 +12,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { basesQuery } from "@/lib/bases";
 import { baseAction, getBasePreview } from "@/lib/bases.functions";
-import { canOpenBase, canInvest, fboScaledCost, decommissionMsLeft, formatCountdown, type DecommissionPreview, type RelocationPreview } from "@/lib/bases-rules";
+import { canOpenBase, canInvest, fboScaledCost, decommissionMsLeft, formatCountdown, hqRelocationBlock, hqRelocationHint, type DecommissionPreview, type RelocationPreview } from "@/lib/bases-rules";
 import { companyQuery, economyQuery } from "@/lib/game";
 import { useAirportSearch, MIN_SEARCH_CHARS } from "@/lib/airport-search";
 import { RouteError } from "@/components/game/RouteError";
 import { formatCr } from "@/lib/rules";
 import { useVisibleTiers } from "@/lib/airport-tiers";
 import { TierPills } from "@/components/game/TierPills";
+import { AirportPanel } from "@/components/game/AirportPanel";
 
 export const Route = createFileRoute("/_authenticated/bases")({
   loader: async ({ context }) => { const company = await context.queryClient.ensureQueryData(companyQuery); if (!company) throw redirect({ to: "/onboarding" }); await Promise.all([context.queryClient.ensureQueryData(basesQuery), context.queryClient.ensureQueryData(economyQuery)]); },
@@ -33,6 +34,8 @@ function useMinuteClock(active: boolean) {
   useEffect(() => { if (!active) return; setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, [active]);
   return now;
 }
+/** Amber explanation (same palette as other warnings) — always visible text, so it also works on touch screens. */
+function AmberHint({ children }: { children: React.ReactNode }) { return <p role="note" className="mt-3 flex items-start gap-2 rounded border border-amber/40 bg-amber/10 p-2 text-xs text-amber"><Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />{children}</p>; }
 function Bases() {
   const { data: company } = useSuspenseQuery(companyQuery);
   const { data } = useSuspenseQuery(basesQuery);
@@ -49,8 +52,11 @@ function Bases() {
   const previewInput = confirmation?.action === "decommission" ? ({ kind: "decommission", base: confirmation.base } as const) : confirmation?.action === "relocate" ? ({ kind: "relocate", airport: confirmation.airport } as const) : null;
   const preview = useQuery({ queryKey: ["base-preview", previewInput], enabled: previewInput !== null, staleTime: 60_000, gcTime: 120_000, refetchOnWindowFocus: false, refetchOnReconnect: false, refetchInterval: false, retry: false, queryFn: () => loadPreview({ data: previewInput! }) });
   const hasMain = data.bases.some(b => b.base_type === "MAIN");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = data.bases.find(b => b.id === selectedId) ?? data.bases.find(b => b.airport_icao === company?.home_base_icao) ?? data.bases.find(b => b.base_type === "MAIN") ?? data.bases[0];
   const invest = data.health ? canInvest(data.health.status) : false;
   const number = (key: string) => Number(rules[key] ?? 0);
+  const hqBlock = hqRelocationBlock({ invest, vacationStartsAt: company?.vacation_starts_at ?? null, vacationEndsAt: company?.vacation_ends_at ?? null, hqRelocatedAt: company?.hq_relocated_at ?? null, cooldownDays: Number(rules["hq_relocation_cooldown_days"] ?? 14), now });
   const [airportSize, setAirportSize] = useState<number | null>(null);
   const scaled = (key: string) => fboScaledCost(number(key), rules["fob_size_multipliers"], airportSize);
   const [tiers, setTiers] = useVisibleTiers();
@@ -65,24 +71,29 @@ function Bases() {
     <div className="flex flex-wrap items-end justify-between gap-4"><div><p className="readout text-xs uppercase text-amber">Infrastructure · Company network</p><h1 className="mt-1 text-3xl font-semibold">Company bases</h1></div><span className="readout text-sm text-muted-foreground">{data.bases.filter(b => b.base_type === "MAIN").length} / 1 Main · {data.bases.filter(b => b.base_type === "SATELLITE").length} / 2 Satellite</span></div>
     <div className="mt-5 flex flex-wrap gap-6 border-y border-border py-4 readout text-sm"><span>Cash {formatCr(data.health?.balance ?? 0)}</span><span>Weekly obligations {formatCr(data.health?.weekly_obligations ?? 0)}</span></div>
     {!invest && <p role="alert" className="mt-4 text-destructive">Outstanding obligations · New investments suspended</p>}
-    <section className="mt-7 grid gap-5 lg:grid-cols-3">
-      {data.bases.map(b => { const weekly = number(`fob_${b.base_type.toLowerCase()}_upkeep`) + modules.reduce((sum, m) => sum + (b[m.flag] ? number(`fob_${m.key}_upkeep`) : 0), 0); return <article key={b.id} className="instrument p-5">
-        <div className="flex items-center gap-3"><Landmark className="h-6 w-6 text-amber" /><div><p className="text-xs uppercase text-muted-foreground">{b.base_type} FBO</p><h2 className="readout text-xl text-primary">{b.airport_icao}</h2></div>{b.airport_icao === company?.home_base_icao && <span className="readout ml-auto rounded border border-primary px-2 py-0.5 text-xs text-primary">HQ</span>}</div><p className="mt-2 min-h-10 text-sm text-muted-foreground">{b.airport?.name}</p>
+    <section className="mt-7 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:items-start">
+      <div className="space-y-5">
+      {data.bases.map(b => { const weekly = number(`fob_${b.base_type.toLowerCase()}_upkeep`) + modules.reduce((sum, m) => sum + (b[m.flag] ? number(`fob_${m.key}_upkeep`) : 0), 0); return <article key={b.id} className={`instrument p-5 ${selected?.id === b.id ? "ring-1 ring-primary/60" : ""}`}>
+        <button type="button" aria-pressed={selected?.id === b.id} aria-label={`Show airport ${b.airport_icao}`} onClick={() => setSelectedId(b.id)} className="block w-full text-left"><div className="flex items-center gap-3"><Landmark className="h-6 w-6 text-amber" /><div><p className="text-xs uppercase text-muted-foreground">{b.base_type} FBO</p><h2 className="readout text-xl text-primary">{b.airport_icao}</h2></div>{b.airport_icao === company?.home_base_icao && <span className="readout ml-auto rounded border border-primary px-2 py-0.5 text-xs text-primary">HQ</span>}</div><p className="mt-2 min-h-10 text-sm text-muted-foreground">{b.airport?.name}</p></button>
         <p className="mt-3 flex items-start gap-2 text-xs text-primary"><Check className="h-4 w-4 shrink-0" />Free ground handling (0 SC) at this airport</p>
         <div className="mt-4 space-y-4">{modules.map(m => <div key={m.key} className="border-t border-border pt-3"><div className="flex items-center justify-between gap-2"><span className="flex items-center gap-2 text-sm"><m.icon className="h-4 w-4" />{m.label}</span>{b[m.flag] ? <Check aria-label="Installed" className="h-4 w-4 text-success" /> : <Button size="sm" variant="outline" disabled={busy || !invest || Boolean(b.decommission_requested_at) || (data.health?.balance ?? 0) < number(`fob_${m.key}_setup`)} onClick={() => setConfirmation({ action: "module", base: b.id, module: m.key })}><Plus className="h-3 w-3" />Install</Button>}</div><p className="mt-1 text-xs text-muted-foreground">{(number(`fob_${m.key}_discount`) * 100).toFixed(0)}% discount · {formatCr(number(`fob_${m.key}_upkeep`))}/week{!b[m.flag] && ` · ${formatCr(number(`fob_${m.key}_setup`))} setup`}</p></div>)}</div>
         <p className="readout mt-5 border-t border-border pt-3 text-sm">{formatCr(weekly)} / week</p><p className="mt-1 text-xs text-muted-foreground">Next payment · {new Date(b.next_payment_due).toLocaleDateString("en-US")}</p>
         {b.decommission_effective_at && <p role="status" className="mt-3 text-xs text-amber">Closing in {formatCountdown(decommissionMsLeft(b.decommission_effective_at, now) ?? 0)} · operating and paying upkeep until then</p>}
         <div className="mt-4 flex flex-wrap gap-2">
-          {b.airport_icao !== company?.home_base_icao && !b.decommission_requested_at && <Button size="sm" variant="outline" disabled={busy || !invest} onClick={() => setConfirmation({ action: "relocate", airport: b.airport_icao })}><Home className="h-3 w-3" />Make HQ</Button>}
-          {b.base_type === "SATELLITE" && !b.decommission_requested_at && <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirmation({ action: "decommission", base: b.id })}><Power className="h-3 w-3" />Decommission</Button>}
+          {b.airport_icao !== company?.home_base_icao && !b.decommission_requested_at && <Button size="sm" variant="outline" disabled={busy || hqBlock !== null} onClick={() => setConfirmation({ action: "relocate", airport: b.airport_icao })}><Home className="h-3 w-3" />{b.base_type === "SATELLITE" ? "Relocate HQ here" : "Move HQ here"}</Button>}
+          {b.base_type === "SATELLITE" && !b.decommission_requested_at && <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirmation({ action: "decommission", base: b.id })}><Power className="h-3 w-3" />Schedule closure</Button>}
           {b.decommission_requested_at && <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirmation({ action: "cancel_decommission", base: b.id })}><Undo2 className="h-3 w-3" />Cancel closure</Button>}
         </div>
+        {(() => { const hint = hqRelocationHint(b, company?.home_base_icao, data.bases, hqBlock); return hint ? <AmberHint>{hint}</AmberHint> : null; })()}
       </article>; })}
+      </div>
+      <div className="min-w-0 lg:sticky lg:top-4">{selected ? <AirportPanel key={selected.id} icao={selected.airport_icao} airport={selected.airport} baseType={selected.base_type} isHq={selected.airport_icao === company?.home_base_icao} /> : <div className="instrument p-5 text-sm text-muted-foreground">Open your first FBO below to see its airport diagram here.</div>}</div>
     </section>
     <section className="mt-8 border-y border-border py-5"><h2 className="text-lg font-semibold">Open an FBO</h2><div className="mt-4 grid items-end gap-4 sm:grid-cols-2"><label className="text-sm">Base type<Select value={type} onValueChange={v => setType(v === "MAIN" ? "MAIN" : "SATELLITE")}><SelectTrigger aria-label="Base type" className="mt-2"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="MAIN">Main FBO</SelectItem><SelectItem value="SATELLITE">Satellite FBO</SelectItem></SelectContent></Select></label><label className="text-sm">Airport search<Input aria-label="Search base airports" className="mt-2" placeholder="Type 2+ letters: ICAO, airport or city" value={filter} onChange={e => setFilter(e.target.value)} /></label></div>
       <div className="mt-4"><TierPills tiers={tiers} onChange={setTiers} /></div><div className="mt-3 max-h-56 overflow-y-auto divide-y divide-border">{matches.map(a => <Button key={a.icao} variant="ghost" aria-pressed={airport === a.icao} className={`h-auto w-full justify-start gap-3 rounded-none py-3 whitespace-normal text-left ${airport === a.icao ? "bg-accent" : ""}`} onClick={() => { setAirport(a.icao); setAirportSize(a.size ?? null); }}><span className="readout text-primary">{a.icao}</span><span className="text-xs text-muted-foreground">{a.name}</span></Button>)}</div>
       <div className="mt-5 flex flex-wrap items-center justify-between gap-4"><p className="readout text-sm">{airport || "Select airport"}{airportSize != null && ` (Size ${airportSize})`} · Setup {formatCr(scaled(`fob_${type.toLowerCase()}_setup`))} · {formatCr(scaled(`fob_${type.toLowerCase()}_upkeep`))}/week</p><Button disabled={busy || !invest || !airport || data.bases.some(b => b.airport_icao === airport) || !canOpenBase(type, data.bases) || (data.health?.balance ?? 0) < scaled(`fob_${type.toLowerCase()}_setup`)} onClick={() => setConfirmation({ action: "open", airport, type })}><Landmark className="h-4 w-4" />Open {type === "MAIN" ? "Main" : "Satellite"} FBO</Button></div>
-      {!hasMain && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"><p className="text-xs text-muted-foreground">No Main FBO yet: you can still move your HQ (delivery point for new leases and rentals) to the selected airport.</p><Button variant="outline" disabled={busy || !invest || !airport || airport === company?.home_base_icao} onClick={() => setConfirmation({ action: "relocate", airport })}><Home className="h-4 w-4" />Relocate HQ to {airport || "…"}</Button></div>}
+      {!hasMain && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"><p className="text-xs text-muted-foreground">No Main FBO yet: you can still move your HQ (delivery point for new leases and rentals) to the selected airport.</p><Button variant="outline" disabled={busy || hqBlock !== null || !airport || airport === company?.home_base_icao} onClick={() => setConfirmation({ action: "relocate", airport })}><Home className="h-4 w-4" />Relocate HQ to {airport || "…"}</Button></div>}
+      {!hasMain && hqBlock && <AmberHint>{hqBlock.reason}</AmberHint>}
     </section>
     <Dialog open={Boolean(confirmation)} onOpenChange={open => { if (!open && !busy) setConfirmation(null); }}><DialogContent><DialogTitle>{confirmation?.action === "decommission" ? "Decommission Satellite FBO" : confirmation?.action === "cancel_decommission" ? "Cancel decommissioning" : confirmation?.action === "relocate" ? "Relocate HQ" : "Confirm base investment"}</DialogTitle>
       <DialogDescription asChild><div className="space-y-3 text-sm text-muted-foreground">

@@ -31,6 +31,7 @@ import { Route as ApiPublicAcarsActiveRouteImport } from './routes/api/public/ac
 import { Route as ApiPublicAcarsConnectRouteImport } from './routes/api/public/acars/connect'
 import { Route as ApiPublicAcarsPirepRouteImport } from './routes/api/public/acars/pirep'
 import { Route as ApiPublicAcarsPositionRouteImport } from './routes/api/public/acars/position'
+import { Route as ApiPublicAirportDiagramIcaoRouteImport } from './routes/api/public/airport-diagram.$icao'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -142,6 +143,12 @@ const ApiPublicAcarsPositionRoute = ApiPublicAcarsPositionRouteImport.update({
   path: '/api/public/acars/position',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicAirportDiagramIcaoRoute =
+  ApiPublicAirportDiagramIcaoRouteImport.update({
+    id: '/api/public/airport-diagram/$icao',
+    path: '/api/public/airport-diagram/$icao',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -165,6 +172,7 @@ export interface FileRoutesByFullPath {
   '/api/public/acars/connect': typeof ApiPublicAcarsConnectRoute
   '/api/public/acars/pirep': typeof ApiPublicAcarsPirepRoute
   '/api/public/acars/position': typeof ApiPublicAcarsPositionRoute
+  '/api/public/airport-diagram/$icao': typeof ApiPublicAirportDiagramIcaoRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -188,6 +196,7 @@ export interface FileRoutesByTo {
   '/api/public/acars/connect': typeof ApiPublicAcarsConnectRoute
   '/api/public/acars/pirep': typeof ApiPublicAcarsPirepRoute
   '/api/public/acars/position': typeof ApiPublicAcarsPositionRoute
+  '/api/public/airport-diagram/$icao': typeof ApiPublicAirportDiagramIcaoRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -213,6 +222,7 @@ export interface FileRoutesById {
   '/api/public/acars/connect': typeof ApiPublicAcarsConnectRoute
   '/api/public/acars/pirep': typeof ApiPublicAcarsPirepRoute
   '/api/public/acars/position': typeof ApiPublicAcarsPositionRoute
+  '/api/public/airport-diagram/$icao': typeof ApiPublicAirportDiagramIcaoRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -238,6 +248,7 @@ export interface FileRouteTypes {
     | '/api/public/acars/connect'
     | '/api/public/acars/pirep'
     | '/api/public/acars/position'
+    | '/api/public/airport-diagram/$icao'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -261,6 +272,7 @@ export interface FileRouteTypes {
     | '/api/public/acars/connect'
     | '/api/public/acars/pirep'
     | '/api/public/acars/position'
+    | '/api/public/airport-diagram/$icao'
   id:
     | '__root__'
     | '/'
@@ -285,6 +297,7 @@ export interface FileRouteTypes {
     | '/api/public/acars/connect'
     | '/api/public/acars/pirep'
     | '/api/public/acars/position'
+    | '/api/public/airport-diagram/$icao'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -296,6 +309,7 @@ export interface RootRouteChildren {
   ApiPublicAcarsConnectRoute: typeof ApiPublicAcarsConnectRoute
   ApiPublicAcarsPirepRoute: typeof ApiPublicAcarsPirepRoute
   ApiPublicAcarsPositionRoute: typeof ApiPublicAcarsPositionRoute
+  ApiPublicAirportDiagramIcaoRoute: typeof ApiPublicAirportDiagramIcaoRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -454,6 +468,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicAcarsPositionRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/airport-diagram/$icao': {
+      id: '/api/public/airport-diagram/$icao'
+      path: '/api/public/airport-diagram/$icao'
+      fullPath: '/api/public/airport-diagram/$icao'
+      preLoaderRoute: typeof ApiPublicAirportDiagramIcaoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -503,6 +524,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicAcarsConnectRoute: ApiPublicAcarsConnectRoute,
   ApiPublicAcarsPirepRoute: ApiPublicAcarsPirepRoute,
   ApiPublicAcarsPositionRoute: ApiPublicAcarsPositionRoute,
+  ApiPublicAirportDiagramIcaoRoute: ApiPublicAirportDiagramIcaoRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

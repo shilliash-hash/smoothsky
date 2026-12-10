@@ -421,10 +421,20 @@
 
 ## Release 1.0 plan
 - [ ] Step 2: CR-46 — HQ relocation & satellite FBO decommissioning (0129+).
-- [ ] Step 3: CR-35 — public FBO registry on Live Radar; CR-44 — Airport Diagram (EFB, baked once in the Worker/R2).
+- [ ] Step 3: CR-35 — public FBO registry on Live Radar (will reuse the CR-44 Airport panel as a pop-out instead of the bottom table).
+- [x] CR-44 — Airport Diagram (EFB, baked once in the Worker/R2) — coded, see below (0130 awaits manual PROD run + R2 bucket).
 
 ## Post-1.0 backlog
 - [ ] CR-45 — Commercial FBO tiers & guest revenue (needs anti-laundering design between own companies / multi-accounts).
 - [ ] Activate donation link — waiting for the user's payment/support destination.
 - [ ] Verify and apply repair in the user's isolated 49,000-airport database — current development and production query tools both return the 7,529-airport database without CYYR.
 - [ ] Full historical rental type attribution and realized FBO/MRO/feeder ROI require owner-safe historical identity/savings snapshots; current report retains unidentified entries and labels plan savings rather than inventing results.
+
+## CR-44 — Airport Diagram (EFB) on /bases + Traffic summary
+- [x] `docs/sql/0130_cr44_airport_diagram.sql` (manual, replayable, read-only): `airport_diagram_anchor(icao)` (anon+authenticated; catalogue row + `eligible` = active FBO exists, no owner/finance data) and `airport_traffic_summary(icao, days)` (authenticated only; one jsonb ≤ ~25 rows: top-5 operators/types from COMPLETED flights of the last 30 days, FBO companies at the airport; names/ICAO codes only, personal companies fall into "Other"), plus two partial indexes `idx_flights_cr44_{dest,orig}_done` (INCLUDE company_id, aircraft_id).
+- [x] "Bake once, serve forever": `GET /api/public/airport-diagram/:icao` → edge Cache API → R2 `AIRPORT_DIAGRAMS` → anchor RPC → Overpass (server-side only, private.coffee first, overpass-api.de fallback, `OVERPASS_URLS` override, 22 s timeout, one in-flight bake per ICAO). Only airports with an active FBO are ever baked; failures are cached 15 min and never stored. R2 is optional (without it: edge cache + browser cache only).
+- [x] Normalizer (`airport-diagram-geo.ts`): local-metre integer geometry (runways with labelled ends, taxiways, aprons, helipads, gate/stand counts), Douglas–Peucker, ≤ 9 000 points, typically 5–20 KB. Browser: `localStorage` LRU (40 airports, 90 days; 7 days for "OSM has nothing"), `staleTime: Infinity`, no polling; schematic runway from `airports` as fallback (orientation unknown → drawn west–east and labelled).
+- [x] /bases: base cards (1/3) + Airport panel (2/3, sticky) for the selected base (default HQ): north-up SVG, TWY/Gates/Stands/Elev counters, runway list, "© OpenStreetMap contributors". Traffic section is collapsed and fetches only when opened (`staleTime` 15 min).
+- [x] CR-46 UI on the same page: "Relocate HQ here" / "Move HQ here", "Schedule closure" (96 h countdown, Cancel closure), amber explanations for every blocked HQ move (no Satellite yet, vacation, finances, cooldown, base closing).
+- [ ] Deploy order: create R2 bucket `smoothsky-airport-diagrams` → run 0130 on PROD → `git apply cr44_bases.patch` + push (wrangler.jsonc binds the bucket; a missing bucket fails the Cloudflare deploy).
+- [ ] Follow-ups: public FBO registry + panel on /radar (CR-35); CR-45 services legend; optional `airports.primary_runway_hdg` for rotated schematics.

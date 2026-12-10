@@ -37,6 +37,30 @@ export const healthTone = { HEALTHY: "text-success", CONSTRAINED: "text-amber", 
 export function canOpenBase(type: "MAIN" | "SATELLITE", bases: { base_type: string }[]) {
   return type === "MAIN" ? !bases.some(b => b.base_type === "MAIN") : bases.some(b => b.base_type === "MAIN") && bases.filter(b => b.base_type === "SATELLITE").length < 2;
 }
+/** CR-46 / CR-44 UI: why HQ relocation is not available right now (mirrors the checks inside relocate_hq; the SQL stays the source of truth). */
+export type HqBlock = { kind: "vacation" | "invest" | "cooldown"; reason: string };
+export function hqRelocationBlock(i: { invest: boolean; vacationStartsAt: string | null; vacationEndsAt: string | null; hqRelocatedAt: string | null; cooldownDays: number; now: number }): HqBlock | null {
+  const onVacation = Boolean(i.vacationStartsAt && i.vacationEndsAt && new Date(i.vacationStartsAt).getTime() <= i.now && new Date(i.vacationEndsAt).getTime() > i.now);
+  if (onVacation) return { kind: "vacation", reason: "End your vacation before relocating your HQ." };
+  if (!i.invest) return { kind: "invest", reason: "Outstanding obligations: new investments, including an HQ relocation, are suspended until your finances recover." };
+  const ready = i.hqRelocatedAt ? new Date(i.hqRelocatedAt).getTime() + i.cooldownDays * 86_400_000 : 0;
+  if (ready > i.now) return { kind: "cooldown", reason: `HQ relocation cooldown: you can move your HQ again on ${new Date(ready).toLocaleDateString("en-US")}.` };
+  return null;
+}
+type HintBase = { airport_icao: string; base_type: string; decommission_requested_at: string | null };
+/** Amber explanation shown on a base card; null when nothing blocks (or nothing needs explaining). */
+export function hqRelocationHint(base: HintBase, hqIcao: string | null | undefined, bases: HintBase[], block: HqBlock | null): string | null {
+  const isHq = base.airport_icao === hqIcao;
+  if (isHq) {
+    if (base.base_type !== "MAIN") return null;
+    const targets = bases.filter(b => b.base_type === "SATELLITE" && !b.decommission_requested_at);
+    if (targets.length === 0) return bases.some(b => b.base_type === "SATELLITE") ? "Your only Satellite FBO is being decommissioned. HQ can only be relocated to an existing Satellite FBO, so open another Satellite at your target airport first." : "Open a Satellite FBO at your target airport first. HQ can only be relocated to an existing Satellite FBO.";
+    return block ? block.reason : "To move your HQ, use “Relocate HQ here” on one of your Satellite FBOs.";
+  }
+  if (base.decommission_requested_at) return "This base is being decommissioned, so HQ cannot be moved here. Cancel the closure first.";
+  return block ? block.reason : null;
+}
+
 export function canInvest(status: FinancialHealth["status"]) { return status === "HEALTHY" || status === "CONSTRAINED"; }
 /** FBO base setup/upkeep multiplier for an airport size (1–7); Size 3 is the 1.00 baseline. Mirrors SQL fob_size_multiplier. */
 export function fboSizeMultiplier(multipliers: unknown, size: number | null | undefined): number {

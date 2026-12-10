@@ -35,3 +35,33 @@ describe("CR-46 decommission countdown and actions", () => {
     expect(baseActionSchema.safeParse({ action: "relocate", airport: "" }).success).toBe(false);
   });
 });
+
+import { hqRelocationBlock, hqRelocationHint } from "./bases-rules";
+describe("CR-44/46 HQ relocation hints", () => {
+  const NOW = Date.parse("2026-12-10T12:00:00Z");
+  const ok = { invest: true, vacationStartsAt: null, vacationEndsAt: null, hqRelocatedAt: null, cooldownDays: 14, now: NOW };
+  const main = { airport_icao: "EPWA", base_type: "MAIN", decommission_requested_at: null };
+  const sat = (icao: string, closing = false) => ({ airport_icao: icao, base_type: "SATELLITE", decommission_requested_at: closing ? "2026-12-10T00:00:00Z" : null });
+  it("reports blockers in the same order as the SQL (vacation, finances, cooldown)", () => {
+    expect(hqRelocationBlock(ok)).toBeNull();
+    expect(hqRelocationBlock({ ...ok, invest: false, vacationStartsAt: "2026-12-01T00:00:00Z", vacationEndsAt: "2026-12-20T00:00:00Z" })?.kind).toBe("vacation");
+    expect(hqRelocationBlock({ ...ok, invest: false })?.kind).toBe("invest");
+    expect(hqRelocationBlock({ ...ok, vacationStartsAt: "2026-12-15T00:00:00Z", vacationEndsAt: "2026-12-20T00:00:00Z" })).toBeNull(); // not started yet
+    const cd = hqRelocationBlock({ ...ok, hqRelocatedAt: "2026-12-01T12:00:00Z" });
+    expect(cd?.kind).toBe("cooldown"); expect(cd?.reason).toContain("12/15/2026");
+    expect(hqRelocationBlock({ ...ok, hqRelocatedAt: "2026-11-26T12:00:00Z" })).toBeNull(); // exactly 14 days ago
+  });
+  it("tells a Main-only company to open a Satellite first", () => {
+    expect(hqRelocationHint(main, "EPWA", [main], null)).toBe("Open a Satellite FBO at your target airport first. HQ can only be relocated to an existing Satellite FBO.");
+    expect(hqRelocationHint(main, "EPWA", [main, sat("EPGD", true)], null)).toContain("being decommissioned");
+  });
+  it("explains the flow when satellites exist, and surfaces cooldown/finance blocks on HQ and targets", () => {
+    const bases = [main, sat("EPGD")], block = { kind: "cooldown" as const, reason: "cooldown text" };
+    expect(hqRelocationHint(main, "EPWA", bases, null)).toContain("Relocate HQ here");
+    expect(hqRelocationHint(main, "EPWA", bases, block)).toBe("cooldown text");
+    expect(hqRelocationHint(sat("EPGD"), "EPWA", bases, block)).toBe("cooldown text");
+    expect(hqRelocationHint(sat("EPGD"), "EPWA", bases, null)).toBeNull();
+    expect(hqRelocationHint(sat("EPGD", true), "EPWA", bases, null)).toContain("decommissioned");
+    expect(hqRelocationHint(sat("EPKK"), "EPKK", bases, block)).toBeNull(); // HQ moved onto a satellite airport: nothing to explain
+  });
+});

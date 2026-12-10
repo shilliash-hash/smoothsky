@@ -1377,6 +1377,8 @@ export type Database = {
     }
     Functions: {
       acars_connect: { Args: { p_key: string }; Returns: Json }
+      airport_diagram_anchor: { Args: { p_icao: string }; Returns: Json }
+      airport_traffic_summary: { Args: { p_icao: string; p_days?: number }; Returns: Json }
       acars_flight_json: {
         Args: {
           f: Omit<

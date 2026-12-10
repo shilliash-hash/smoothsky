@@ -1,0 +1,1263 @@
+diff --git a/docs/sql/0130_cr44_airport_diagram.sql b/docs/sql/0130_cr44_airport_diagram.sql
+new file mode 100644
+index 0000000..0ead604
+--- /dev/null
++++ b/docs/sql/0130_cr44_airport_diagram.sql
+@@ -0,0 +1,86 @@
++-- 0130 · CR-44 Airport Diagram (EFB) na /bases + Traffic summary
++-- Ręczna, powtarzalna migracja (Supabase SQL Editor → PROD). Jedna transakcja, ponowne uruchomienie = no-op.
++-- Tylko ODCZYT: dwie funkcje STABLE + dwa częściowe indeksy. Nie zmienia sald, wycen, rozliczonych lotów ani żadnej istniejącej funkcji.
++--
++-- 1) airport_diagram_anchor(p_icao)  — wołane WYŁĄCZNIE przez Cloudflare Worker (/api/public/airport-diagram/:icao) przy pierwszym
++--    „upieczeniu" diagramu lotniska. Zwraca współrzędne i dane katalogowe oraz `eligible` = czy na lotnisku jest aktywne FBO
++--    (dowolnej firmy). Worker odpytuje Overpass tylko dla eligible=true, więc nikt nie wymusi pobrania 49 000 lotnisk.
++--    Nie zwraca właściciela, firmy ani żadnych danych finansowych.
++-- 2) airport_traffic_summary(p_icao, p_days) — sekcja „Traffic" panelu Airport: operatorzy z FBO na lotnisku + top 5 operatorów
++--    i typów z rozliczonych lotów (COMPLETED) z ostatnich p_days dni (domyślnie 30, max 90). Agregat, max ~25 wierszy w jednym
++--    jsonb, bez JSONB telemetrii/settlement/estimate. Tylko nazwa i kod ICAO firmy (jak w publicznym leaderboardzie),
++--    bez company_id, sald i właścicieli. Firmy osobiste (is_personal) trafiają do „Other".
++--
++-- Rollback: DROP FUNCTION public.airport_diagram_anchor(text), public.airport_traffic_summary(text, integer);
++--           DROP INDEX public.idx_flights_cr44_dest_done, public.idx_flights_cr44_orig_done;
++BEGIN;
++
++-- Indeksy pod ruch lotniska (częściowe, tylko rozliczone loty; INCLUDE → index-only scan dla agregatu).
++CREATE INDEX IF NOT EXISTS idx_flights_cr44_dest_done
++  ON public.flights (destination_icao, completed_at DESC) INCLUDE (company_id, aircraft_id)
++  WHERE status = 'COMPLETED';
++CREATE INDEX IF NOT EXISTS idx_flights_cr44_orig_done
++  ON public.flights (origin_icao, completed_at DESC) INCLUDE (company_id, aircraft_id)
++  WHERE status = 'COMPLETED';
++
++CREATE OR REPLACE FUNCTION public.airport_diagram_anchor(p_icao text) RETURNS jsonb
++LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
++  SELECT jsonb_build_object(
++    'icao', a.icao, 'name', a.name, 'lat', a.lat, 'lon', a.lon, 'size', a.size,
++    'elevation_ft', a.elevation_ft, 'longest_runway_ft', a.longest_runway_ft,
++    'longest_paved_ft', a.longest_paved_ft, 'longest_unpaved_ft', a.longest_unpaved_ft,
++    'runway_surface', a.runway_surface, 'has_water', a.has_water,
++    'eligible', EXISTS (SELECT 1 FROM public.company_fobs f WHERE f.airport_icao = a.icao AND f.closed_at IS NULL))
++  FROM public.airports a
++  WHERE a.icao = upper(trim(p_icao)) AND upper(trim(p_icao)) ~ '^[A-Z0-9]{2,6}$'
++$$;
++
++CREATE OR REPLACE FUNCTION public.airport_traffic_summary(p_icao text, p_days integer DEFAULT 30) RETURNS jsonb
++LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
++DECLARE
++  v_icao text := upper(trim(coalesce(p_icao, '')));
++  v_days integer := least(90, greatest(1, coalesce(p_days, 30)));
++  v_since timestamptz;
++  res jsonb;
++BEGIN
++  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE = '28000'; END IF;
++  IF v_icao !~ '^[A-Z0-9]{2,6}$' THEN RAISE EXCEPTION 'Invalid airport code'; END IF;
++  v_since := now() - make_interval(days => v_days);
++
++  -- jeden lot = jedno ujęcie (lot A→A nie liczy się podwójnie)
++  WITH f AS MATERIALIZED (
++    SELECT x.company_id, x.aircraft_id FROM flights x
++     WHERE x.status = 'COMPLETED' AND x.destination_icao = v_icao AND x.completed_at >= v_since
++    UNION ALL
++    SELECT x.company_id, x.aircraft_id FROM flights x
++     WHERE x.status = 'COMPLETED' AND x.origin_icao = v_icao AND x.destination_icao <> v_icao AND x.completed_at >= v_since
++  ), tot AS (SELECT count(*)::integer AS n FROM f),
++  ops AS (
++    SELECT c.name, c.icao_code AS code, count(*)::integer AS flights
++      FROM f JOIN companies c ON c.id = f.company_id AND NOT c.is_personal
++     GROUP BY c.id, c.name, c.icao_code ORDER BY count(*) DESC, c.name LIMIT 5),
++  ty AS (
++    SELECT t.manufacturer, t.model, count(*)::integer AS flights
++      FROM f JOIN fleet_aircraft fa ON fa.id = f.aircraft_id JOIN aircraft_types t ON t.id = fa.aircraft_type_id
++     GROUP BY t.id, t.manufacturer, t.model ORDER BY count(*) DESC, t.model LIMIT 5),
++  fbos AS (
++    SELECT c.name, c.icao_code AS code, b.base_type, b.has_fuel_contract AS fuel, b.has_maintenance_bay AS maintenance, b.created_at
++      FROM company_fobs b JOIN companies c ON c.id = b.company_id AND NOT c.is_personal
++     WHERE b.airport_icao = v_icao AND b.closed_at IS NULL ORDER BY b.created_at LIMIT 20)
++  SELECT jsonb_build_object('icao', v_icao, 'days', v_days, 'total', (SELECT n FROM tot),
++    'operators', coalesce((SELECT jsonb_agg(to_jsonb(ops) ORDER BY ops.flights DESC, ops.name) FROM ops), '[]'::jsonb),
++    'operators_distinct', (SELECT count(DISTINCT f.company_id) FROM f JOIN companies c ON c.id = f.company_id AND NOT c.is_personal),
++    'operators_other', greatest(0, (SELECT n FROM tot) - coalesce((SELECT sum(flights) FROM ops), 0)::integer),
++    'types', coalesce((SELECT jsonb_agg(to_jsonb(ty) ORDER BY ty.flights DESC, ty.model) FROM ty), '[]'::jsonb),
++    'types_distinct', (SELECT count(DISTINCT fa.aircraft_type_id) FROM f JOIN fleet_aircraft fa ON fa.id = f.aircraft_id),
++    'types_other', greatest(0, (SELECT n FROM tot) - coalesce((SELECT sum(flights) FROM ty), 0)::integer),
++    'fbos', coalesce((SELECT jsonb_agg(to_jsonb(fbos) - 'created_at' ORDER BY fbos.created_at) FROM fbos), '[]'::jsonb))
++  INTO res;
++  RETURN res;
++END $$;
++
++REVOKE ALL ON FUNCTION public.airport_diagram_anchor(text), public.airport_traffic_summary(text, integer) FROM PUBLIC, anon, authenticated;
++GRANT EXECUTE ON FUNCTION public.airport_diagram_anchor(text) TO anon, authenticated, service_role;
++GRANT EXECUTE ON FUNCTION public.airport_traffic_summary(text, integer) TO authenticated, service_role;
++
++COMMIT;
+diff --git a/roadmap.md b/roadmap.md
+index c2c281c..ff19773 100644
+--- a/roadmap.md
++++ b/roadmap.md
+@@ -421,10 +421,20 @@
+ 
+ ## Release 1.0 plan
+ - [ ] Step 2: CR-46 — HQ relocation & satellite FBO decommissioning (0129+).
+-- [ ] Step 3: CR-35 — public FBO registry on Live Radar; CR-44 — Airport Diagram (EFB, baked once in the Worker/R2).
++- [ ] Step 3: CR-35 — public FBO registry on Live Radar (will reuse the CR-44 Airport panel as a pop-out instead of the bottom table).
++- [x] CR-44 — Airport Diagram (EFB, baked once in the Worker/R2) — coded, see below (0130 awaits manual PROD run + R2 bucket).
+ 
+ ## Post-1.0 backlog
+ - [ ] CR-45 — Commercial FBO tiers & guest revenue (needs anti-laundering design between own companies / multi-accounts).
+ - [ ] Activate donation link — waiting for the user's payment/support destination.
+ - [ ] Verify and apply repair in the user's isolated 49,000-airport database — current development and production query tools both return the 7,529-airport database without CYYR.
+ - [ ] Full historical rental type attribution and realized FBO/MRO/feeder ROI require owner-safe historical identity/savings snapshots; current report retains unidentified entries and labels plan savings rather than inventing results.
++
++## CR-44 — Airport Diagram (EFB) on /bases + Traffic summary
++- [x] `docs/sql/0130_cr44_airport_diagram.sql` (manual, replayable, read-only): `airport_diagram_anchor(icao)` (anon+authenticated; catalogue row + `eligible` = active FBO exists, no owner/finance data) and `airport_traffic_summary(icao, days)` (authenticated only; one jsonb ≤ ~25 rows: top-5 operators/types from COMPLETED flights of the last 30 days, FBO companies at the airport; names/ICAO codes only, personal companies fall into "Other"), plus two partial indexes `idx_flights_cr44_{dest,orig}_done` (INCLUDE company_id, aircraft_id).
++- [x] "Bake once, serve forever": `GET /api/public/airport-diagram/:icao` → edge Cache API → R2 `AIRPORT_DIAGRAMS` → anchor RPC → Overpass (server-side only, private.coffee first, overpass-api.de fallback, `OVERPASS_URLS` override, 22 s timeout, one in-flight bake per ICAO). Only airports with an active FBO are ever baked; failures are cached 15 min and never stored. R2 is optional (without it: edge cache + browser cache only).
++- [x] Normalizer (`airport-diagram-geo.ts`): local-metre integer geometry (runways with labelled ends, taxiways, aprons, helipads, gate/stand counts), Douglas–Peucker, ≤ 9 000 points, typically 5–20 KB. Browser: `localStorage` LRU (40 airports, 90 days; 7 days for "OSM has nothing"), `staleTime: Infinity`, no polling; schematic runway from `airports` as fallback (orientation unknown → drawn west–east and labelled).
++- [x] /bases: base cards (1/3) + Airport panel (2/3, sticky) for the selected base (default HQ): north-up SVG, TWY/Gates/Stands/Elev counters, runway list, "© OpenStreetMap contributors". Traffic section is collapsed and fetches only when opened (`staleTime` 15 min).
++- [x] CR-46 UI on the same page: "Relocate HQ here" / "Move HQ here", "Schedule closure" (96 h countdown, Cancel closure), amber explanations for every blocked HQ move (no Satellite yet, vacation, finances, cooldown, base closing).
++- [ ] Deploy order: create R2 bucket `smoothsky-airport-diagrams` → run 0130 on PROD → `git apply cr44_bases.patch` + push (wrangler.jsonc binds the bucket; a missing bucket fails the Cloudflare deploy).
++- [ ] Follow-ups: public FBO registry + panel on /radar (CR-35); CR-45 services legend; optional `airports.primary_runway_hdg` for rotated schematics.
+diff --git a/src/components/game/AirportDiagram.tsx b/src/components/game/AirportDiagram.tsx
+new file mode 100644
+index 0000000..92ba914
+--- /dev/null
++++ b/src/components/game/AirportDiagram.tsx
+@@ -0,0 +1,32 @@
++import { diagramView, niceScale, runwayTitle, type Diagram } from "@/lib/airport-diagram";
++
++const C = { bg: "#050a08", ring: "#10b98126", apron: "#12231c", apronLine: "#25443a", twy: "#3f6a58", rwy: "#eafff5", rwyEdge: "#0a1511", label: "#34d399", dim: "#8fb3a2", water: "#38bdf8" };
++/** Local metres (x east, y north) → SVG user units (y grows downwards). */
++const poly = (p: number[]) => { const out: string[] = []; for (let i = 0; i + 1 < p.length; i += 2) out.push(`${p[i]},${-(p[i + 1] ?? 0)}`); return out.join(" "); };
++
++/** North-up vector airport diagram (EFB/ATC style). Pure SVG, no map tiles; strokes are scaled to the view so a 4 km and a 12 km airport both stay legible. */
++export function AirportDiagram({ diagram, className }: { diagram: Diagram; className?: string }) {
++  const { cx, cy, half } = diagramView(diagram), size = half * 2, minX = cx - half, minY = -cy - half;
++  const scale = niceScale(size), font = half * 0.052, minRwy = half * 0.016, minTwy = half * 0.0085;
++  const barX = minX + size * 0.06, barY = minY + size * 0.94, nx = minX + size * 0.92, ny = minY + size * 0.12;
++  return <svg viewBox={`${minX} ${minY} ${size} ${size}`} role="img" aria-label={`Airport diagram ${diagram.icao}, north up`} className={className} preserveAspectRatio="xMidYMid meet">
++    <rect x={minX} y={minY} width={size} height={size} fill={C.bg} />
++    <g fill="none" stroke={C.ring} strokeWidth={half * 0.004}><circle cx={cx} cy={-cy} r={half * 0.33} /><circle cx={cx} cy={-cy} r={half * 0.66} /><circle cx={cx} cy={-cy} r={half * 0.97} /></g>
++    <g>{diagram.apr.map((p, i) => <polygon key={`a${i}`} points={poly(p)} fill={C.apron} stroke={C.apronLine} strokeWidth={half * 0.004} strokeLinejoin="round"><title>Apron</title></polygon>)}</g>
++    <g fill="none" strokeLinecap="round" strokeLinejoin="round">{diagram.twy.map((t, i) => <polyline key={`t${i}`} points={poly(t.p)} stroke={C.twy} strokeWidth={Math.max(t.w, minTwy)}><title>{t.r ? `Taxiway ${t.r}` : "Taxiway"}</title></polyline>)}</g>
++    <g>{diagram.heli.map(([x, y], i) => <g key={`h${i}`}><circle cx={x} cy={-y} r={half * 0.018} fill="none" stroke={C.label} strokeWidth={half * 0.004} /><text x={x} y={-y} fontSize={half * 0.02} fill={C.label} textAnchor="middle" dominantBaseline="central" fontFamily="ui-monospace,monospace">H</text></g>)}</g>
++    <g>{diagram.rwy.map((r, i) => <line key={`c${i}`} x1={r.a[0]} y1={-r.a[1]} x2={r.a[2]} y2={-r.a[3]} stroke={C.rwyEdge} strokeWidth={Math.max(r.w, minRwy) * 1.35} strokeLinecap="butt" />)}</g>
++    <g>{diagram.rwy.map((r, i) => {
++      const [x0, y0, x1, y1] = r.a, w = Math.max(r.w, minRwy), len = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / len, uy = (y1 - y0) / len, off = w / 2 + half * 0.065;
++      return <g key={`r${i}`}>
++        <line x1={x0} y1={-y0} x2={x1} y2={-y1} stroke={r.s === "water" ? C.water : C.rwy} strokeWidth={w} strokeLinecap="butt"><title>{`${runwayTitle(r)} · ${r.l} × ${r.w} m${r.s ? ` · ${r.s}` : ""}`}</title></line>
++        {r.ends[0] && <text x={x0 - ux * off} y={-(y0 - uy * off)} fontSize={font} fill={C.label} textAnchor="middle" dominantBaseline="central" fontFamily="ui-monospace,monospace" fontWeight={600}>{r.ends[0]}</text>}
++        {r.ends[1] && <text x={x1 + ux * off} y={-(y1 + uy * off)} fontSize={font} fill={C.label} textAnchor="middle" dominantBaseline="central" fontFamily="ui-monospace,monospace" fontWeight={600}>{r.ends[1]}</text>}
++      </g>;
++    })}</g>
++    <g stroke={C.dim} strokeWidth={half * 0.006} fill="none"><path d={`M${barX} ${barY}H${barX + scale.meters}M${barX} ${barY - half * 0.025}V${barY + half * 0.025}M${barX + scale.meters} ${barY - half * 0.025}V${barY + half * 0.025}`} /></g>
++    <text x={barX + scale.meters + half * 0.04} y={barY} fontSize={font * 0.85} fill={C.dim} dominantBaseline="central" fontFamily="ui-monospace,monospace">{scale.label}</text>
++    <g><path d={`M${nx} ${ny - half * 0.09}L${nx + half * 0.04} ${ny + half * 0.01}L${nx} ${ny - half * 0.012}L${nx - half * 0.04} ${ny + half * 0.01}Z`} fill={C.dim} /><text x={nx} y={ny + half * 0.075} fontSize={font * 0.9} fill={C.dim} textAnchor="middle" dominantBaseline="central" fontFamily="ui-monospace,monospace" fontWeight={600}>N</text></g>
++    {diagram.src === "schematic" && <text x={cx} y={minY + size * 0.07} fontSize={font * 0.8} fill="#f5b942" textAnchor="middle" fontFamily="ui-monospace,monospace">SCHEMATIC · orientation unknown</text>}
++  </svg>;
++}
+diff --git a/src/components/game/AirportPanel.tsx b/src/components/game/AirportPanel.tsx
+new file mode 100644
+index 0000000..723f504
+--- /dev/null
++++ b/src/components/game/AirportPanel.tsx
+@@ -0,0 +1,57 @@
++import { useState } from "react";
++import { useQuery } from "@tanstack/react-query";
++import { ChevronDown, Info } from "lucide-react";
++import { AirportDiagram } from "@/components/game/AirportDiagram";
++import { airportDiagramQuery, runwayTitle, schematicDiagram, type DiagramAirport } from "@/lib/airport-diagram";
++import { airportTrafficQuery, shareRows } from "@/lib/airport-traffic";
++
++const SHADES = ["#d1fae5", "#a7f3d0", "#6ee7b7", "#34d399", "#10b981"], OTHER = "#27403a";
++function Donut({ rows, center, label }: { rows: { flights: number; other?: boolean }[]; center: number; label: string }) {
++  const total = rows.reduce((s, r) => s + r.flights, 0) || 1, r = 38, circ = 2 * Math.PI * r;
++  let acc = 0;
++  return <svg viewBox="0 0 100 100" className="h-24 w-24 shrink-0" role="img" aria-label={`${center} ${label}`}>
++    <circle cx="50" cy="50" r={r} fill="none" stroke={OTHER} strokeWidth="9" />
++    {rows.map((row, i) => { const len = (row.flights / total) * circ, el = <circle key={i} cx="50" cy="50" r={r} fill="none" stroke={row.other ? OTHER : SHADES[i % SHADES.length]} strokeWidth="9" strokeDasharray={`${Math.max(0, len - 0.8)} ${circ}`} strokeDashoffset={-acc} transform="rotate(-90 50 50)" />; acc += len; return el; })}
++    <text x="50" y="49" textAnchor="middle" fontSize="17" fill="currentColor" fontFamily="ui-monospace,monospace" fontWeight="600">{center}</text>
++    <text x="50" y="63" textAnchor="middle" fontSize="7.5" fill="#8fb3a2" fontFamily="ui-monospace,monospace">{label.toUpperCase()}</text>
++  </svg>;
++}
++function Legend({ rows }: { rows: { name?: string; model?: string; manufacturer?: string; flights: number; pct: number; other?: boolean }[] }) {
++  return <ul className="min-w-0 flex-1 space-y-1.5 text-xs">{rows.map((r, i) => <li key={i} className="flex items-center gap-2"><span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: r.other ? OTHER : SHADES[i % SHADES.length] }} /><span className="min-w-0 flex-1 truncate" title={r.other ? "Other" : r.name ?? `${r.manufacturer} ${r.model}`}>{r.other ? "Other" : r.name ?? <><span className="readout text-primary">{r.model}</span> <span className="text-muted-foreground">{r.manufacturer}</span></>}</span><span className="readout text-muted-foreground">{r.pct}%</span></li>)}</ul>;
++}
++
++/** Airport panel for a company base: vector diagram + counters + runways, and a lazily loaded Traffic section. */
++export function AirportPanel({ airport, icao, baseType, isHq }: { airport: DiagramAirport | null; icao: string; baseType: string; isHq: boolean }) {
++  const [trafficOpen, setTrafficOpen] = useState(false);
++  const fallback = schematicDiagram(airport ?? { icao });
++  const diagramQ = useQuery(airportDiagramQuery(icao));
++  const trafficQ = useQuery(airportTrafficQuery(icao, trafficOpen));
++  const d = diagramQ.data && diagramQ.data.src === "osm" ? diagramQ.data : fallback;
++  const real = d.src === "osm", t = trafficQ.data;
++  const ops = t ? shareRows(t.operators, t.operators_other, t.total) : [], types = t ? shareRows(t.types, t.types_other, t.total) : [];
++  const stat = (label: string, value: string | number) => <div><p className="readout text-2xl">{value}</p><p className="text-[11px] uppercase tracking-wider text-muted-foreground">{label}</p></div>;
++  return <section className="instrument p-5" aria-label={`Airport ${icao}`}>
++    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><h2 className="text-lg font-semibold"><span className="readout text-primary">{icao}</span> {airport?.name}</h2><span className="readout text-xs text-muted-foreground">{baseType} FBO{isHq ? " · HQ" : ""}</span></div>
++    <div className="mt-4 grid gap-5 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
++      <div className="overflow-hidden rounded border border-border"><AirportDiagram diagram={d} className="block aspect-square w-full" /></div>
++      <div className="flex min-w-0 flex-col">
++        <div className="grid grid-cols-2 gap-5">{stat("Taxiways", real ? d.n.twy : "—")}{stat("Gates", real ? d.n.gate : "—")}{stat("Stands", real ? d.n.stand : "—")}{stat("Elev", airport?.elevation_ft != null ? `${Math.round(airport.elevation_ft)} FT` : "—")}</div>
++        <ul className="mt-5 divide-y divide-border border-t border-border text-sm">{d.rwy.map((r, i) => <li key={i} className="flex items-center justify-between gap-3 py-2"><span className="readout text-primary">{real ? runwayTitle(r) : "RWY"}</span><span className="readout text-muted-foreground">{r.l} × {r.w} M{r.s ? ` · ${r.s}` : ""}</span></li>)}{d.rwy.length === 0 && <li className="py-2 text-xs text-muted-foreground">No runway data in the catalogue.</li>}</ul>
++        <p className="mt-auto pt-4 text-[11px] text-muted-foreground">{real ? <>Layout © OpenStreetMap contributors (ODbL){d.baked_at ? ` · baked ${d.baked_at}` : ""}</> : diagramQ.isPending ? "Loading airport layout…" : "Schematic runway from the airport catalogue — no detailed layout is mapped for this airfield yet."}</p>
++      </div>
++    </div>
++    <div className="mt-5 border-t border-border pt-3">
++      <button type="button" className="flex w-full items-center justify-between text-left" aria-expanded={trafficOpen} aria-controls={`traffic-${icao}`} onClick={() => setTrafficOpen(o => !o)}><span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Traffic · last 30 days</span><ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${trafficOpen ? "rotate-180" : ""}`} /></button>
++      {trafficOpen && <div id={`traffic-${icao}`} className="mt-4 space-y-5">
++        {trafficQ.isPending && <p className="text-xs text-muted-foreground">Loading traffic…</p>}
++        {trafficQ.isError && <p role="alert" className="flex items-start gap-2 text-xs text-amber"><Info className="mt-0.5 h-4 w-4 shrink-0" />Traffic is unavailable right now.</p>}
++        {t && <>
++          {t.fbos.length > 0 && <div><p className="mb-2 text-[11px] uppercase tracking-wider text-muted-foreground">Company FBOs at {t.icao}</p><ul className="flex flex-wrap gap-2">{t.fbos.map((f, i) => <li key={i} className="rounded border border-border px-2 py-1 text-xs"><span className="font-medium">{f.name}</span> <span className="readout text-muted-foreground">{f.base_type === "MAIN" ? "HQ" : "SAT"}{f.fuel ? " · FUEL" : ""}{f.maintenance ? " · MRO" : ""}</span></li>)}</ul></div>}
++          {t.total === 0 ? <p className="text-xs text-muted-foreground">No settled flights to or from {t.icao} in the last {t.days} days.</p> : <div className="grid gap-5 lg:grid-cols-2">
++            <div className="flex items-center gap-4"><Donut rows={ops} center={t.operators_distinct} label="operators" /><Legend rows={ops} /></div>
++            <div className="flex items-center gap-4"><Donut rows={types} center={t.types_distinct} label="types" /><Legend rows={types} /></div></div>}
++        </>}
++      </div>}
++    </div>
++  </section>;
++}
+diff --git a/src/integrations/supabase/types.ts b/src/integrations/supabase/types.ts
+index dbe6b3e..788470c 100644
+--- a/src/integrations/supabase/types.ts
++++ b/src/integrations/supabase/types.ts
+@@ -1377,6 +1377,8 @@ export type Database = {
+     }
+     Functions: {
+       acars_connect: { Args: { p_key: string }; Returns: Json }
++      airport_diagram_anchor: { Args: { p_icao: string }; Returns: Json }
++      airport_traffic_summary: { Args: { p_icao: string; p_days?: number }; Returns: Json }
+       acars_flight_json: {
+         Args: {
+           f: Omit<
+diff --git a/src/lib/airport-diagram-bake.test.ts b/src/lib/airport-diagram-bake.test.ts
+new file mode 100644
+index 0000000..2d903ad
+--- /dev/null
++++ b/src/lib/airport-diagram-bake.test.ts
+@@ -0,0 +1,44 @@
++import { describe, expect, it, vi } from "vitest";
++import { bakeDiagram, type AnchorRow } from "./airport-diagram-bake";
++import type { OverpassElement } from "./airport-diagram-geo";
++
++const anchor = (o: Partial<AnchorRow> = {}): AnchorRow => ({ icao: "ENVA", lat: 63.457, lon: 10.924, size: 5, longest_runway_ft: 9000, eligible: true, ...o });
++const rwy: OverpassElement = { type: "way", tags: { aeroway: "runway", ref: "09/27" }, geometry: [{ lat: 63.457, lon: 10.9 }, { lat: 63.457, lon: 10.95 }] };
++const now = () => new Date("2026-12-10T10:00:00Z");
++
++describe("bakeDiagram", () => {
++  it("never calls Overpass for airports without an active FBO", async () => {
++    const overpass = vi.fn();
++    const r = await bakeDiagram({ anchor: async () => anchor({ eligible: false }), overpass, now }, "enva");
++    expect(overpass).not.toHaveBeenCalled();
++    expect(r).toMatchObject({ status: 200, persist: false, cacheSeconds: 3600, body: { src: "none", icao: "ENVA" } });
++  });
++  it("rejects garbage codes and unknown airports without touching the network", async () => {
++    const overpass = vi.fn(), a = vi.fn(async () => null);
++    expect((await bakeDiagram({ anchor: a, overpass, now }, "../etc")).status).toBe(404);
++    expect(a).not.toHaveBeenCalled();
++    expect((await bakeDiagram({ anchor: a, overpass, now }, "ZZZZ")).status).toBe(404);
++    expect(overpass).not.toHaveBeenCalled();
++  });
++  it("bakes and persists a diagram from the aerodrome outline (one request)", async () => {
++    const overpass = vi.fn(async () => [rwy]);
++    const r = await bakeDiagram({ anchor: async () => anchor(), overpass, now }, "ENVA");
++    expect(overpass).toHaveBeenCalledTimes(1);
++    expect(r).toMatchObject({ status: 200, persist: true, body: { src: "osm", baked_at: "2026-12-10" } });
++  });
++  it("falls back to a radius query when the outline holds no runway", async () => {
++    const overpass = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([rwy]);
++    const r = await bakeDiagram({ anchor: async () => anchor(), overpass, now }, "ENVA");
++    expect(overpass).toHaveBeenCalledTimes(2);
++    expect(overpass.mock.calls[1]![0]).toContain("around:");
++    expect(r.body).toMatchObject({ src: "osm" });
++  });
++  it("stores a negative result when OSM has nothing, but never stores failures", async () => {
++    const empty = await bakeDiagram({ anchor: async () => anchor(), overpass: async () => [], now }, "ENVA");
++    expect(empty).toMatchObject({ status: 200, persist: true, body: { src: "empty" } });
++    const failed = await bakeDiagram({ anchor: async () => anchor(), overpass: async () => { throw new Error("429"); }, now }, "ENVA");
++    expect(failed).toMatchObject({ status: 502, persist: false, cacheSeconds: 900 });
++    const down = await bakeDiagram({ anchor: async () => { throw new Error("db"); }, overpass: vi.fn(), now }, "ENVA");
++    expect(down).toMatchObject({ status: 502, persist: false });
++  });
++});
+diff --git a/src/lib/airport-diagram-bake.ts b/src/lib/airport-diagram-bake.ts
+new file mode 100644
+index 0000000..737ea6f
+--- /dev/null
++++ b/src/lib/airport-diagram-bake.ts
+@@ -0,0 +1,33 @@
++// CR-44 — "bake once, serve forever" core: anchor RPC → Overpass → compact diagram. No Cloudflare/DOM types, so it is unit-testable.
++import { aroundRadiusM, normalizeOverpass, overpassAreaQuery, overpassAroundQuery, type Diagram, type DiagramAnchor, type OverpassElement } from "./airport-diagram-geo";
++
++export type AnchorRow = DiagramAnchor & { name?: string | null; elevation_ft?: number | null; runway_surface?: string | null; has_water?: boolean | null; eligible: boolean };
++export type BakeDeps = {
++  anchor: (icao: string) => Promise<AnchorRow | null>;
++  /** Must throw on any transport / quota / timeout problem (the caller then answers 502 and does NOT store anything). */
++  overpass: (query: string) => Promise<OverpassElement[]>;
++  now?: () => Date;
++};
++export type BakeResult = { status: 200 | 404 | 502; body: Diagram | { error: string }; /** seconds the response may be cached */ cacheSeconds: number; /** store durably (R2) */ persist: boolean };
++
++export const ICAO_RE = /^[A-Z0-9]{2,6}$/;
++const DAY = 86_400;
++const stub = (icao: string, src: Diagram["src"], bakedAt: string): Diagram => ({ v: 1, icao, src, baked_at: bakedAt, bbox: [-500, -500, 500, 500], rwy: [], twy: [], apr: [], heli: [], n: { twy: 0, gate: 0, stand: 0 } });
++
++export async function bakeDiagram(deps: BakeDeps, rawIcao: string): Promise<BakeResult> {
++  const icao = rawIcao.trim().toUpperCase(), today = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
++  if (!ICAO_RE.test(icao)) return { status: 404, body: { error: "unknown airport" }, cacheSeconds: DAY, persist: false };
++  let anchor: AnchorRow | null;
++  try { anchor = await deps.anchor(icao); } catch { return { status: 502, body: { error: "catalogue unavailable" }, cacheSeconds: 60, persist: false }; }
++  if (!anchor) return { status: 404, body: { error: "unknown airport" }, cacheSeconds: DAY, persist: false };
++  // Only airports that host an active FBO are baked: the set of Overpass requests is bounded by the number of FBO airports in the game.
++  if (!anchor.eligible) return { status: 200, body: stub(icao, "none", today), cacheSeconds: 3600, persist: false };
++  try {
++    let d = normalizeOverpass(await deps.overpass(overpassAreaQuery(icao)), anchor, today);
++    if (d.rwy.length === 0) { // aerodrome mapped only as a point/with other tags: fall back to a radius around the catalogue position
++      const around = normalizeOverpass(await deps.overpass(overpassAroundQuery(anchor.lat, anchor.lon, aroundRadiusM(anchor.longest_runway_ft))), anchor, today);
++      if (around.rwy.length > 0 || d.src === "empty") d = around;
++    }
++    return { status: 200, body: d, cacheSeconds: d.src === "osm" ? 90 * DAY : 30 * DAY, persist: true };
++  } catch { return { status: 502, body: { error: "OpenStreetMap data temporarily unavailable" }, cacheSeconds: 900, persist: false }; }
++}
+diff --git a/src/lib/airport-diagram-geo.test.ts b/src/lib/airport-diagram-geo.test.ts
+new file mode 100644
+index 0000000..31e19b3
+--- /dev/null
++++ b/src/lib/airport-diagram-geo.test.ts
+@@ -0,0 +1,90 @@
++import { describe, expect, it } from "vitest";
++import { aroundRadiusM, labelRunwayEnds, makeProjector, normalizeOverpass, overpassAreaQuery, overpassAroundQuery, parseRunwayRef, simplify, type OverpassElement, type Pt } from "./airport-diagram-geo";
++
++const anchor = { icao: "BIKF", lat: 63.985, lon: -22.605, size: 5 };
++const proj = makeProjector(anchor.lat, anchor.lon);
++const way = (tags: Record<string, string>, pts: Pt[]): OverpassElement => ({ type: "way", tags, geometry: pts.map(([x, y]) => ({ lat: anchor.lat + y / 110_540, lon: anchor.lon + x / (111_320 * Math.cos((anchor.lat * Math.PI) / 180)) })) });
++const node = (aeroway: string, x: number, y: number): OverpassElement => ({ type: "node", tags: { aeroway }, lat: anchor.lat + y / 110_540, lon: anchor.lon + x / (111_320 * Math.cos((anchor.lat * Math.PI) / 180)) });
++
++describe("runway designators", () => {
++  it("parses pairs, suffixes and a single designator", () => {
++    expect(parseRunwayRef("10/28")).toEqual(["10", "28"]);
++    expect(parseRunwayRef("09L/27R")).toEqual(["09L", "27R"]);
++    expect(parseRunwayRef("9")).toEqual(["09", "27"]);
++    expect(parseRunwayRef("36L")).toEqual(["36L", "18R"]);
++    expect(parseRunwayRef("XX")).toBeNull();
++    expect(parseRunwayRef(undefined)).toBeNull();
++    expect(parseRunwayRef("40/41")).toBeNull();
++  });
++  it("puts the designator at the end whose heading you fly when rolling from it", () => {
++    expect(labelRunwayEnds([-1500, 0], [1500, 0], "10/28")).toEqual(["10", "28"]); // west end is 10 (flying east)
++    expect(labelRunwayEnds([1500, 0], [-1500, 0], "10/28")).toEqual(["28", "10"]);
++    expect(labelRunwayEnds([0, -1500], [0, 1500], "01/19")).toEqual(["01", "19"]); // south end is 01 (flying north)
++    expect(labelRunwayEnds([0, 0], [10, 10], "")).toEqual([null, null]);
++  });
++});
++
++describe("simplify", () => {
++  it("keeps corners, drops collinear points, never recurses (long line)", () => {
++    expect(simplify([[0, 0], [5, 0.2], [10, 0], [10, 10]], 1)).toEqual([[0, 0], [10, 0], [10, 10]]);
++    const long: Pt[] = Array.from({ length: 50_000 }, (_, i) => [i, 0]);
++    expect(simplify(long, 1)).toEqual([[0, 0], [49_999, 0]]);
++  });
++});
++
++describe("normalizeOverpass", () => {
++  const els: OverpassElement[] = [
++    way({ aeroway: "runway", ref: "10/28", width: "60", surface: "asphalt" }, [[-1500, 0], [1500, 0]]),
++    way({ aeroway: "runway", ref: "01/19" }, [[0, -1500], [0, 1500]]),
++    way({ aeroway: "taxiway", ref: "A" }, [[-1000, 100], [-500, 100], [0, 100], [500, 300]]),
++    way({ aeroway: "taxiway", ref: "A" }, [[0, 100], [0, 400]]),
++    way({ aeroway: "taxiway", ref: "B" }, [[200, 100], [200, 600]]),
++    way({ aeroway: "apron" }, [[300, 300], [600, 300], [600, 500], [300, 500], [300, 300]]),
++    way({ aeroway: "helipad" }, [[700, 700], [710, 700], [710, 710], [700, 710], [700, 700]]),
++    node("gate", 400, 350), node("gate", 420, 350), node("parking_position", 450, 380), node("parking_position", 460, 380), node("parking_position", 470, 380),
++    way({ aeroway: "runway", ref: "09/27" }, [[40_000, 0], [43_000, 0]]), // 40 km away: other airfield, must be ignored
++  ];
++  const d = normalizeOverpass(els, anchor, "2026-12-10");
++  it("builds runways with labelled ends, widths and lengths, longest first", () => {
++    expect(d.src).toBe("osm");
++    expect(d.rwy).toHaveLength(2);
++    expect(d.rwy[0]).toMatchObject({ ref: "10/28", ends: ["10", "28"], w: 60, l: 3000, s: "asphalt" });
++    expect(d.rwy[1]).toMatchObject({ ends: ["01", "19"], w: 45 }); // default width for size 5
++  });
++  it("counts taxiways by distinct ref, gates and stands, and drops far-away features", () => {
++    expect(d.n).toEqual({ twy: 2, gate: 2, stand: 3 });
++    expect(d.twy).toHaveLength(3);
++    expect(d.apr).toHaveLength(1);
++    expect(d.heli).toEqual([[705, 705]]);
++    expect(Math.max(...d.bbox.map(Math.abs))).toBeLessThan(2_000);
++  });
++  it("is compact JSON (integers only)", () => {
++    expect(JSON.stringify(d)).not.toMatch(/\d\.\d/);
++    expect(JSON.stringify(d).length).toBeLessThan(2_500);
++  });
++  it("derives a centre-line from a runway mapped as a polygon", () => {
++    const poly = way({ aeroway: "runway", ref: "09/27" }, [[-1000, -25], [1000, -25], [1000, 25], [-1000, 25], [-1000, -25]]);
++    const r = normalizeOverpass([poly], anchor).rwy[0]!;
++    expect(r.l).toBeGreaterThan(1990); expect(r.l).toBeLessThan(2010);
++    expect(r.w).toBeGreaterThan(45); expect(r.w).toBeLessThan(55);
++    expect(r.ends).toEqual(["09", "27"]);
++  });
++  it("marks a response without geometry as empty and a point-only airfield as empty too", () => {
++    expect(normalizeOverpass([], anchor).src).toBe("empty");
++    expect(normalizeOverpass([{ type: "node", lat: 1, lon: 1, tags: { aeroway: "aerodrome" } }], anchor).src).toBe("empty");
++  });
++  it("projects metres consistently with the anchor", () => {
++    const [x, y] = proj(anchor.lat + 0.01, anchor.lon);
++    expect(x).toBeCloseTo(0, 6); expect(y).toBeCloseTo(1105.4, 1);
++  });
++});
++
++describe("queries", () => {
++  it("only embeds a sanitised ICAO and bounds the radius", () => {
++    expect(overpassAreaQuery('EN"VA; drop')).toContain('"icao"="ENVADROP"');
++    expect(overpassAreaQuery("enva")).toContain('"icao"="ENVA"');
++    expect(overpassAroundQuery(63.45, 10.92, 99_999)).toContain("around:6000,63.45000,10.92000");
++    expect(aroundRadiusM(null)).toBeGreaterThanOrEqual(2000);
++    expect(aroundRadiusM(30_000)).toBe(6000);
++  });
++});
+diff --git a/src/lib/airport-diagram-geo.ts b/src/lib/airport-diagram-geo.ts
+new file mode 100644
+index 0000000..ae86c68
+--- /dev/null
++++ b/src/lib/airport-diagram-geo.ts
+@@ -0,0 +1,151 @@
++// CR-44 — pure geometry for the Airport Diagram: Overpass JSON → compact local-metre diagram (no network, no DOM).
++// Used by the Cloudflare route that "bakes" a diagram once per airport; unit-tested without any network access.
++export type Pt = [number, number];
++/** All coordinates are integer metres east (x) / north (y) of the airport reference point; the renderer flips y. */
++export type DiagramRunway = { ref: string | null; ends: [string | null, string | null]; a: [number, number, number, number]; w: number; l: number; s: string | null };
++export type DiagramTaxiway = { r: string | null; w: number; p: number[] };
++export type Diagram = {
++  v: 1; icao: string; src: "osm" | "schematic" | "empty" | "none"; baked_at?: string;
++  bbox: [number, number, number, number];
++  rwy: DiagramRunway[]; twy: DiagramTaxiway[]; apr: number[][]; heli: Pt[];
++  n: { twy: number; gate: number; stand: number };
++};
++export type OverpassElement = { type: "way" | "node" | "relation"; id?: number; lat?: number; lon?: number; tags?: Record<string, string>; geometry?: { lat: number; lon: number }[] };
++export type DiagramAnchor = { icao: string; lat: number; lon: number; size?: number | null; longest_runway_ft?: number | null; longest_paved_ft?: number | null; longest_unpaved_ft?: number | null };
++
++const M_PER_DEG_LAT = 110_540, M_PER_DEG_LON = 111_320;
++export const FT_TO_M = 0.3048;
++const MAX_RADIUS_M = 12_000, MAX_TWY = 600, MAX_APR = 300, POINT_BUDGET = 9_000;
++
++/** Overpass QL, step 1: everything inside the aerodrome's own outline (accurate, no neighbouring airfields). */
++export function overpassAreaQuery(icao: string): string {
++  const code = icao.toUpperCase().replace(/[^A-Z0-9]/g, "");
++  return `[out:json][timeout:25];(way["aeroway"="aerodrome"]["icao"="${code}"];relation["aeroway"="aerodrome"]["icao"="${code}"];)->.ad;.ad map_to_area->.a;(way["aeroway"~"^(runway|taxiway|apron|helipad)$"](area.a);node["aeroway"~"^(gate|parking_position)$"](area.a););out tags geom qt;`;
++}
++/** Step 2 (aerodrome mapped only as a point): runways/aprons around the catalogue coordinates. */
++export function overpassAroundQuery(lat: number, lon: number, radiusM: number): string {
++  const r = Math.round(Math.min(6000, Math.max(1500, radiusM)));
++  return `[out:json][timeout:25];(way["aeroway"~"^(runway|taxiway|apron|helipad)$"](around:${r},${lat.toFixed(5)},${lon.toFixed(5)});node["aeroway"~"^(gate|parking_position)$"](around:${r},${lat.toFixed(5)},${lon.toFixed(5)}););out tags geom qt;`;
++}
++export const aroundRadiusM = (longestRunwayFt: number | null | undefined) => Math.min(6000, Math.max(2000, 0.6 * (longestRunwayFt ?? 3000) * FT_TO_M + 1500));
++
++export function makeProjector(lat0: number, lon0: number) {
++  const k = Math.cos((lat0 * Math.PI) / 180) * M_PER_DEG_LON;
++  return (lat: number, lon: number): Pt => [(lon - lon0) * k, (lat - lat0) * M_PER_DEG_LAT];
++}
++const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
++
++/** Douglas–Peucker, iterative (long taxiways must not overflow the stack). */
++export function simplify(points: Pt[], tol: number): Pt[] {
++  if (points.length < 3) return points.slice();
++  const keep = new Uint8Array(points.length); keep[0] = 1; keep[points.length - 1] = 1;
++  const stack: [number, number][] = [[0, points.length - 1]];
++  while (stack.length) {
++    const [s, e] = stack.pop()!;
++    let max = 0, idx = -1;
++    const [ax, ay] = points[s]!, [bx, by] = points[e]!, dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
++    for (let i = s + 1; i < e; i++) {
++      const [px, py] = points[i]!;
++      const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
++      const d = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
++      if (d > max) { max = d; idx = i; }
++    }
++    if (idx >= 0 && max > tol) { keep[idx] = 1; stack.push([s, idx], [idx, e]); }
++  }
++  return points.filter((_, i) => keep[i] === 1);
++}
++
++const pad2 = (n: number) => String(n).padStart(2, "0");
++/** "10/28", "09L/27R", "9" → two designators; a single designator gets its opposite end. */
++export function parseRunwayRef(ref: string | null | undefined): [string, string] | null {
++  if (!ref) return null;
++  const parts = ref.split(/[/;,\-\s]+/).map(p => p.trim().toUpperCase()).filter(Boolean);
++  const parsed = parts.map(p => /^(\d{1,2})([LRCW]?)$/.exec(p)).filter((m): m is RegExpExecArray => m !== null && Number(m[1]) >= 1 && Number(m[1]) <= 36).map(m => ({ n: Number(m[1]), side: m[2] ?? "" }));
++  const first = parsed[0], second = parsed[1];
++  if (!first) return null;
++  const fmt = (x: { n: number; side: string }) => `${pad2(x.n)}${x.side}`;
++  if (second) return [fmt(first), fmt(second)];
++  const opp = ((first.n + 17) % 36) + 1, side = first.side === "L" ? "R" : first.side === "R" ? "L" : first.side;
++  return [fmt(first), `${pad2(opp)}${side}`];
++}
++const bearingDeg = (a: Pt, b: Pt) => (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180 / Math.PI + 360) % 360;
++const angDiff = (a: number, b: number) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
++/** Which designator sits at end P (the runway number is the heading you fly when starting the roll at that end). */
++export function labelRunwayEnds(p: Pt, q: Pt, ref: string | null | undefined): [string | null, string | null] {
++  const r = parseRunwayRef(ref);
++  if (!r) return [null, null];
++  const b = bearingDeg(p, q), h0 = Number(r[0].slice(0, 2)) * 10, h1 = Number(r[1].slice(0, 2)) * 10;
++  return angDiff(b, h0) <= angDiff(b, h1) ? [r[0], r[1]] : [r[1], r[0]];
++}
++
++const num = (v: string | undefined) => { const n = v ? parseFloat(v.replace(",", ".")) : NaN; return Number.isFinite(n) && n > 0 && n < 400 ? n : null; };
++const isClosed = (p: Pt[]) => p.length >= 4 && dist(p[0]!, p[p.length - 1]!) < 1;
++/** Runway mapped as an area: centre-line = principal axis through the polygon, width = extent across it. */
++function areaRunway(ring: Pt[]): { a: [Pt, Pt]; w: number } {
++  // sample the outline evenly so the principal axis is not biased by where the mapper happened to put vertices (or the repeated closing node)
++  const p: Pt[] = [];
++  for (let i = 0; i + 1 < ring.length; i++) { const a = ring[i]!, b = ring[i + 1]!, k = Math.max(1, Math.ceil(dist(a, b) / 20)); for (let j = 0; j < k; j++) p.push([a[0] + ((b[0] - a[0]) * j) / k, a[1] + ((b[1] - a[1]) * j) / k]); }
++  const n = p.length, cx = p.reduce((s, q) => s + q[0], 0) / n, cy = p.reduce((s, q) => s + q[1], 0) / n;
++  let sxx = 0, syy = 0, sxy = 0;
++  for (const [x, y] of p) { sxx += (x - cx) ** 2; syy += (y - cy) ** 2; sxy += (x - cx) * (y - cy); }
++  const th = 0.5 * Math.atan2(2 * sxy, sxx - syy), ux = Math.cos(th), uy = Math.sin(th);
++  let lo = Infinity, hi = -Infinity, wl = Infinity, wh = -Infinity;
++  for (const [x, y] of p) { const t = (x - cx) * ux + (y - cy) * uy, s = -(x - cx) * uy + (y - cy) * ux; lo = Math.min(lo, t); hi = Math.max(hi, t); wl = Math.min(wl, s); wh = Math.max(wh, s); }
++  const mid = (wl + wh) / 2;
++  const at = (t: number): Pt => [cx + t * ux - mid * uy, cy + t * uy + mid * ux];
++  // order the two ends west → east (south → north when vertical) so output is stable
++  const a = at(lo), b = at(hi);
++  return { a: a[0] < b[0] || (a[0] === b[0] && a[1] <= b[1]) ? [a, b] : [b, a], w: wh - wl };
++}
++const centroid = (p: Pt[]): Pt => [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length];
++const flat = (p: Pt[]) => p.flatMap(([x, y]) => [Math.round(x), Math.round(y)]);
++
++export function normalizeOverpass(elements: OverpassElement[], anchor: DiagramAnchor, bakedAt = new Date().toISOString().slice(0, 10)): Diagram {
++  const proj = makeProjector(anchor.lat, anchor.lon), size = anchor.size ?? 3;
++  const defRwyW = size <= 2 ? 18 : size === 3 ? 30 : 45, defTwyW = size <= 3 ? 12 : 20;
++  const geom = (e: OverpassElement): Pt[] => (e.geometry ?? []).map(g => proj(g.lat, g.lon));
++  const near = (p: Pt[]) => p.length > 0 && dist(centroid(p), [0, 0]) <= MAX_RADIUS_M;
++  const rwy: DiagramRunway[] = [], twyRaw: { r: string | null; w: number; p: Pt[] }[] = [], aprRaw: Pt[][] = [], heli: Pt[] = [];
++  let gates = 0, stands = 0;
++  for (const e of elements) {
++    const aero = e.tags?.["aeroway"];
++    if (e.type === "node") {
++      if (typeof e.lat !== "number" || typeof e.lon !== "number" || !near([proj(e.lat, e.lon)])) continue;
++      if (aero === "gate") gates++; else if (aero === "parking_position") stands++;
++      continue;
++    }
++    if (e.type !== "way") continue;
++    const p = geom(e);
++    if (!near(p)) continue;
++    if (aero === "runway" && p.length >= 2) {
++      let a: [Pt, Pt], w = num(e.tags?.["width"]) ?? defRwyW;
++      if (isClosed(p)) { const r = areaRunway(p); a = r.a; w = num(e.tags?.["width"]) ?? Math.max(10, r.w); } else a = [p[0]!, p[p.length - 1]!];
++      const l = dist(a[0], a[1]);
++      if (l < 100) continue;
++      const ref = e.tags?.["ref"]?.trim() || null;
++      rwy.push({ ref, ends: labelRunwayEnds(a[0], a[1], ref), a: [Math.round(a[0][0]), Math.round(a[0][1]), Math.round(a[1][0]), Math.round(a[1][1])], w: Math.round(w), l: Math.round(l), s: e.tags?.["surface"] ?? null });
++    } else if (aero === "taxiway" && p.length >= 2) twyRaw.push({ r: e.tags?.["ref"]?.trim() || e.tags?.["name"]?.trim() || null, w: Math.round(num(e.tags?.["width"]) ?? defTwyW), p });
++    else if (aero === "apron" && p.length >= 3) aprRaw.push(p);
++    else if (aero === "helipad" && p.length >= 1) heli.push(centroid(isClosed(p) ? p.slice(0, -1) : p).map(Math.round) as Pt);
++  }
++  rwy.sort((x, y) => y.l - x.l);
++  const refs = new Set(twyRaw.map(t => t.r).filter((r): r is string => Boolean(r)));
++  const nTwy = refs.size > 0 ? refs.size : twyRaw.length;
++  // longest taxiways first when we have to cut; simplify harder until the payload fits the point budget
++  twyRaw.sort((a, b) => b.p.length - a.p.length);
++  const twyCut = twyRaw.slice(0, MAX_TWY), aprCut = aprRaw.sort((a, b) => b.length - a.length).slice(0, MAX_APR);
++  let tol = 3, twy: DiagramTaxiway[] = [], apr: number[][] = [];
++  for (let i = 0; i < 5; i++, tol *= 1.8) {
++    twy = twyCut.map(t => ({ r: t.r, w: t.w, p: flat(simplify(t.p, tol)) }));
++    apr = aprCut.map(p => flat(simplify(p, tol * 1.3)));
++    if (twy.reduce((s, t) => s + t.p.length, 0) / 2 + apr.reduce((s, p) => s + p.length, 0) / 2 <= POINT_BUDGET) break;
++  }
++  const xs: number[] = [], ys: number[] = [];
++  const add = (x: number, y: number) => { xs.push(x); ys.push(y); };
++  rwy.forEach(r => { add(r.a[0], r.a[1]); add(r.a[2], r.a[3]); });
++  twy.forEach(t => { for (let i = 0; i < t.p.length; i += 2) add(t.p[i]!, t.p[i + 1]!); });
++  apr.forEach(p => { for (let i = 0; i < p.length; i += 2) add(p[i]!, p[i + 1]!); });
++  const bbox: Diagram["bbox"] = xs.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : [-500, -500, 500, 500];
++  const empty = rwy.length === 0 && twy.length === 0 && apr.length === 0 && heli.length === 0;
++  return { v: 1, icao: anchor.icao, src: empty ? "empty" : "osm", baked_at: bakedAt, bbox, rwy, twy, apr, heli, n: { twy: nTwy, gate: gates, stand: stands } };
++}
+diff --git a/src/lib/airport-diagram-serve.server.ts b/src/lib/airport-diagram-serve.server.ts
+new file mode 100644
+index 0000000..583adb2
+--- /dev/null
++++ b/src/lib/airport-diagram-serve.server.ts
+@@ -0,0 +1,74 @@
++// CR-44 — Cloudflare Worker side of the Airport Diagram: edge Cache API → R2 (AIRPORT_DIAGRAMS) → anchor RPC → Overpass.
++// R2 is optional: without the binding the diagram still works (edge cache + browser localStorage), it is just re-baked more often.
++import { bakeDiagram, ICAO_RE, type AnchorRow, type BakeResult } from "./airport-diagram-bake";
++import type { OverpassElement } from "./airport-diagram-geo";
++
++type R2Like = { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, o?: { httpMetadata?: { contentType?: string } }): Promise<unknown> };
++type CacheLike = { match(r: Request): Promise<Response | undefined>; put(r: Request, res: Response): Promise<void> };
++const DEFAULT_OVERPASS = ["https://overpass.private.coffee/api/interpreter", "https://overpass-api.de/api/interpreter"];
++const inflight = new Map<string, Promise<BakeResult>>();
++
++async function workerEnv(): Promise<Record<string, unknown>> {
++  try { const spec = "cloudflare:workers"; const mod = await import(/* @vite-ignore */ spec) as { env?: Record<string, unknown> }; return mod.env ?? {}; } catch { return {}; }
++}
++const edgeCache = (): CacheLike | null => (typeof caches !== "undefined" ? ((caches as unknown as { default?: CacheLike }).default ?? null) : null);
++
++async function anchorFromCatalogue(icao: string): Promise<AnchorRow | null> {
++  const url = process.env["SUPABASE_URL"], anon = process.env["SUPABASE_PUBLISHABLE_KEY"];
++  if (!url || !anon) throw new Error("Supabase is not configured");
++  const res = await fetch(`${url.replace(/\/+$/, "")}/rest/v1/rpc/airport_diagram_anchor`, { method: "POST", headers: { apikey: anon, "content-type": "application/json" }, body: JSON.stringify({ p_icao: icao }) });
++  if (!res.ok) throw new Error(`anchor rpc ${res.status}`);
++  return (await res.json()) as AnchorRow | null;
++}
++async function overpassRequest(query: string): Promise<OverpassElement[]> {
++  const urls = (process.env["OVERPASS_URLS"] ?? "").split(",").map(u => u.trim()).filter(u => u.startsWith("https://"));
++  let last: unknown = new Error("no overpass endpoint");
++  for (const url of urls.length ? urls : DEFAULT_OVERPASS) {
++    try {
++      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": "SmoothSky-airport-diagrams/1.0 (server-side, one request per airport)" }, body: `data=${encodeURIComponent(query)}`, signal: AbortSignal.timeout(22_000) });
++      if (!res.ok) throw new Error(`overpass ${res.status}`);
++      const json = (await res.json()) as { elements?: OverpassElement[]; remark?: string };
++      if (!Array.isArray(json.elements)) throw new Error("overpass: no elements");
++      if (json.elements.length === 0 && /error|timed out|out of memory|too many/i.test(json.remark ?? "")) throw new Error(`overpass remark: ${json.remark}`);
++      return json.elements;
++    } catch (e) { last = e; }
++  }
++  throw last;
++}
++
++const headers = (cacheSeconds: number, source: string) => ({ "content-type": "application/json; charset=utf-8", "cache-control": `public, max-age=${Math.min(cacheSeconds, 86_400)}, s-maxage=${cacheSeconds}`, "x-diagram-source": source });
++
++export async function serveAirportDiagram(request: Request, rawIcao: string): Promise<Response> {
++  const icao = rawIcao.trim().toUpperCase();
++  if (!ICAO_RE.test(icao)) return Response.json({ error: "invalid airport code" }, { status: 400 });
++  const cache = edgeCache(), cacheKey = new Request(`${new URL(request.url).origin}/api/public/airport-diagram/${icao}`);
++  const hit = await cache?.match(cacheKey).catch(() => undefined);
++  if (hit) return hit;
++  const env = await workerEnv(), bucket = (env["AIRPORT_DIAGRAMS"] ?? null) as R2Like | null, r2Key = `diagrams/v1/${icao}.json`;
++  if (bucket) {
++    try {
++      const obj = await bucket.get(r2Key);
++      if (obj) {
++        const stored = JSON.parse(await obj.text()) as { exp?: number; d?: { src?: string } };
++        if (stored.d && (typeof stored.exp !== "number" || stored.exp > Date.now())) {
++          const res = new Response(JSON.stringify(stored.d), { headers: headers(stored.d.src === "osm" ? 90 * 86_400 : 7 * 86_400, "r2") });
++          await cache?.put(cacheKey, res.clone()).catch(() => undefined);
++          return res;
++        }
++      }
++    } catch { /* unreadable object → re-bake */ }
++  }
++  let job = inflight.get(icao);
++  if (!job) {
++    job = bakeDiagram({ anchor: anchorFromCatalogue, overpass: overpassRequest }, icao).finally(() => inflight.delete(icao));
++    inflight.set(icao, job);
++  }
++  const result = await job;
++  const res = new Response(JSON.stringify(result.body), { status: result.status, headers: headers(result.cacheSeconds, "baked") });
++  if (result.persist && bucket) {
++    const d = result.body as { src?: string };
++    await bucket.put(r2Key, JSON.stringify({ exp: d.src === "osm" ? undefined : Date.now() + 30 * 86_400_000, d: result.body }), { httpMetadata: { contentType: "application/json" } }).catch(() => undefined);
++  }
++  await cache?.put(cacheKey, res.clone()).catch(() => undefined);
++  return res;
++}
+diff --git a/src/lib/airport-diagram.test.ts b/src/lib/airport-diagram.test.ts
+new file mode 100644
+index 0000000..68f9d8c
+--- /dev/null
++++ b/src/lib/airport-diagram.test.ts
+@@ -0,0 +1,60 @@
++import { describe, expect, it } from "vitest";
++import { DIAGRAM_TTL, diagramView, isDiagram, niceScale, readCachedDiagram, runwayTitle, schematicDiagram, writeCachedDiagram, type StorageLike } from "./airport-diagram";
++import type { Diagram } from "./airport-diagram-geo";
++
++const mem = (): StorageLike & { data: Map<string, string> } => { const data = new Map<string, string>(); return { data, getItem: k => data.get(k) ?? null, setItem: (k, v) => { data.set(k, v); }, removeItem: k => { data.delete(k); } }; };
++const osm = (icao: string): Diagram => ({ v: 1, icao, src: "osm", baked_at: "2026-12-10", bbox: [-1500, -200, 1500, 200], rwy: [{ ref: "10/28", ends: ["10", "28"], a: [-1500, 0, 1500, 0], w: 60, l: 3000, s: "asphalt" }], twy: [], apr: [], heli: [], n: { twy: 3, gate: 1, stand: 2 } });
++
++describe("schematic fallback", () => {
++  it("draws the catalogue runway to scale, west–east, with a surface hint", () => {
++    const d = schematicDiagram({ icao: "EPXX", size: 2, longest_runway_ft: 3000, runway_surface: "grass" });
++    expect(d.src).toBe("schematic"); expect(isDiagram(d)).toBe(true);
++    expect(d.rwy[0]).toMatchObject({ l: 914, w: 18, s: "grass", a: [-457, 0, 457, 0] });
++    expect(runwayTitle(d.rwy[0]!)).toBe("RWY");
++  });
++  it("copes with missing catalogue data and water aerodromes", () => {
++    expect(schematicDiagram({ icao: "ZZZZ" }).rwy[0]!.l).toBeGreaterThan(1000);
++    expect(schematicDiagram({ icao: "ZZZZ", has_water: true, size: 1 }).rwy[0]!.s).toBe("water");
++  });
++});
++
++describe("localStorage cache", () => {
++  const T0 = 1_800_000_000_000;
++  it("round-trips, honours the 90-day TTL and removes corrupt entries", () => {
++    const s = mem();
++    writeCachedDiagram("enva", osm("ENVA"), T0, s);
++    expect(readCachedDiagram("ENVA", T0 + 1000, s)?.icao).toBe("ENVA");
++    expect(readCachedDiagram("ENVA", T0 + DIAGRAM_TTL.osm - 1, s)).not.toBeNull();
++    expect(readCachedDiagram("ENVA", T0 + DIAGRAM_TTL.osm + 1, s)).toBeNull();
++    expect(s.data.has("ss:apd:v1:ENVA")).toBe(false);
++    s.setItem("ss:apd:v1:BAD", "{not json"); expect(readCachedDiagram("BAD", T0, s)).toBeNull(); expect(s.data.has("ss:apd:v1:BAD")).toBe(false);
++    s.setItem("ss:apd:v1:ODD", JSON.stringify({ exp: T0 + 5, d: { v: 2 } })); expect(readCachedDiagram("ODD", T0, s)).toBeNull();
++  });
++  it("keeps at most 40 airports, evicting the oldest, and never stores the schematic", () => {
++    const s = mem();
++    for (let i = 0; i < 45; i++) writeCachedDiagram(`A${String(i).padStart(3, "0")}`, osm(`A${i}`), T0 + i, s);
++    expect(JSON.parse(s.data.get("ss:apd:v1:idx")!)).toHaveLength(40);
++    expect(readCachedDiagram("A000", T0 + 100, s)).toBeNull();
++    expect(readCachedDiagram("A044", T0 + 100, s)).not.toBeNull();
++    writeCachedDiagram("EPXX", schematicDiagram({ icao: "EPXX" }), T0, s);
++    expect(s.data.has("ss:apd:v1:EPXX")).toBe(false);
++  });
++  it("survives a full quota and a missing storage", () => {
++    const full = mem(); let n = 0; const setItem = full.setItem; full.setItem = (k, v) => { if (k.endsWith(":idx") || n++ < 3) setItem(k, v); else if (n++ > 5) setItem(k, v); else throw new Error("QuotaExceededError"); };
++    expect(() => { for (let i = 0; i < 6; i++) writeCachedDiagram(`B${i}`, osm(`B${i}`), T0, full); }).not.toThrow();
++    expect(readCachedDiagram("ENVA", T0, null)).toBeNull();
++    expect(() => writeCachedDiagram("ENVA", osm("ENVA"), T0, null)).not.toThrow();
++  });
++});
++
++describe("view helpers", () => {
++  it("frames the bbox in a square window with a floor", () => {
++    expect(diagramView(osm("X"))).toMatchObject({ cx: 0, cy: 0 }); expect(diagramView(osm("X")).half).toBeCloseTo(1500 * 1.14 + 120, 5);
++    expect(diagramView(schematicDiagram({ icao: "S", longest_runway_ft: 600 })).half).toBe(700);
++  });
++  it("picks a readable scale bar", () => {
++    expect(niceScale(4000)).toEqual({ meters: 1000, label: "1 KM" });
++    expect(niceScale(1500)).toEqual({ meters: 250, label: "250 M" });
++    expect(niceScale(30)).toEqual({ meters: 100, label: "100 M" });
++  });
++});
+diff --git a/src/lib/airport-diagram.ts b/src/lib/airport-diagram.ts
+new file mode 100644
+index 0000000..32db482
+--- /dev/null
++++ b/src/lib/airport-diagram.ts
+@@ -0,0 +1,84 @@
++// CR-44 — client side of the Airport Diagram: schematic fallback, localStorage LRU cache (90 days) and the TanStack query.
++// No polling: the diagram is immutable once baked (staleTime Infinity) and read from localStorage before any network call.
++import { queryOptions } from "@tanstack/react-query";
++import { FT_TO_M, type Diagram } from "./airport-diagram-geo";
++export type { Diagram, DiagramRunway, DiagramTaxiway } from "./airport-diagram-geo";
++
++export type DiagramAirport = {
++  icao: string; name?: string | null; size?: number | null; elevation_ft?: number | null;
++  longest_runway_ft?: number | null; longest_paved_ft?: number | null; longest_unpaved_ft?: number | null;
++  runway_surface?: string | null; has_water?: boolean | null;
++};
++
++const DAY = 86_400_000;
++export const DIAGRAM_TTL = { osm: 90 * DAY, empty: 7 * DAY, none: 3_600_000 } as const;
++const PREFIX = "ss:apd:v1:", INDEX_KEY = `${PREFIX}idx`, MAX_ENTRIES = 40;
++export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
++const browserStorage = (): StorageLike | null => { try { return typeof window === "undefined" ? null : window.localStorage; } catch { return null; } };
++
++export function isDiagram(x: unknown): x is Diagram {
++  const d = x as Diagram | null;
++  return Boolean(d && typeof d === "object" && d.v === 1 && typeof d.icao === "string" && Array.isArray(d.rwy) && Array.isArray(d.twy) && Array.isArray(d.apr) && Array.isArray(d.heli)
++    && Array.isArray(d.bbox) && d.bbox.length === 4 && d.n && typeof d.n.twy === "number" && (d.src === "osm" || d.src === "empty" || d.src === "none" || d.src === "schematic"));
++}
++const readIndex = (s: StorageLike): string[] => { try { const v = JSON.parse(s.getItem(INDEX_KEY) ?? "[]"); return Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : []; } catch { return []; } };
++
++/** Reads a cached diagram; expired or corrupt entries are removed. */
++export function readCachedDiagram(icao: string, now = Date.now(), storage: StorageLike | null = browserStorage()): Diagram | null {
++  if (!storage) return null;
++  const key = PREFIX + icao.toUpperCase();
++  try {
++    const raw = storage.getItem(key);
++    if (!raw) return null;
++    const v = JSON.parse(raw) as { exp?: number; d?: unknown };
++    if (typeof v.exp !== "number" || v.exp <= now || !isDiagram(v.d)) { storage.removeItem(key); return null; }
++    return v.d;
++  } catch { try { storage.removeItem(key); } catch { /* ignore */ } return null; }
++}
++/** Stores a diagram and keeps at most 40 airports (least recently written evicted first). */
++export function writeCachedDiagram(icao: string, d: Diagram, now = Date.now(), storage: StorageLike | null = browserStorage()): void {
++  if (!storage || d.src === "schematic") return;
++  const code = icao.toUpperCase(), key = PREFIX + code, value = JSON.stringify({ exp: now + DIAGRAM_TTL[d.src], d });
++  const idx = readIndex(storage).filter(k => k !== code);
++  while (idx.length >= MAX_ENTRIES) { const old = idx.shift()!; try { storage.removeItem(PREFIX + old); } catch { /* ignore */ } }
++  try { storage.setItem(key, value); }
++  catch { // quota: drop the oldest half once and retry
++    for (const old of idx.splice(0, Math.ceil(idx.length / 2))) { try { storage.removeItem(PREFIX + old); } catch { /* ignore */ } }
++    try { storage.setItem(key, value); } catch { return; }
++  }
++  idx.push(code);
++  try { storage.setItem(INDEX_KEY, JSON.stringify(idx)); } catch { /* index is best effort */ }
++}
++
++/** Schematic runway from the airports catalogue (no OSM data / small airfield / error). Orientation is unknown, so it is drawn west–east. */
++export function schematicDiagram(a: DiagramAirport): Diagram {
++  const size = a.size ?? 3, ft = a.longest_runway_ft ?? a.longest_paved_ft ?? a.longest_unpaved_ft ?? (size <= 1 ? 2000 : size === 2 ? 3000 : size === 3 ? 5000 : 8000);
++  const l = Math.max(150, Math.round(ft * FT_TO_M)), w = size <= 2 ? 18 : size === 3 ? 30 : 45, half = Math.round(l / 2);
++  const surface = a.has_water ? "water" : a.runway_surface ?? (a.longest_paved_ft ? "asphalt" : null);
++  return { v: 1, icao: a.icao, src: "schematic", bbox: [-half, -Math.round(l * 0.12), half, Math.round(l * 0.12)], rwy: [{ ref: null, ends: [null, null], a: [-half, 0, half, 0], w, l, s: surface }], twy: [], apr: [], heli: [], n: { twy: 0, gate: 0, stand: 0 } };
++}
++
++/** Square view window in metres: centre + half-size, with padding and a floor so a tiny strip is not blown up. */
++export function diagramView(d: Diagram): { cx: number; cy: number; half: number } {
++  const [x0, y0, x1, y1] = d.bbox;
++  return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, half: Math.max(700, (Math.max(x1 - x0, y1 - y0) / 2) * 1.14 + 120) };
++}
++export function niceScale(viewWidthM: number): { meters: number; label: string } {
++  const steps = [100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000], target = viewWidthM * 0.3;
++  const meters = [...steps].reverse().find(s => s <= target) ?? 100;
++  return { meters, label: meters >= 1000 ? `${meters / 1000} KM` : `${meters} M` };
++}
++export const runwayTitle = (r: Diagram["rwy"][number]) => r.ends[0] && r.ends[1] ? `${r.ends[0]}-${r.ends[1]}` : r.ref ?? "RWY";
++
++export async function fetchDiagram(icao: string, fetchImpl: typeof fetch = fetch): Promise<Diagram> {
++  const res = await fetchImpl(`/api/public/airport-diagram/${encodeURIComponent(icao.toUpperCase())}`, { headers: { accept: "application/json" } });
++  if (!res.ok) throw new Error(`Airport diagram unavailable (${res.status})`);
++  const d: unknown = await res.json();
++  if (!isDiagram(d)) throw new Error("Airport diagram has an unexpected shape");
++  return d;
++}
++export const airportDiagramQuery = (icao: string) => queryOptions({
++  queryKey: ["airport-diagram", icao.toUpperCase(), 1],
++  staleTime: Infinity, gcTime: DAY, retry: 1, refetchInterval: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
++  queryFn: async () => { const cached = readCachedDiagram(icao); if (cached) return cached; const d = await fetchDiagram(icao); writeCachedDiagram(icao, d); return d; },
++});
+diff --git a/src/lib/airport-traffic.functions.ts b/src/lib/airport-traffic.functions.ts
+new file mode 100644
+index 0000000..6eef421
+--- /dev/null
++++ b/src/lib/airport-traffic.functions.ts
+@@ -0,0 +1,12 @@
++import { createServerFn } from "@tanstack/react-start";
++import { z } from "zod";
++import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
++import type { AirportTraffic } from "./airport-traffic";
++
++export const getAirportTraffic = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
++  .inputValidator(z.object({ icao: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,6}$/) }))
++  .handler(async ({ data, context }) => {
++    const { data: result, error } = await context.supabase.rpc("airport_traffic_summary", { p_icao: data.icao, p_days: 30 });
++    if (error) throw new Error(error.message);
++    return result as unknown as AirportTraffic;
++  });
+diff --git a/src/lib/airport-traffic.ts b/src/lib/airport-traffic.ts
+new file mode 100644
+index 0000000..48d9f5b
+--- /dev/null
++++ b/src/lib/airport-traffic.ts
+@@ -0,0 +1,20 @@
++// CR-44 — Traffic section of the Airport panel. One tiny RPC (≤ ~25 rows in one jsonb), loaded only when the section is expanded.
++import { queryOptions } from "@tanstack/react-query";
++import { getAirportTraffic } from "./airport-traffic.functions";
++
++export type AirportTraffic = {
++  icao: string; days: number; total: number;
++  operators: { name: string; code: string | null; flights: number }[]; operators_distinct: number; operators_other: number;
++  types: { manufacturer: string; model: string; flights: number }[]; types_distinct: number; types_other: number;
++  fbos: { name: string; code: string | null; base_type: "MAIN" | "SATELLITE"; fuel: boolean; maintenance: boolean }[];
++};
++export const airportTrafficQuery = (icao: string, enabled: boolean) => queryOptions({
++  queryKey: ["airport-traffic", icao.toUpperCase()], enabled,
++  staleTime: 15 * 60_000, gcTime: 30 * 60_000, retry: false, refetchInterval: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
++  queryFn: () => getAirportTraffic({ data: { icao } }),
++});
++/** Donut/legend rows: top entries + "Other" (shares are of all counted flights; never negative). */
++export function shareRows<T extends { flights: number }>(top: T[], other: number, total: number) {
++  const rows = top.map(r => ({ ...r, pct: total > 0 ? Math.round((r.flights / total) * 100) : 0 }));
++  return other > 0 ? [...rows, { name: "Other", flights: other, pct: total > 0 ? Math.max(0, Math.round((other / total) * 100)) : 0, other: true as const }] : rows;
++}
+diff --git a/src/lib/bases-rules.test.ts b/src/lib/bases-rules.test.ts
+index 65f49a6..8bf556e 100644
+--- a/src/lib/bases-rules.test.ts
++++ b/src/lib/bases-rules.test.ts
+@@ -35,3 +35,33 @@ describe("CR-46 decommission countdown and actions", () => {
+     expect(baseActionSchema.safeParse({ action: "relocate", airport: "" }).success).toBe(false);
+   });
+ });
++
++import { hqRelocationBlock, hqRelocationHint } from "./bases-rules";
++describe("CR-44/46 HQ relocation hints", () => {
++  const NOW = Date.parse("2026-12-10T12:00:00Z");
++  const ok = { invest: true, vacationStartsAt: null, vacationEndsAt: null, hqRelocatedAt: null, cooldownDays: 14, now: NOW };
++  const main = { airport_icao: "EPWA", base_type: "MAIN", decommission_requested_at: null };
++  const sat = (icao: string, closing = false) => ({ airport_icao: icao, base_type: "SATELLITE", decommission_requested_at: closing ? "2026-12-10T00:00:00Z" : null });
++  it("reports blockers in the same order as the SQL (vacation, finances, cooldown)", () => {
++    expect(hqRelocationBlock(ok)).toBeNull();
++    expect(hqRelocationBlock({ ...ok, invest: false, vacationStartsAt: "2026-12-01T00:00:00Z", vacationEndsAt: "2026-12-20T00:00:00Z" })?.kind).toBe("vacation");
++    expect(hqRelocationBlock({ ...ok, invest: false })?.kind).toBe("invest");
++    expect(hqRelocationBlock({ ...ok, vacationStartsAt: "2026-12-15T00:00:00Z", vacationEndsAt: "2026-12-20T00:00:00Z" })).toBeNull(); // not started yet
++    const cd = hqRelocationBlock({ ...ok, hqRelocatedAt: "2026-12-01T12:00:00Z" });
++    expect(cd?.kind).toBe("cooldown"); expect(cd?.reason).toContain("12/15/2026");
++    expect(hqRelocationBlock({ ...ok, hqRelocatedAt: "2026-11-26T12:00:00Z" })).toBeNull(); // exactly 14 days ago
++  });
++  it("tells a Main-only company to open a Satellite first", () => {
++    expect(hqRelocationHint(main, "EPWA", [main], null)).toBe("Open a Satellite FBO at your target airport first. HQ can only be relocated to an existing Satellite FBO.");
++    expect(hqRelocationHint(main, "EPWA", [main, sat("EPGD", true)], null)).toContain("being decommissioned");
++  });
++  it("explains the flow when satellites exist, and surfaces cooldown/finance blocks on HQ and targets", () => {
++    const bases = [main, sat("EPGD")], block = { kind: "cooldown" as const, reason: "cooldown text" };
++    expect(hqRelocationHint(main, "EPWA", bases, null)).toContain("Relocate HQ here");
++    expect(hqRelocationHint(main, "EPWA", bases, block)).toBe("cooldown text");
++    expect(hqRelocationHint(sat("EPGD"), "EPWA", bases, block)).toBe("cooldown text");
++    expect(hqRelocationHint(sat("EPGD"), "EPWA", bases, null)).toBeNull();
++    expect(hqRelocationHint(sat("EPGD", true), "EPWA", bases, null)).toContain("decommissioned");
++    expect(hqRelocationHint(sat("EPKK"), "EPKK", bases, block)).toBeNull(); // HQ moved onto a satellite airport: nothing to explain
++  });
++});
+diff --git a/src/lib/bases-rules.ts b/src/lib/bases-rules.ts
+index 346eb22..ea46c13 100644
+--- a/src/lib/bases-rules.ts
++++ b/src/lib/bases-rules.ts
+@@ -37,6 +37,30 @@ export const healthTone = { HEALTHY: "text-success", CONSTRAINED: "text-amber",
+ export function canOpenBase(type: "MAIN" | "SATELLITE", bases: { base_type: string }[]) {
+   return type === "MAIN" ? !bases.some(b => b.base_type === "MAIN") : bases.some(b => b.base_type === "MAIN") && bases.filter(b => b.base_type === "SATELLITE").length < 2;
+ }
++/** CR-46 / CR-44 UI: why HQ relocation is not available right now (mirrors the checks inside relocate_hq; the SQL stays the source of truth). */
++export type HqBlock = { kind: "vacation" | "invest" | "cooldown"; reason: string };
++export function hqRelocationBlock(i: { invest: boolean; vacationStartsAt: string | null; vacationEndsAt: string | null; hqRelocatedAt: string | null; cooldownDays: number; now: number }): HqBlock | null {
++  const onVacation = Boolean(i.vacationStartsAt && i.vacationEndsAt && new Date(i.vacationStartsAt).getTime() <= i.now && new Date(i.vacationEndsAt).getTime() > i.now);
++  if (onVacation) return { kind: "vacation", reason: "End your vacation before relocating your HQ." };
++  if (!i.invest) return { kind: "invest", reason: "Outstanding obligations: new investments, including an HQ relocation, are suspended until your finances recover." };
++  const ready = i.hqRelocatedAt ? new Date(i.hqRelocatedAt).getTime() + i.cooldownDays * 86_400_000 : 0;
++  if (ready > i.now) return { kind: "cooldown", reason: `HQ relocation cooldown: you can move your HQ again on ${new Date(ready).toLocaleDateString("en-US")}.` };
++  return null;
++}
++type HintBase = { airport_icao: string; base_type: string; decommission_requested_at: string | null };
++/** Amber explanation shown on a base card; null when nothing blocks (or nothing needs explaining). */
++export function hqRelocationHint(base: HintBase, hqIcao: string | null | undefined, bases: HintBase[], block: HqBlock | null): string | null {
++  const isHq = base.airport_icao === hqIcao;
++  if (isHq) {
++    if (base.base_type !== "MAIN") return null;
++    const targets = bases.filter(b => b.base_type === "SATELLITE" && !b.decommission_requested_at);
++    if (targets.length === 0) return bases.some(b => b.base_type === "SATELLITE") ? "Your only Satellite FBO is being decommissioned. HQ can only be relocated to an existing Satellite FBO, so open another Satellite at your target airport first." : "Open a Satellite FBO at your target airport first. HQ can only be relocated to an existing Satellite FBO.";
++    return block ? block.reason : "To move your HQ, use “Relocate HQ here” on one of your Satellite FBOs.";
++  }
++  if (base.decommission_requested_at) return "This base is being decommissioned, so HQ cannot be moved here. Cancel the closure first.";
++  return block ? block.reason : null;
++}
++
+ export function canInvest(status: FinancialHealth["status"]) { return status === "HEALTHY" || status === "CONSTRAINED"; }
+ /** FBO base setup/upkeep multiplier for an airport size (1–7); Size 3 is the 1.00 baseline. Mirrors SQL fob_size_multiplier. */
+ export function fboSizeMultiplier(multipliers: unknown, size: number | null | undefined): number {
+diff --git a/src/lib/bases.functions.ts b/src/lib/bases.functions.ts
+index a08f577..7305734 100644
+--- a/src/lib/bases.functions.ts
++++ b/src/lib/bases.functions.ts
+@@ -6,7 +6,7 @@ export const getBases = createServerFn({ method: "POST" }).middleware([requireSu
+   const db = context.supabase;
+   const sync = await db.rpc("process_due_obligations");
+   if (sync.error) throw new Error(sync.error.message);
+-  const [bases, health] = await Promise.all([db.from("company_fobs").select("id, airport_icao, base_type, has_fuel_contract, has_handling_desk, has_maintenance_bay, created_at, next_payment_due, decommission_requested_at, decommission_effective_at, airport:airports(icao, name, size)").is("closed_at", null).order("created_at").limit(10), db.rpc("company_financial_health")]);
++  const [bases, health] = await Promise.all([db.from("company_fobs").select("id, airport_icao, base_type, has_fuel_contract, has_handling_desk, has_maintenance_bay, created_at, next_payment_due, decommission_requested_at, decommission_effective_at, airport:airports(icao, name, size, elevation_ft, longest_runway_ft, longest_paved_ft, longest_unpaved_ft, runway_surface, has_water)").is("closed_at", null).order("created_at").limit(10), db.rpc("company_financial_health")]);
+   if (bases.error) throw new Error(bases.error.message);
+   if (health.error) throw new Error(health.error.message);
+   return { bases: bases.data, health: health.data as unknown as FinancialHealth | null };
+diff --git a/src/lib/cr44-airport-diagram-sql.test.ts b/src/lib/cr44-airport-diagram-sql.test.ts
+new file mode 100644
+index 0000000..bbab6f2
+--- /dev/null
++++ b/src/lib/cr44-airport-diagram-sql.test.ts
+@@ -0,0 +1,102 @@
++// @vitest-environment node
++// CR-44 — docs/sql/0130_cr44_airport_diagram.sql on a minimal PGlite schema (anchor eligibility, traffic aggregate, grants, replay).
++import { PGlite } from "@electric-sql/pglite";
++import { readFileSync } from "node:fs";
++import { afterAll, beforeAll, describe, expect, it } from "vitest";
++
++const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
++const U = id(1), CA = id(11), CB = id(12), CC = id(13), CP = id(14), CD = id(15), CE = id(16), CF = id(17);
++const migration = readFileSync("docs/sql/0130_cr44_airport_diagram.sql", "utf8");
++let db: PGlite;
++// eslint-disable-next-line @typescript-eslint/no-explicit-any
++const one = async (q: string): Promise<any> => (await db.query(q)).rows[0];
++const as = (u: string | null) => db.query("SELECT set_config('test.user',$1,false)", [u ?? ""]);
++let n = 0;
++const flight = (company: string, ac: string, from: string, to: string, status = "COMPLETED", daysAgo = 1) =>
++  `INSERT INTO flights(id,company_id,aircraft_id,status,origin_icao,destination_icao,completed_at) VALUES ('${id(1000 + n++)}','${company}','${ac}','${status}','${from}','${to}', now() - interval '${daysAgo} days');`;
++
++beforeAll(async () => {
++  db = new PGlite();
++  await db.exec(`
++    CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE SCHEMA auth;
++    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.user',true),'')::uuid $$;
++    GRANT USAGE ON SCHEMA public TO anon, authenticated;
++    CREATE TABLE airports(icao text PRIMARY KEY, name text, lat double precision, lon double precision, size int, elevation_ft int, longest_runway_ft int, longest_paved_ft int, longest_unpaved_ft int, runway_surface text, has_water boolean DEFAULT false);
++    CREATE TABLE companies(id uuid PRIMARY KEY, user_id uuid, name text, icao_code text, is_personal boolean DEFAULT false);
++    CREATE TABLE company_fobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, airport_icao text, base_type text, closed_at timestamptz, created_at timestamptz DEFAULT now(), has_fuel_contract boolean DEFAULT false, has_maintenance_bay boolean DEFAULT false);
++    CREATE TABLE aircraft_types(id text PRIMARY KEY, manufacturer text, model text);
++    CREATE TABLE fleet_aircraft(id uuid PRIMARY KEY, company_id uuid, aircraft_type_id text);
++    CREATE TABLE flights(id uuid PRIMARY KEY, company_id uuid, aircraft_id uuid, status text, origin_icao text, destination_icao text, completed_at timestamptz);
++    INSERT INTO airports(icao,name,lat,lon,size,elevation_ft,longest_runway_ft,runway_surface) VALUES ('ENVA','Trondheim',63.457,10.924,5,56,9022,'asphalt'),('ENGM','Oslo',60.19,11.1,6,681,11811,'asphalt'),('ENBR','Bergen',60.29,5.22,5,170,9800,'asphalt'),('EPXX','Strip',50,20,1,300,2000,'grass');
++    INSERT INTO companies(id,user_id,name,icao_code,is_personal) VALUES
++      ('${CA}','${U}','Alpha Air','ALP',false),('${CB}','${U}','Beta Wings','BET',false),('${CC}','${U}','Gamma','GAM',false),('${CD}','${U}','Delta','DEL',false),('${CE}','${U}','Echo','ECH',false),('${CF}','${U}','Foxtrot','FOX',false),('${CP}','${U}','Private Co','PRV',true);
++    INSERT INTO aircraft_types VALUES ('T-B38M','Boeing','737 MAX 8'),('T-A21N','Airbus','A321neo'),('T-C172','Cessna','172');
++    INSERT INTO fleet_aircraft VALUES ('${id(21)}','${CA}','T-B38M'),('${id(22)}','${CB}','T-A21N'),('${id(23)}','${CP}','T-C172');
++    INSERT INTO company_fobs(company_id,airport_icao,base_type,has_fuel_contract) VALUES ('${CA}','ENVA','MAIN',true),('${CB}','ENVA','SATELLITE',false),('${CP}','ENVA','SATELLITE',false);
++    INSERT INTO company_fobs(company_id,airport_icao,base_type,closed_at) VALUES ('${CC}','ENBR','SATELLITE',now());
++  `);
++  await db.exec(migration); await db.exec(migration); // replayable
++  await db.exec([
++    flight(CA, id(21), "ENVA", "ENGM"), flight(CA, id(21), "ENGM", "ENVA"), flight(CA, id(21), "ENVA", "ENVA"), // A→A counts once
++    flight(CB, id(22), "ENBR", "ENVA"), flight(CB, id(22), "ENBR", "ENVA", "COMPLETED", 40), // outside 30 days
++    flight(CB, id(22), "ENBR", "ENVA", "EN_ROUTE"), flight(CB, id(22), "ENBR", "ENVA", "CANCELLED"),
++    flight(CP, id(23), "ENVA", "ENGM"),
++    flight(CA, id(21), "ENGM", "ENBR"), // unrelated airport
++  ].join("\n"));
++}, 60_000);
++afterAll(() => db.close());
++
++describe("airport_diagram_anchor", () => {
++  it("returns catalogue data and flags airports hosting an active FBO", async () => {
++    const a = (await one("SELECT airport_diagram_anchor('enva') a")).a;
++    expect(a).toMatchObject({ icao: "ENVA", lat: 63.457, lon: 10.924, size: 5, elevation_ft: 56, longest_runway_ft: 9022, runway_surface: "asphalt", eligible: true });
++    expect(Object.keys(a).sort()).toEqual(["elevation_ft", "eligible", "has_water", "icao", "lat", "lon", "longest_paved_ft", "longest_runway_ft", "longest_unpaved_ft", "name", "runway_surface", "size"]);
++    expect((await one("SELECT airport_diagram_anchor('ENGM') a")).a.eligible).toBe(false);
++    expect((await one("SELECT airport_diagram_anchor('ENBR') a")).a.eligible).toBe(false); // only a closed FBO
++  });
++  it("is null for unknown or malformed codes and callable by anon", async () => {
++    expect((await one("SELECT airport_diagram_anchor('ZZZZ') a")).a).toBeNull();
++    expect((await one("SELECT airport_diagram_anchor('EN VA;--') a")).a).toBeNull();
++    await db.exec("SET ROLE anon");
++    try { expect((await one("SELECT airport_diagram_anchor('EPXX') a")).a.icao).toBe("EPXX"); } finally { await db.exec("RESET ROLE"); }
++  });
++});
++
++describe("airport_traffic_summary", () => {
++  it("requires a signed-in user and a sane code, and is closed to anon", async () => {
++    await as(null);
++    await expect(db.query("SELECT airport_traffic_summary('ENVA')")).rejects.toThrow(/Authentication required/);
++    await as(U);
++    await expect(db.query("SELECT airport_traffic_summary('E N')")).rejects.toThrow(/Invalid airport code/);
++    await db.exec("SET ROLE anon");
++    try { await expect(db.query("SELECT airport_traffic_summary('ENVA')")).rejects.toThrow(/permission denied/); } finally { await db.exec("RESET ROLE"); }
++  });
++  it("counts each settled flight once inside the window; other statuses and old flights do not count", async () => {
++    await as(U);
++    const t = (await one("SELECT airport_traffic_summary('ENVA') t")).t;
++    // CA: ENVA→ENGM, ENGM→ENVA, ENVA→ENVA (3) + CB: ENBR→ENVA (1) + CP: ENVA→ENGM (1) = 5
++    expect(t).toMatchObject({ icao: "ENVA", days: 30, total: 5, operators_distinct: 2 });
++    expect(t.operators).toEqual([{ name: "Alpha Air", code: "ALP", flights: 3 }, { name: "Beta Wings", code: "BET", flights: 1 }]);
++    expect(t.operators_other).toBe(1); // the personal company's flight
++  });
++  it("aggregates aircraft types, including personal-company aircraft, and lists active non-personal FBOs only", async () => {
++    await as(U);
++    const t = (await one("SELECT airport_traffic_summary('ENVA') t")).t;
++    expect(t.types).toEqual([{ manufacturer: "Boeing", model: "737 MAX 8", flights: 3 }, { manufacturer: "Cessna", model: "172", flights: 1 }, { manufacturer: "Airbus", model: "A321neo", flights: 1 }]);
++    expect(t.types_distinct).toBe(3); expect(t.types_other).toBe(0);
++    expect(t.fbos).toEqual([{ name: "Alpha Air", code: "ALP", base_type: "MAIN", fuel: true, maintenance: false }, { name: "Beta Wings", code: "BET", base_type: "SATELLITE", fuel: false, maintenance: false }]);
++    expect(JSON.stringify(t)).not.toMatch(new RegExp(`${CA}|${CB}|${U}`)); // no company/user ids leak
++  });
++  it("caps lists at five and moves the rest to Other; empty airports give zeros", async () => {
++    await as(U);
++    await db.exec([CC, CD, CE, CF].map((c, i) => `INSERT INTO fleet_aircraft VALUES ('${id(30 + i)}','${c}','T-C172');` + flight(c, id(30 + i), "EPXX", "ENGM")).join("\n") + flight(CB, id(22), "EPXX", "ENGM"));
++    const t = (await one("SELECT airport_traffic_summary('ENGM') t")).t;
++    expect(t.operators).toHaveLength(5); expect(t.operators_distinct).toBe(6);
++    const shown = t.operators.reduce((s: number, o: { flights: number }) => s + o.flights, 0);
++    expect(shown + t.operators_other).toBe(t.total);
++    const empty = (await one("SELECT airport_traffic_summary('EPXX') t")).t;
++    expect(empty.total).toBe(5); // 5 new flights departed EPXX
++    expect((await one("SELECT airport_traffic_summary('ENBR') t")).t).toMatchObject({ total: 2, fbos: [] }); // closed FBO is not listed
++    expect(Number((await one("SELECT airport_traffic_summary('ENVA', 9999) t")).t.days)).toBe(90); // window is clamped
++  });
++});
+diff --git a/src/routeTree.gen.ts b/src/routeTree.gen.ts
+index d8e8fd5..fe4e7e6 100644
+--- a/src/routeTree.gen.ts
++++ b/src/routeTree.gen.ts
+@@ -31,6 +31,7 @@ import { Route as ApiPublicAcarsActiveRouteImport } from './routes/api/public/ac
+ import { Route as ApiPublicAcarsConnectRouteImport } from './routes/api/public/acars/connect'
+ import { Route as ApiPublicAcarsPirepRouteImport } from './routes/api/public/acars/pirep'
+ import { Route as ApiPublicAcarsPositionRouteImport } from './routes/api/public/acars/position'
++import { Route as ApiPublicAirportDiagramIcaoRouteImport } from './routes/api/public/airport-diagram.$icao'
+ 
+ const IndexRoute = IndexRouteImport.update({
+   id: '/',
+@@ -142,6 +143,12 @@ const ApiPublicAcarsPositionRoute = ApiPublicAcarsPositionRouteImport.update({
+   path: '/api/public/acars/position',
+   getParentRoute: () => rootRouteImport,
+ } as any)
++const ApiPublicAirportDiagramIcaoRoute =
++  ApiPublicAirportDiagramIcaoRouteImport.update({
++    id: '/api/public/airport-diagram/$icao',
++    path: '/api/public/airport-diagram/$icao',
++    getParentRoute: () => rootRouteImport,
++  } as any)
+ 
+ export interface FileRoutesByFullPath {
+   '/': typeof IndexRoute
+@@ -165,6 +172,7 @@ export interface FileRoutesByFullPath {
+   '/api/public/acars/connect': typeof ApiPublicAcarsConnectRoute
+   '/api/public/acars/pirep': typeof ApiPublicAcarsPirepRoute
+   '/api/public/acars/position': typeof ApiPublicAcarsPositionRoute
++  '/api/public/airport-diagram/$icao': typeof ApiPublicAirportDiagramIcaoRoute
+ }
+ export interface FileRoutesByTo {
+   '/': typeof IndexRoute
+@@ -188,6 +196,7 @@ export interface FileRoutesByTo {
+   '/api/public/acars/connect': typeof ApiPublicAcarsConnectRoute
+   '/api/public/acars/pirep': typeof ApiPublicAcarsPirepRoute
+   '/api/public/acars/position': typeof ApiPublicAcarsPositionRoute
++  '/api/public/airport-diagram/$icao': typeof ApiPublicAirportDiagramIcaoRoute
+ }
+ export interface FileRoutesById {
+   __root__: typeof rootRouteImport
+@@ -213,6 +222,7 @@ export interface FileRoutesById {
+   '/api/public/acars/connect': typeof ApiPublicAcarsConnectRoute
+   '/api/public/acars/pirep': typeof ApiPublicAcarsPirepRoute
+   '/api/public/acars/position': typeof ApiPublicAcarsPositionRoute
++  '/api/public/airport-diagram/$icao': typeof ApiPublicAirportDiagramIcaoRoute
+ }
+ export interface FileRouteTypes {
+   fileRoutesByFullPath: FileRoutesByFullPath
+@@ -238,6 +248,7 @@ export interface FileRouteTypes {
+     | '/api/public/acars/connect'
+     | '/api/public/acars/pirep'
+     | '/api/public/acars/position'
++    | '/api/public/airport-diagram/$icao'
+   fileRoutesByTo: FileRoutesByTo
+   to:
+     | '/'
+@@ -261,6 +272,7 @@ export interface FileRouteTypes {
+     | '/api/public/acars/connect'
+     | '/api/public/acars/pirep'
+     | '/api/public/acars/position'
++    | '/api/public/airport-diagram/$icao'
+   id:
+     | '__root__'
+     | '/'
+@@ -285,6 +297,7 @@ export interface FileRouteTypes {
+     | '/api/public/acars/connect'
+     | '/api/public/acars/pirep'
+     | '/api/public/acars/position'
++    | '/api/public/airport-diagram/$icao'
+   fileRoutesById: FileRoutesById
+ }
+ export interface RootRouteChildren {
+@@ -296,6 +309,7 @@ export interface RootRouteChildren {
+   ApiPublicAcarsConnectRoute: typeof ApiPublicAcarsConnectRoute
+   ApiPublicAcarsPirepRoute: typeof ApiPublicAcarsPirepRoute
+   ApiPublicAcarsPositionRoute: typeof ApiPublicAcarsPositionRoute
++  ApiPublicAirportDiagramIcaoRoute: typeof ApiPublicAirportDiagramIcaoRoute
+ }
+ 
+ declare module '@tanstack/react-router' {
+@@ -454,6 +468,13 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof ApiPublicAcarsPositionRouteImport
+       parentRoute: typeof rootRouteImport
+     }
++    '/api/public/airport-diagram/$icao': {
++      id: '/api/public/airport-diagram/$icao'
++      path: '/api/public/airport-diagram/$icao'
++      fullPath: '/api/public/airport-diagram/$icao'
++      preLoaderRoute: typeof ApiPublicAirportDiagramIcaoRouteImport
++      parentRoute: typeof rootRouteImport
++    }
+   }
+ }
+ 
+@@ -503,6 +524,7 @@ const rootRouteChildren: RootRouteChildren = {
+   ApiPublicAcarsConnectRoute: ApiPublicAcarsConnectRoute,
+   ApiPublicAcarsPirepRoute: ApiPublicAcarsPirepRoute,
+   ApiPublicAcarsPositionRoute: ApiPublicAcarsPositionRoute,
++  ApiPublicAirportDiagramIcaoRoute: ApiPublicAirportDiagramIcaoRoute,
+ }
+ export const routeTree = rootRouteImport
+   ._addFileChildren(rootRouteChildren)
+diff --git a/src/routes/_authenticated/bases.tsx b/src/routes/_authenticated/bases.tsx
+index 17d227e..d7e89a4 100644
+--- a/src/routes/_authenticated/bases.tsx
++++ b/src/routes/_authenticated/bases.tsx
+@@ -3,7 +3,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
+ import { useQuery, useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
+ import { useServerFn } from "@tanstack/react-start";
+ import { useEffect, useState } from "react";
+-import { Landmark, Fuel, Wrench, Plus, Check, Home, Power, Undo2 } from "lucide-react";
++import { Landmark, Fuel, Wrench, Plus, Check, Home, Power, Undo2, Info } from "lucide-react";
+ import { toast } from "sonner";
+ import { AppShell } from "@/components/game/AppShell";
+ import { Button } from "@/components/ui/button";
+@@ -12,13 +12,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
+ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+ import { basesQuery } from "@/lib/bases";
+ import { baseAction, getBasePreview } from "@/lib/bases.functions";
+-import { canOpenBase, canInvest, fboScaledCost, decommissionMsLeft, formatCountdown, type DecommissionPreview, type RelocationPreview } from "@/lib/bases-rules";
++import { canOpenBase, canInvest, fboScaledCost, decommissionMsLeft, formatCountdown, hqRelocationBlock, hqRelocationHint, type DecommissionPreview, type RelocationPreview } from "@/lib/bases-rules";
+ import { companyQuery, economyQuery } from "@/lib/game";
+ import { useAirportSearch, MIN_SEARCH_CHARS } from "@/lib/airport-search";
+ import { RouteError } from "@/components/game/RouteError";
+ import { formatCr } from "@/lib/rules";
+ import { useVisibleTiers } from "@/lib/airport-tiers";
+ import { TierPills } from "@/components/game/TierPills";
++import { AirportPanel } from "@/components/game/AirportPanel";
+ 
+ export const Route = createFileRoute("/_authenticated/bases")({
+   loader: async ({ context }) => { const company = await context.queryClient.ensureQueryData(companyQuery); if (!company) throw redirect({ to: "/onboarding" }); await Promise.all([context.queryClient.ensureQueryData(basesQuery), context.queryClient.ensureQueryData(economyQuery)]); },
+@@ -33,6 +34,8 @@ function useMinuteClock(active: boolean) {
+   useEffect(() => { if (!active) return; setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, [active]);
+   return now;
+ }
++/** Amber explanation (same palette as other warnings) — always visible text, so it also works on touch screens. */
++function AmberHint({ children }: { children: React.ReactNode }) { return <p role="note" className="mt-3 flex items-start gap-2 rounded border border-amber/40 bg-amber/10 p-2 text-xs text-amber"><Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />{children}</p>; }
+ function Bases() {
+   const { data: company } = useSuspenseQuery(companyQuery);
+   const { data } = useSuspenseQuery(basesQuery);
+@@ -49,8 +52,11 @@ function Bases() {
+   const previewInput = confirmation?.action === "decommission" ? ({ kind: "decommission", base: confirmation.base } as const) : confirmation?.action === "relocate" ? ({ kind: "relocate", airport: confirmation.airport } as const) : null;
+   const preview = useQuery({ queryKey: ["base-preview", previewInput], enabled: previewInput !== null, staleTime: 60_000, gcTime: 120_000, refetchOnWindowFocus: false, refetchOnReconnect: false, refetchInterval: false, retry: false, queryFn: () => loadPreview({ data: previewInput! }) });
+   const hasMain = data.bases.some(b => b.base_type === "MAIN");
++  const [selectedId, setSelectedId] = useState<string | null>(null);
++  const selected = data.bases.find(b => b.id === selectedId) ?? data.bases.find(b => b.airport_icao === company?.home_base_icao) ?? data.bases.find(b => b.base_type === "MAIN") ?? data.bases[0];
+   const invest = data.health ? canInvest(data.health.status) : false;
+   const number = (key: string) => Number(rules[key] ?? 0);
++  const hqBlock = hqRelocationBlock({ invest, vacationStartsAt: company?.vacation_starts_at ?? null, vacationEndsAt: company?.vacation_ends_at ?? null, hqRelocatedAt: company?.hq_relocated_at ?? null, cooldownDays: Number(rules["hq_relocation_cooldown_days"] ?? 14), now });
+   const [airportSize, setAirportSize] = useState<number | null>(null);
+   const scaled = (key: string) => fboScaledCost(number(key), rules["fob_size_multipliers"], airportSize);
+   const [tiers, setTiers] = useVisibleTiers();
+@@ -65,24 +71,29 @@ function Bases() {
+     <div className="flex flex-wrap items-end justify-between gap-4"><div><p className="readout text-xs uppercase text-amber">Infrastructure · Company network</p><h1 className="mt-1 text-3xl font-semibold">Company bases</h1></div><span className="readout text-sm text-muted-foreground">{data.bases.filter(b => b.base_type === "MAIN").length} / 1 Main · {data.bases.filter(b => b.base_type === "SATELLITE").length} / 2 Satellite</span></div>
+     <div className="mt-5 flex flex-wrap gap-6 border-y border-border py-4 readout text-sm"><span>Cash {formatCr(data.health?.balance ?? 0)}</span><span>Weekly obligations {formatCr(data.health?.weekly_obligations ?? 0)}</span></div>
+     {!invest && <p role="alert" className="mt-4 text-destructive">Outstanding obligations · New investments suspended</p>}
+-    <section className="mt-7 grid gap-5 lg:grid-cols-3">
+-      {data.bases.map(b => { const weekly = number(`fob_${b.base_type.toLowerCase()}_upkeep`) + modules.reduce((sum, m) => sum + (b[m.flag] ? number(`fob_${m.key}_upkeep`) : 0), 0); return <article key={b.id} className="instrument p-5">
+-        <div className="flex items-center gap-3"><Landmark className="h-6 w-6 text-amber" /><div><p className="text-xs uppercase text-muted-foreground">{b.base_type} FBO</p><h2 className="readout text-xl text-primary">{b.airport_icao}</h2></div>{b.airport_icao === company?.home_base_icao && <span className="readout ml-auto rounded border border-primary px-2 py-0.5 text-xs text-primary">HQ</span>}</div><p className="mt-2 min-h-10 text-sm text-muted-foreground">{b.airport?.name}</p>
++    <section className="mt-7 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:items-start">
++      <div className="space-y-5">
++      {data.bases.map(b => { const weekly = number(`fob_${b.base_type.toLowerCase()}_upkeep`) + modules.reduce((sum, m) => sum + (b[m.flag] ? number(`fob_${m.key}_upkeep`) : 0), 0); return <article key={b.id} className={`instrument p-5 ${selected?.id === b.id ? "ring-1 ring-primary/60" : ""}`}>
++        <button type="button" aria-pressed={selected?.id === b.id} aria-label={`Show airport ${b.airport_icao}`} onClick={() => setSelectedId(b.id)} className="block w-full text-left"><div className="flex items-center gap-3"><Landmark className="h-6 w-6 text-amber" /><div><p className="text-xs uppercase text-muted-foreground">{b.base_type} FBO</p><h2 className="readout text-xl text-primary">{b.airport_icao}</h2></div>{b.airport_icao === company?.home_base_icao && <span className="readout ml-auto rounded border border-primary px-2 py-0.5 text-xs text-primary">HQ</span>}</div><p className="mt-2 min-h-10 text-sm text-muted-foreground">{b.airport?.name}</p></button>
+         <p className="mt-3 flex items-start gap-2 text-xs text-primary"><Check className="h-4 w-4 shrink-0" />Free ground handling (0 SC) at this airport</p>
+         <div className="mt-4 space-y-4">{modules.map(m => <div key={m.key} className="border-t border-border pt-3"><div className="flex items-center justify-between gap-2"><span className="flex items-center gap-2 text-sm"><m.icon className="h-4 w-4" />{m.label}</span>{b[m.flag] ? <Check aria-label="Installed" className="h-4 w-4 text-success" /> : <Button size="sm" variant="outline" disabled={busy || !invest || Boolean(b.decommission_requested_at) || (data.health?.balance ?? 0) < number(`fob_${m.key}_setup`)} onClick={() => setConfirmation({ action: "module", base: b.id, module: m.key })}><Plus className="h-3 w-3" />Install</Button>}</div><p className="mt-1 text-xs text-muted-foreground">{(number(`fob_${m.key}_discount`) * 100).toFixed(0)}% discount · {formatCr(number(`fob_${m.key}_upkeep`))}/week{!b[m.flag] && ` · ${formatCr(number(`fob_${m.key}_setup`))} setup`}</p></div>)}</div>
+         <p className="readout mt-5 border-t border-border pt-3 text-sm">{formatCr(weekly)} / week</p><p className="mt-1 text-xs text-muted-foreground">Next payment · {new Date(b.next_payment_due).toLocaleDateString("en-US")}</p>
+         {b.decommission_effective_at && <p role="status" className="mt-3 text-xs text-amber">Closing in {formatCountdown(decommissionMsLeft(b.decommission_effective_at, now) ?? 0)} · operating and paying upkeep until then</p>}
+         <div className="mt-4 flex flex-wrap gap-2">
+-          {b.airport_icao !== company?.home_base_icao && !b.decommission_requested_at && <Button size="sm" variant="outline" disabled={busy || !invest} onClick={() => setConfirmation({ action: "relocate", airport: b.airport_icao })}><Home className="h-3 w-3" />Make HQ</Button>}
+-          {b.base_type === "SATELLITE" && !b.decommission_requested_at && <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirmation({ action: "decommission", base: b.id })}><Power className="h-3 w-3" />Decommission</Button>}
++          {b.airport_icao !== company?.home_base_icao && !b.decommission_requested_at && <Button size="sm" variant="outline" disabled={busy || hqBlock !== null} onClick={() => setConfirmation({ action: "relocate", airport: b.airport_icao })}><Home className="h-3 w-3" />{b.base_type === "SATELLITE" ? "Relocate HQ here" : "Move HQ here"}</Button>}
++          {b.base_type === "SATELLITE" && !b.decommission_requested_at && <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirmation({ action: "decommission", base: b.id })}><Power className="h-3 w-3" />Schedule closure</Button>}
+           {b.decommission_requested_at && <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirmation({ action: "cancel_decommission", base: b.id })}><Undo2 className="h-3 w-3" />Cancel closure</Button>}
+         </div>
++        {(() => { const hint = hqRelocationHint(b, company?.home_base_icao, data.bases, hqBlock); return hint ? <AmberHint>{hint}</AmberHint> : null; })()}
+       </article>; })}
++      </div>
++      <div className="min-w-0 lg:sticky lg:top-4">{selected ? <AirportPanel key={selected.id} icao={selected.airport_icao} airport={selected.airport} baseType={selected.base_type} isHq={selected.airport_icao === company?.home_base_icao} /> : <div className="instrument p-5 text-sm text-muted-foreground">Open your first FBO below to see its airport diagram here.</div>}</div>
+     </section>
+     <section className="mt-8 border-y border-border py-5"><h2 className="text-lg font-semibold">Open an FBO</h2><div className="mt-4 grid items-end gap-4 sm:grid-cols-2"><label className="text-sm">Base type<Select value={type} onValueChange={v => setType(v === "MAIN" ? "MAIN" : "SATELLITE")}><SelectTrigger aria-label="Base type" className="mt-2"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="MAIN">Main FBO</SelectItem><SelectItem value="SATELLITE">Satellite FBO</SelectItem></SelectContent></Select></label><label className="text-sm">Airport search<Input aria-label="Search base airports" className="mt-2" placeholder="Type 2+ letters: ICAO, airport or city" value={filter} onChange={e => setFilter(e.target.value)} /></label></div>
+       <div className="mt-4"><TierPills tiers={tiers} onChange={setTiers} /></div><div className="mt-3 max-h-56 overflow-y-auto divide-y divide-border">{matches.map(a => <Button key={a.icao} variant="ghost" aria-pressed={airport === a.icao} className={`h-auto w-full justify-start gap-3 rounded-none py-3 whitespace-normal text-left ${airport === a.icao ? "bg-accent" : ""}`} onClick={() => { setAirport(a.icao); setAirportSize(a.size ?? null); }}><span className="readout text-primary">{a.icao}</span><span className="text-xs text-muted-foreground">{a.name}</span></Button>)}</div>
+       <div className="mt-5 flex flex-wrap items-center justify-between gap-4"><p className="readout text-sm">{airport || "Select airport"}{airportSize != null && ` (Size ${airportSize})`} · Setup {formatCr(scaled(`fob_${type.toLowerCase()}_setup`))} · {formatCr(scaled(`fob_${type.toLowerCase()}_upkeep`))}/week</p><Button disabled={busy || !invest || !airport || data.bases.some(b => b.airport_icao === airport) || !canOpenBase(type, data.bases) || (data.health?.balance ?? 0) < scaled(`fob_${type.toLowerCase()}_setup`)} onClick={() => setConfirmation({ action: "open", airport, type })}><Landmark className="h-4 w-4" />Open {type === "MAIN" ? "Main" : "Satellite"} FBO</Button></div>
+-      {!hasMain && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"><p className="text-xs text-muted-foreground">No Main FBO yet: you can still move your HQ (delivery point for new leases and rentals) to the selected airport.</p><Button variant="outline" disabled={busy || !invest || !airport || airport === company?.home_base_icao} onClick={() => setConfirmation({ action: "relocate", airport })}><Home className="h-4 w-4" />Relocate HQ to {airport || "…"}</Button></div>}
++      {!hasMain && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"><p className="text-xs text-muted-foreground">No Main FBO yet: you can still move your HQ (delivery point for new leases and rentals) to the selected airport.</p><Button variant="outline" disabled={busy || hqBlock !== null || !airport || airport === company?.home_base_icao} onClick={() => setConfirmation({ action: "relocate", airport })}><Home className="h-4 w-4" />Relocate HQ to {airport || "…"}</Button></div>}
++      {!hasMain && hqBlock && <AmberHint>{hqBlock.reason}</AmberHint>}
+     </section>
+     <Dialog open={Boolean(confirmation)} onOpenChange={open => { if (!open && !busy) setConfirmation(null); }}><DialogContent><DialogTitle>{confirmation?.action === "decommission" ? "Decommission Satellite FBO" : confirmation?.action === "cancel_decommission" ? "Cancel decommissioning" : confirmation?.action === "relocate" ? "Relocate HQ" : "Confirm base investment"}</DialogTitle>
+       <DialogDescription asChild><div className="space-y-3 text-sm text-muted-foreground">
+diff --git a/src/routes/api/public/airport-diagram.$icao.ts b/src/routes/api/public/airport-diagram.$icao.ts
+new file mode 100644
+index 0000000..fb402c9
+--- /dev/null
++++ b/src/routes/api/public/airport-diagram.$icao.ts
+@@ -0,0 +1,7 @@
++import { createFileRoute } from "@tanstack/react-router";
++import { serveAirportDiagram } from "@/lib/airport-diagram-serve.server";
++
++/** CR-44: public, cacheable Airport Diagram JSON (edge cache → R2 → one-time Overpass bake). No auth, no user data. */
++export const Route = createFileRoute("/api/public/airport-diagram/$icao")({
++  server: { handlers: { GET: async ({ request, params }) => serveAirportDiagram(request, params.icao) } },
++});
+diff --git a/wrangler.jsonc b/wrangler.jsonc
+index 57e11ec..c8b7df5 100644
+--- a/wrangler.jsonc
++++ b/wrangler.jsonc
+@@ -7,6 +7,8 @@
+   "compatibility_flags": ["nodejs_compat"],
+   "assets": { "directory": ".output/public", "binding": "ASSETS" },
+   "observability": { "enabled": true },
++  // CR-44: durable store for baked airport diagrams. The bucket must exist BEFORE this config is deployed (see roadmap.md / CR-44).
++  "r2_buckets": [{ "binding": "AIRPORT_DIAGRAMS", "bucket_name": "smoothsky-airport-diagrams" }],
+  "vars": {
+     "SUPABASE_PROJECT_ID": "pqofzefcjtqwrkgoggcg",
+     "VITE_SUPABASE_PROJECT_ID": "pqofzefcjtqwrkgoggcg",
