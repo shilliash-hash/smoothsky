@@ -25,7 +25,8 @@ export function activeFlightDetailsQuery(flightIds: string[]) {
 export function flightDebriefQuery(flightId: string) {
   return queryOptions({
     queryKey: ["flight-debrief", flightId],
-    staleTime: 60_000,
+    // Settled flights are frozen; keep the opened debrief cached for the session.
+    staleTime: 60 * 60_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("flights")
