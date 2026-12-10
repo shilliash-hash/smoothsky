@@ -22,7 +22,7 @@ import { fleetOverviewQuery } from "@/lib/fleet";
 import { fuelLabel, plannedFuel } from "@/lib/fleet-rules";
 import { flightNumberSchema } from "@/lib/flight-number";
 import { passengerTopRoute } from "@/lib/dispatch-airports";
-import { useRouteBoard, fuelRowFromDeal, fuelSignal, type FuelSignal, type FuelSignalRow } from "@/lib/dispatch-deals";
+import { useRouteBoard, fuelRowFromDeal, fuelSignal, applyBoardQuickFilter, remoteBoostLabel, type FuelSignal, type FuelSignalRow } from "@/lib/dispatch-deals";
 import { boardCountdownLabel, msUntilNextUtcHour, sortRouteBoard, utcHourBucket } from "@/lib/route-board";
 import { RouteError } from "@/components/game/RouteError";
 import { SimbriefImport } from "@/components/game/SimbriefImport";
@@ -207,7 +207,7 @@ function RouteSignals({ paxTop, categories, fuel, savings }: { paxTop: boolean; 
   </>;
 }
 
-type RouteTileData = { icao: string; size: number; name: string; city?: string | null; is_fbo?: boolean; estimate_error?: string | null; distance_nm: number; estimated_margin: number | null; estimated_revenue: number | null };
+type RouteTileData = { icao: string; size: number; name: string; city?: string | null; is_fbo?: boolean; estimate_error?: string | null; distance_nm: number; estimated_margin: number | null; estimated_revenue: number | null; remote_boost?: boolean; remote_boost_pct?: number };
 
 function Dispatch() {
   const { data: d } = useSuspenseQuery(operationsQuery);
@@ -236,6 +236,8 @@ function Dispatch() {
   const [adhocConfirmed, setAdhocConfirmed] = useState<string | null>(null);
   const [metric, setMetric] = useDispatchMetricPreference();
   const [industryOnly, setIndustryOnly] = useState(false);
+  const [pavedOnly, setPavedOnly] = useState(false);
+  const [t2Plus, setT2Plus] = useState(false);
   const [boardMode, setBoardMode] = useState<"board" | "adhoc">("board");
   const [hourBucket, setHourBucket] = useState(() => utcHourBucket(Date.now()));
   useEffect(() => {
@@ -425,9 +427,10 @@ function Dispatch() {
   const fuelRowFor = (icao: string) => (icao === selectedFuelRow?.icao ? selectedFuelRow : fuelRowFromDeal(dealsByIcao.get(icao)));
   const destinations = useMemo(() => {
     if (boardMode !== "board") return [];
-    const boardRows = industryOnly ? (deals.data ?? []).filter(row => (industryMatches.get(row.icao)?.length ?? 0) > 0) : deals.data ?? [];
+    const matched = industryOnly ? (deals.data ?? []).filter(row => (industryMatches.get(row.icao)?.length ?? 0) > 0) : deals.data ?? [];
+    const boardRows = applyBoardQuickFilter(matched, { pavedOnly, t2Plus });
     return sortRouteBoard(boardRows, selected?.type?.cruise_kts ?? 0);
-  }, [deals.data, selected?.type?.cruise_kts, industryOnly, industryMatches, boardMode]);
+  }, [deals.data, selected?.type?.cruise_kts, industryOnly, pavedOnly, t2Plus, industryMatches, boardMode]);
   const paxTopRoute = useMemo(() => passengerTopRoute((deals.data ?? []).map(row => ({
     ...row,
     estimated_margin: dispatchMetricValue(row.estimated_margin, routeAirMinutes(row.distance_nm, selected?.type?.cruise_kts ?? 0), metric),
@@ -448,6 +451,7 @@ function Dispatch() {
                         <span aria-label={`Airport tier ${a.size}`} className={cn(badgeVariants({ variant: "outline" }), "readout shrink-0 rounded-sm border-border bg-muted px-1.5 py-0 text-[10px] leading-4 text-muted-foreground")}>T{a.size}</span>
                         <RouteSignals paxTop={paxTopRoute === a.icao} categories={industryMatches.get(a.icao) ?? []} fuel={fuelSignal(fuelRowFor(a.icao))} savings={fuelRowFor(a.icao)?.tankering_savings_per_gal} />
                         {a.is_fbo && <span className="readout rounded-sm border border-amber/60 bg-amber/10 px-1 text-[10px] text-amber">COMPANY NETWORK</span>}
+                        {a.remote_boost && <span title="Isolated airport: ticket and cargo revenue boosted, frozen in the quote" className="readout rounded-sm border border-primary/60 bg-primary/10 px-1 text-[10px] text-primary">{remoteBoostLabel(a.remote_boost_pct).toUpperCase()}</span>}
                       </span>
                       <span className="block whitespace-normal text-xs text-muted-foreground">
                         {a.name}{a.city && ` · ${a.city}`}
@@ -682,10 +686,14 @@ function Dispatch() {
               {boardMode === "board" && <>
               <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Freight filter">
                 <Button size="sm" variant={industryOnly ? "default" : "outline"} aria-pressed={industryOnly} onClick={() => setIndustryOnly(value => !value)}><Package className="h-3 w-3" />Industry Match</Button>
+                <Button size="sm" variant={pavedOnly ? "default" : "outline"} aria-pressed={pavedOnly} onClick={() => setPavedOnly(value => !value)}>Paved only</Button>
+                <Button size="sm" variant={t2Plus ? "default" : "outline"} aria-pressed={t2Plus} onClick={() => setT2Plus(value => !value)}>T2+</Button>
                 <InfoHint label="Passenger and freight route signals">
                   <p><span className="text-amber">◆ PAX Top Route</span> marks the strongest zero-cargo passenger estimate when it leads the next route by at least 15%. It stays independent of PAX/cargo sliders and sorting.</p>
                   <p><span className="text-primary">▣ Industry Match</span> means the destination imports an origin export. The filter shows only these routes; specialist cargo can earn a demand-scaled bonus.</p>
                   <p><span className="text-primary">💧 Tankering Advantage</span> — fuel is cheaper at origin than at the destination; carrying extra fuel avoids expensive refueling on your next leg. <span className="text-amber">Amber drop</span> — no fuel service at destination for this aircraft type. Drops appear automatically on route cards.</p>
+                  <p><span className="text-primary">Paved only</span> keeps destinations with a paved runway long enough for this aircraft; <span className="text-primary">T2+</span> hides Size 1 airfields. Both filter this hour's board without reloading it.</p>
+                  <p><span className="text-primary">Remote +10%</span> marks isolated airports: ticket and cargo revenue include the remote incentive, frozen in your quote at dispatch.</p>
                   <p>Passenger ticket sales remain the core income in Commercial mode. Freight is an optional boost, not a requirement for a profitable route.</p>
                 </InfoHint>
                 <div className="ml-auto flex items-center gap-2">
@@ -697,7 +705,7 @@ function Dispatch() {
                 {destinations.map((a) => renderRouteTile(a))}
                 {deals.error && <p role="alert" className="py-4 text-destructive">Airport search unavailable. Please try again.</p>}
                 {destinations.length === 0 && (
-                  <p className="py-8 text-muted-foreground">{deals.isFetching ? "Loading destinations…" : industryOnly ? "No Industry Match in these results. Turn off the filter to see all passenger routes." : "No profitable routes from here this hour. Try Ad-hoc or wait for the next UTC rotation."}</p>
+                  <p className="py-8 text-muted-foreground">{deals.isFetching ? "Loading destinations…" : industryOnly ? "No Industry Match in these results. Turn off the filter to see all passenger routes." : (pavedOnly || t2Plus) && (deals.data?.length ?? 0) > 0 ? "No routes match Paved only / T2+ this hour. Turn the filters off or wait for the next UTC rotation." : "No profitable routes from here this hour. Try Ad-hoc or wait for the next UTC rotation."}</p>
                 )}
               </div>
               </>}
@@ -773,6 +781,7 @@ function Dispatch() {
                   } } : {})} />}
                   {payloadPending && <p role="status" className="mt-2 text-xs text-muted-foreground">Confirming load estimate…</p>}
                   {quote.runway_unpaved && <p className="mt-1 text-xs text-amber">[UNPAVED] No paved runway nearby — remote strip fallback</p>}
+                  {quote.remote_boost && <p className="mt-1 text-xs text-primary"><span className="readout rounded-sm border border-primary/60 bg-primary/10 px-1 text-[10px]">{remoteBoostLabel(quote.remote_boost_pct).toUpperCase()}</span> Isolated airport incentive included in revenue{(quote.remote_bonus ?? 0) > 0 ? `: +${formatCr(Number(quote.remote_bonus))}` : ""}.</p>}
                   <dl className="readout mt-5 space-y-3">
                     {[
                       ...(isFreighter ? [] : [["Ticket revenue", quote.ticket_revenue ?? quote.revenue]]),

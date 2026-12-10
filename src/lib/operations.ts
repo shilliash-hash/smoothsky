@@ -53,6 +53,10 @@ export type Quote = {
   demand?: DemandSnapshot;
   saturation?: CorridorSaturation;
   runway_unpaved?: boolean;
+  /** CR-38: frozen Remote Booster (ISOLATED destination). */
+  remote_boost?: boolean;
+  remote_boost_pct?: number;
+  remote_bonus?: number;
   rules: { fare_per_nm: number; charter_by_tier: number[] };
   fuel_gal: number;
   fuel_cost: number;

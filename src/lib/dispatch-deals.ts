@@ -16,6 +16,11 @@ export type DestinationDeal = AirportRow & {
   /** CR-33: set by get_route_board when both endpoints have a freight_code. */
   freight_branch?: string;
   industry_match?: boolean;
+  /** CR-38: Route Board display flag; the money is frozen in the dispatch quote. */
+  remote_boost?: boolean;
+  remote_boost_pct?: number;
+  /** CR-42: paved runway long enough for this aircraft (Route Board only). */
+  runway_paved?: boolean;
 };
 export type DestinationAlternative = DestinationDeal & {
   distance_from_target_nm: number;
@@ -115,7 +120,7 @@ export function useRouteBoard(aircraftId: string | undefined, originIcao: string
       const { data, error } = await rpc.call(supabase, "get_route_board", { p_aircraft_id: aircraftId });
       if (error) throw error;
       return ((data ?? []) as { airport: unknown; distance_nm: number; is_fbo: boolean; estimated_revenue: number | null; estimated_margin: number | null; estimate_error: string | null }[]).map(row => {
-        const ap = row.airport as AirportRow & { freight_branch?: string; industry_match?: boolean };
+        const ap = row.airport as AirportRow & { freight_branch?: string; industry_match?: boolean; remote_boost?: boolean; remote_boost_pct?: number; runway_paved?: boolean };
         return {
           ...ap,
           distance_nm: Number(row.distance_nm), is_fbo: row.is_fbo,
@@ -123,8 +128,18 @@ export function useRouteBoard(aircraftId: string | undefined, originIcao: string
           estimated_margin: row.estimated_margin == null ? null : Number(row.estimated_margin),
           estimate_error: row.estimate_error ?? null,
           ...(ap.freight_branch !== undefined ? { freight_branch: ap.freight_branch, industry_match: Boolean(ap.industry_match) } : {}),
+          remote_boost: ap.remote_boost === true, remote_boost_pct: Number(ap.remote_boost_pct ?? 0),
+          ...(ap.runway_paved !== undefined ? { runway_paved: ap.runway_paved === true } : {}),
         };
       });
     },
   });
 }
+
+/** CR-42: zero-query Route Board quick filters over the frozen hourly list. */
+export type BoardQuickFilter = { pavedOnly: boolean; t2Plus: boolean };
+export function applyBoardQuickFilter<T extends { size: number; runway_paved?: boolean; longest_paved_ft?: number | null }>(rows: readonly T[], f: BoardQuickFilter): T[] {
+  return rows.filter(row => (!f.t2Plus || row.size >= 2) && (!f.pavedOnly || (row.runway_paved ?? (row.longest_paved_ft ?? 0) > 0)));
+}
+/** CR-38: "Remote +10%" label from the frozen percentage. */
+export const remoteBoostLabel = (pct: number | undefined) => `Remote +${Math.round(Number(pct ?? 0) * 100)}%`;
