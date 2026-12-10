@@ -1,0 +1,483 @@
+--- /mnt/project-files/smoothsky_acars.py	2026-12-09 19:45:21.507912000 +0000
++++ smoothsky_acars.py	2026-12-10 23:29:02.130374395 +0000
+@@ -1,10 +1,12 @@
+ """
+-SmoothSky ACARS v1.3.0 - lightweight ACARS client for MSFS 2020/2024, X-Plane 12 and a simulated test flight.
++SmoothSky ACARS v1.3.1 - lightweight ACARS client for MSFS 2020/2024, X-Plane 12, X-Plane 11 and a simulated test flight.
+ 
+ Python 3.9+ (3.11+ recommended), customtkinter, SimConnect (MSFS, Windows only), websocket-client (X-Plane 12).
+-Runs on Windows and macOS (Intel / Apple Silicon). On macOS only X-Plane 12 and Test Mode are offered.
++Runs on Windows and macOS (Intel / Apple Silicon). On macOS only X-Plane 12 / 11 and Test Mode are offered.
+ X-Plane 12 uses its built-in local Web API: REST once to resolve dataref IDs, then a single WebSocket
+ subscription (no plugins, no UDP / Network Data Output setup). Build a single EXE with build_exe.bat.
++X-Plane 11 (no Web API) uses the standard UDP RREF dataref subscription on 127.0.0.1:49000 - stdlib only,
++nothing to install or configure in the simulator.
+ """
+ from __future__ import annotations
+ 
+@@ -36,7 +38,7 @@
+ # Constants & configuration
+ # ----------------------------------------------------------------------------
+ APP_NAME = "SmoothSky ACARS"
+-APP_VERSION = "1.3.0"
++APP_VERSION = "1.3.1"
+ 
+ IS_WIN = sys.platform == "win32"
+ IS_MAC = sys.platform == "darwin"
+@@ -77,12 +79,23 @@
+ 
+ SIM_MSFS = "MSFS 2020/2024"
+ SIM_XPLANE = "X-Plane 12"
++SIM_XPLANE11 = "X-Plane 11"
+ SIM_TEST = "Test Mode"
+ 
+ 
++def sim_short(mode) -> str:
++    """Compact simulator name for the status line."""
++    mode = mode or ""
++    if mode.startswith("MSFS"):
++        return "MSFS"
++    if mode.startswith("X-Plane"):
++        return "X-PLANE 11" if mode.startswith("X-Plane 11") else "X-PLANE"
++    return "TEST" if mode else "SIM"
++
++
+ def available_sims() -> list:
+     """MSFS (SimConnect) only exists on Windows."""
+-    return [SIM_MSFS, SIM_XPLANE, SIM_TEST] if IS_WIN else [SIM_XPLANE, SIM_TEST]
++    return [SIM_MSFS, SIM_XPLANE, SIM_XPLANE11, SIM_TEST] if IS_WIN else [SIM_XPLANE, SIM_XPLANE11, SIM_TEST]
+ 
+ 
+ def default_sim() -> str:
+@@ -118,6 +131,8 @@
+ MIN_POST_GAP = 3.1           # hard floor between any two reports (telemetry + PIREP)
+ XPLANE_API = "http://localhost:8086/api/v2"
+ XPLANE_WS = "ws://localhost:8086/api/v2"
++XPLANE_UDP = ("127.0.0.1", 49000)   # X-Plane 11 (and 12) built-in UDP interface, enabled by default
++XPLANE_UDP_STALE_AFTER = 15.0       # UDP has no connection state: tolerate a paused / loading sim for longer
+ XPLANE_INSTANT_VS = True     # prefer local_vy (per-frame) over the lagging vh_ind_fpm VSI for touchdown
+ STALE_AFTER = 5.0            # seconds without valid sim data before the simulator counts as lost
+ FAST_AGL_FT = 200.0          # MSFS: 20 Hz local reads below this height
+@@ -769,6 +784,29 @@
+     return -1
+ 
+ 
++FUEL_TRACKING_TEXT = "FUEL TRACKING ACTIVE \u00b7 DO NOT REFUEL IN SIM"
++
++
++def fuel_tile_mode(snap: dict, status, target, locked: bool) -> str:
++    """
++    How the FUEL tile treats the plan fuel (UX only - no gameplay rule changes here).
++      "preflight": parked, engines off, parking brake not released -> "x / target gal" with the refuel hint.
++      "quiet":     still PREFLIGHT but the brake is released (pushback prep) -> "x / target gal", no warning colour.
++      "tracking":  engines running, taxiing or rolling for take-off -> neutral "do not refuel" notice.
++      "plain":     anything else (airborne, no plan fuel, resumed flight) -> just the gallons.
++    `locked` latches "tracking" once the engines were started / the aircraft moved, so a later engine shutdown on
++    the ramp can never bring the refuel prompt back.
++    """
++    if not target or status != "DISPATCHED":
++        return "plain"
++    phase = snap["phase"]
++    if locked or phase in ("TAXI", "TAKEOFF") or snap.get("eng") is True:
++        return "tracking"
++    if phase == "PREFLIGHT":
++        return "quiet" if snap.get("brake") is False else "preflight"
++    return "plain"
++
++
+ def fuel_tile_text(current: float, target, status, phase):
+     """FUEL tile -> (text, use_small_font). Before departure of a DISPATCHED flight: 'current / target gal'."""
+     if target and status == "DISPATCHED" and phase in ("PREFLIGHT", "TAXI"):
+@@ -1189,6 +1227,8 @@
+                 "initial_fuel": self.initial_fuel,
+                 "fuel_raw": s.get("fuel", 0.0),      # exactly what the simulator reports (sent to the server)
+                 "landing_rate": self.landing_rate,
++                "eng": s.get("eng"),                 # True / False (MSFS) or None (no engine data)
++                "brake": s.get("brake"),             # True / False (X-Plane) or None
+             }
+ 
+     def pirep_check(self):
+@@ -1490,6 +1530,8 @@
+     the simulator is only reported as lost after STALE_AFTER seconds without any sign of life.
+     """
+     label = "X-Plane 12"
++    stale_after = STALE_AFTER
++    down_label = "X-Plane Web API (port 8086)"
+     period = 0.02
+     wait_text = ("Waiting for X-Plane 12 Web API on localhost:8086 "
+                  "(start X-Plane 12.1.1 or newer)...")
+@@ -1760,8 +1802,8 @@
+     # -- consumer ----------------------------------------------------------
+     def read_all(self) -> list:
+         now = time.monotonic()
+-        if now - self._last_alive > STALE_AFTER:
+-            raise ConnectionError(f"no data from X-Plane for {STALE_AFTER:.0f} s"
++        if now - self._last_alive > self.stale_after:
++            raise ConnectionError(f"no data from X-Plane for {self.stale_after:.0f} s"
+                                   + (f" ({self._err})" if self._err else ""))
+         out = []
+         with self._lock:
+@@ -1786,6 +1828,151 @@
+                 f"stall recoveries: {self.reconnect_seq}   stalled now: {self._stalled}"]
+ 
+ 
++class XPlaneUdpSource(XPlaneSource):
++    """
++    X-Plane 11 (works on 12 too): the standard UDP RREF dataref subscription on 127.0.0.1:49000.
++    Same datarefs as the Web API source, pushed by the simulator at 20 Hz (flight dynamics) / 4 Hz (the rest).
++    Stdlib only, one tiny receive thread, nothing to install and nothing to enable in X-Plane.
++    Values arrive as float32 (position resolution ~0.5 m - far below what the server guards need).
++    """
++    label = "X-Plane 11 (UDP)"
++    stale_after = XPLANE_UDP_STALE_AFTER
++    down_label = "X-Plane (UDP port 49000)"
++    wait_text = ("Waiting for X-Plane 11 on UDP 127.0.0.1:49000 "
++                 "(start X-Plane and load a flight - no setup needed)...")
++    FAST = ("lat", "lon", "elev", "gs", "vs", "psi", "ground", "agl", "vy")   # 20 Hz; the rest 4 Hz
++    EMIT_GAP = 0.045                                                           # max ~20 samples / s
++
++    def __init__(self):
++        super().__init__()
++        self._sock = None
++        self._keys = list(self.DATAREFS)                 # index in the RREF packet == position in this list
++        self._last_sub = 0.0
++        self._pkts = 0
++
++    # -- wire format ---------------------------------------------------------
++    @staticmethod
++    def pack_subscription(hz: int, index: int, name: str) -> bytes:
++        return b"RREF\x00" + struct.pack("<ii400s", int(hz), int(index), name.encode("ascii"))
++
++    @staticmethod
++    def parse_packet(data: bytes) -> list:
++        """RREF reply -> [(index, float32), ...]; anything else (or garbage) -> []."""
++        if len(data) < 13 or data[:4] != b"RREF":
++            return []
++        out = []
++        body = data[5:]
++        for off in range(0, len(body) - 7, 8):
++            idx, val = struct.unpack_from("<if", body, off)
++            if math.isfinite(val):
++                out.append((idx, val))
++        return out
++
++    def _subscribe(self, off: bool = False):
++        if self._sock is None:
++            return
++        for i, key in enumerate(self._keys):
++            hz = 0 if off else (20 if key in self.FAST else 4)
++            try:
++                self._sock.sendto(self.pack_subscription(hz, i, self.DATAREFS[key][0]), XPLANE_UDP)
++            except OSError:
++                break
++        self._last_sub = time.monotonic()
++
++    # -- lifecycle -----------------------------------------------------------
++    def connect(self):
++        self.close()
++        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
++        try:
++            self._sock.bind(("127.0.0.1", 0))
++            self._sock.settimeout(0.5)
++            self._subscribe()
++            required = [k for k, (_n, req) in self.DATAREFS.items() if req]
++            t_end = time.monotonic() + 3.0
++            while time.monotonic() < t_end:
++                try:
++                    data, addr = self._sock.recvfrom(8192)
++                except socket.timeout:
++                    continue
++                if addr[0] != XPLANE_UDP[0]:
++                    continue
++                self._apply_packet(data, emit=False)
++                with self._lock:
++                    if all(k in self._cache for k in required):
++                        break
++            else:
++                raise ConnectionError("no answer from X-Plane on UDP port 49000. Start X-Plane 11, load a flight "
++                                      "(not the main menu) and make sure no firewall blocks local UDP")
++        except Exception:
++            self.close()
++            raise
++        self._run = True
++        self._last_alive = time.monotonic()
++        self._last_emit = 0.0
++        threading.Thread(target=self._udp_loop, daemon=True).start()
++
++    def close(self):
++        self._run = False
++        sock, self._sock = self._sock, None
++        if sock is not None:
++            try:                                         # tell X-Plane to stop sending (otherwise it keeps going)
++                for i, key in enumerate(self._keys):
++                    sock.sendto(self.pack_subscription(0, i, self.DATAREFS[key][0]), XPLANE_UDP)
++            except OSError:
++                pass
++            try:
++                sock.close()
++            except OSError:
++                pass
++
++    def _udp_loop(self):
++        sock = self._sock
++        while self._run and sock is not None:
++            try:
++                data, addr = sock.recvfrom(8192)
++            except socket.timeout:
++                now = time.monotonic()
++                if now - self._last_alive > 2.0 and now - self._last_sub > 3.0:
++                    self._subscribe()                    # silence: X-Plane may have been restarted / reloaded
++                continue
++            except OSError as e:
++                if not self._run:
++                    break
++                self._err = f"{type(e).__name__}: {e}"
++                time.sleep(0.5)
++                continue
++            if addr[0] == XPLANE_UDP[0]:
++                self._apply_packet(data, emit=True)
++
++    def _apply_packet(self, data: bytes, emit: bool):
++        pairs = self.parse_packet(data)
++        if not pairs:
++            return
++        now = time.monotonic()
++        self._last_alive = self._last_msg = now
++        self._pkts += 1
++        with self._lock:
++            for idx, val in pairs:
++                if 0 <= idx < len(self._keys):
++                    self._cache[self._keys[idx]] = val
++            if emit and now - self._last_emit >= self.EMIT_GAP:
++                smp = self._build_sample()
++                if smp:
++                    self._q.append(smp)
++                    self._last_emit = now
++        self._err = ""
++
++    def debug_line(self) -> str:
++        return (f"udp_open={self._sock is not None} alive={time.monotonic() - self._last_alive:.1f}s ago "
++                f"cache={len(self._cache)} packets={self._pkts} err={self._err or '-'}")
++
++    def diag_report(self) -> list:
++        return ["--- X-Plane 11 UDP (RREF) ---",
++                f"target: {XPLANE_UDP[0]}:{XPLANE_UDP[1]}   socket open: {self._sock is not None}",
++                f"packets received: {self._pkts}   cached values: {len(self._cache)} / {len(self.DATAREFS)}",
++                f"last sign of life: {time.monotonic() - self._last_alive:.1f} s ago   last error: {self._err or 'none'}"]
++
++
+ class MockSource(Source):
+     """Accelerated test flight: EPGD, ~1.2 h of flying in ~3.5 minutes."""
+     label = "Test Mode"
+@@ -1890,6 +2077,8 @@
+ def make_source(mode: str):
+     if mode.startswith("MSFS"):
+         return MSFSSource() if IS_WIN else XPlaneSource()    # never fall back to the fake test flight
++    if mode.startswith("X-Plane 11"):
++        return XPlaneUdpSource()
+     if mode.startswith("X-Plane"):
+         return XPlaneSource()
+     return MockSource()
+@@ -2019,6 +2208,8 @@
+         self._fuel_low_warned = False       # the "refuel before departure" warning was shown ...
+         self._fuel_ready_done = False       # ... and the "fuel loaded" confirmation has been given (or is moot)
+         self.rbf_done = False               # REMOVE BEFORE FLIGHT latched off for this flight
++        self.fuel_locked = False            # FUEL tile switched to "tracking active" for this flight
++        self.accepted = None                # summary of the PIREP the server accepted (shown on the accepted card)
+         self.dest = None                    # (lat, lon) of the destination: from the server, or the saved snapshot
+         self._saved_dest = None
+         self._saved_used = None             # fuel used so far according to flight_session.json
+@@ -2067,7 +2258,7 @@
+                 break
+             if self._down_since is not None and isinstance(src, XPlaneSource) and self._had_data \
+                     and self._in_progress() and time.monotonic() - self._down_since > XPLANE_DOWN_AFTER:
+-                self._auto_disconnect(f"X-Plane Web API (port 8086) has been unreachable for more than "
++                self._auto_disconnect(f"{src.down_label} has been unreachable for more than "
+                                       f"{XPLANE_DOWN_AFTER:.0f} seconds")
+                 break
+             if not connected:
+@@ -2326,6 +2517,7 @@
+         self.tracker.reset()
+         self._fuel_checked = self._fuel_low_warned = self._fuel_ready_done = False
+         self.rbf_done = False
++        self.fuel_locked = False
+         self.restored_sec = 0.0
+         self._saved_last_fuel = self._saved_used = self._saved_dest = None
+         self._last_sent = None
+@@ -2562,6 +2754,10 @@
+         if not snap["on_ground"]:
+             dbg("fuel check skipped: aircraft is airborne")
+             return
++        if snap["phase"] != "PREFLIGHT" or snap["eng"] is True:
++            dbg(f"fuel check skipped: engines running / already taxiing (phase {snap['phase']}) - "
++                "the refuel hint is only for a parked aircraft")
++            return
+         if snap["gs"] >= 30:
+             dbg(f"fuel check skipped: on the ground but moving fast (GS {snap['gs']:.0f} kt, takeoff/landing roll)")
+             return
+@@ -2692,6 +2888,12 @@
+             if st is not None and 200 <= st < 300:
+                 self.pirep_sent = True
+                 msg = server_message(data)
++                f = self.flight or {}
++                self.accepted = {                          # shown on the "FLIGHT ACCEPTED BY SERVER" card
++                    "flight_number": f.get("flight_number", ""), "origin": f.get("origin", ""),
++                    "destination": f.get("destination", ""), "flight_id": self.flight_id,
++                    "fpm": payload.get("landing_rate_fpm"), "hours": payload.get("flight_time_hours"),
++                    "fuel": payload.get("fuel_used_gal"), "msg": msg}
+                 log("ok", "PIREP accepted by the server." + (f" ({msg})" if msg else ""))
+                 self._clear_session_file()    # the flight is settled: forget its timer
+                 log("ok", "[PIREP OK] Flight settled \u2014 disconnected")
+@@ -2912,9 +3114,15 @@
+                                           command=self._hide_banner, fg_color=PANEL2, hover_color=BORDER,
+                                           text_color=TEXT, font=F(11, True))
+         self.banner_close.pack(side="right", padx=(0, 10))
++        # "FLIGHT ACCEPTED BY SERVER" card: same black / amber card, plus a title and a Continue button
++        self.banner_cont = ctk.CTkButton(self.banner, text="Continue / Ready for next dispatch", height=28,
++                                         command=self._on_accepted_continue, fg_color=ACCENT, hover_color=ACCENT_H,
++                                         text_color="#04130C", font=F(10.5, True))
++        self.banner_title = ctk.CTkLabel(self.banner, text="", text_color=WARN, anchor="w", font=F(12, True))
+         self.banner_label = ctk.CTkLabel(self.banner, text="", text_color=WARN, anchor="w", justify="left",
+                                          wraplength=600, font=F(11, True))
+         self.banner_label.pack(side="left", fill="x", expand=True, padx=(14, 6), pady=10)
++        self._accepted_shown = None          # flight_id (or "") of the accepted card while it is on screen
+ 
+         conn = ctk.CTkFrame(self, fg_color=PANEL, corner_radius=12, border_width=1, border_color=BORDER)
+         conn.pack(fill="x", padx=22, pady=6)
+@@ -3367,8 +3575,7 @@
+             for w in rows:
+                 w.pack_forget()
+             self.status.pack_forget()
+-            self.c_sim.configure(text="\u00b7  " + {"MSFS": "MSFS", "X-Pl": "X-PLANE"}.get(
+-                (self.session.sim_mode if self.session else "")[:4], "TEST"))
++            self.c_sim.configure(text="\u00b7  " + sim_short(self.session.sim_mode if self.session else "Test"))
+             self.c_status.configure(text="● CONNECTING", text_color=WARN)
+             self.c_cadence.configure(text="")
+             self._cadence_shown = ""
+@@ -3485,13 +3692,35 @@
+         self.minsize(self._min_expanded[0], 200)
+         self.geometry(f"{w_now or self._expanded_size[0]}x{h}")
+ 
+-    def _show_banner(self, text: str):
++    def _show_banner(self, text: str, title: str = "", cont: bool = False):
+         self.banner_label.configure(text=text)
++        self.banner_title.pack_forget()
++        self.banner_cont.pack_forget()
++        if title:                                   # title above the text: repack the label under it
++            self.banner_label.pack_forget()
++            self.banner_title.configure(text=title)
++            self.banner_title.pack(side="top", fill="x", padx=(14, 6), pady=(10, 0))
++            self.banner_label.pack(side="top", fill="x", expand=True, padx=(14, 6), pady=(2, 10))
++        else:
++            self.banner_label.pack_forget()
++            self.banner_label.pack(side="left", fill="x", expand=True, padx=(14, 6), pady=10)
++        if cont:
++            self.banner_cont.pack(side="right", padx=(0, 8))
+         self.banner.pack(fill="x", padx=22, pady=(0, 6), after=self._head)
+         if not self._log_visible:
+             self._fit_to_content(round(self.winfo_width() / self._scale()) if self.winfo_width() > 100 else None)
+ 
++    def _on_accepted_continue(self):
++        self._hide_banner()
++        self._reset_flight_card()
++
++    def _reset_flight_card(self):
++        self.fl_num.configure(text="No flight loaded", text_color=ACCENT)
++        self.fl_route.configure(text="-  \u2192  -", text_color=TEXT)
++        self.fl_ac.configure(text="")
++
+     def _hide_banner(self):
++        self._accepted_shown = None
+         self.banner.pack_forget()
+         if not self._log_visible:
+             self._fit_to_content(round(self.winfo_width() / self._scale()) if self.winfo_width() > 100 else None)
+@@ -3579,16 +3808,34 @@
+                 reason = s.cancel_reason
+                 banner = s.interrupt_text if s.state == "interrupted" else ""
+                 cancelled = s.state == "cancelled"
++                accepted = s.accepted if s.state == "settled" else None
+                 self._teardown()
+                 if banner:                      # recovery hint from the saved flight snapshot
+                     self._show_banner(banner)
+                 if cancelled:     # keep the verdict visible on the card after the reset
+                     self.fl_num.configure(text="FLIGHT CANCELLED", text_color=ERR)
+                     self.fl_route.configure(text=f"Cancelled by the server: {reason}", text_color=ERR)
++                elif accepted:
++                    self._show_accepted(accepted)
+             else:
+                 self._refresh(s)
+         self.after(200, self._tick)
+ 
++    def _show_accepted(self, a: dict):
++        """Black / amber card after the server accepted the PIREP (instead of jumping to an empty screen)."""
++        route = f"{a['origin']} \u2192 {a['destination']}" if a.get("origin") and a.get("destination") else ""
++        head = " ".join(x for x in (a.get("flight_number"), route) if x)
++        bits = [head] if head else []
++        if a.get("fpm") is not None:
++            bits.append(f"touchdown {a['fpm']} fpm")
++        bits.append("settlement: " + (str(a["msg"]) if a.get("msg") else "accepted and settled"))
++        text = "  \u00b7  ".join(bits) + "\nYour flight is accepted by server \u2014 check balance and flight " \
++                                          "details on SmoothSky website."
++        self.fl_num.configure(text="FLIGHT ACCEPTED BY SERVER", text_color=ACCENT)
++        self.fl_route.configure(text=head or "-  \u2192  -", text_color=TEXT)
++        self._show_banner(text, title="FLIGHT ACCEPTED BY SERVER", cont=True)
++        self._accepted_shown = a.get("flight_id") or ""
++
+     def _refresh(self, s: Session):
+         notice = s.notice_text                    # e.g. fuel mismatch after a resume: banner until it is fixed
+         if notice and notice != self._notice_shown:
+@@ -3597,6 +3844,9 @@
+         elif not notice and self._notice_shown:
+             self._hide_banner()
+             self._notice_shown = ""
++        if self._accepted_shown is not None and s.state == "active" and s.flight_id != self._accepted_shown:
++            self._hide_banner()                       # a new active dispatch replaces the accepted card
++            self._notice_shown = ""
+         snap = s.tracker.snapshot()
+         v = self.val
+         shown = snap["has_data"]
+@@ -3606,19 +3856,30 @@
+         self._set_phase_strip(snap["phase"] if shown else None, has)
+         v["alt"].configure(text=f"{snap['alt']:,.0f} ft" if shown else "-", text_color=col)
+         v["gs"].configure(text=f"{snap['gs']:.0f} kt" if shown else "-", text_color=col)
++        fstatus = (s.flight or {}).get("status")
++        if not s.fuel_locked and shown and fstatus == "DISPATCHED" and (
++                snap["eng"] is True or snap["phase"] not in ("PREFLIGHT", "-")):
++            s.fuel_locked = True                      # engines started / moving: the refuel hint never comes back
++        fmode = fuel_tile_mode(snap, fstatus, s.target_fuel_gal, s.fuel_locked) if shown else "plain"
+         if shown:
+-            ftxt, small = fuel_tile_text(snap["fuel"], s.target_fuel_gal, (s.flight or {}).get("status"),
+-                                         snap["phase"])
++            ftxt, small = fuel_tile_text(snap["fuel"], s.target_fuel_gal, fstatus, snap["phase"])
++            if fmode == "tracking":
++                ftxt, small = f"{snap['fuel']:,.1f} gal\n{FUEL_TRACKING_TEXT}", True
++            elif fmode in ("preflight", "quiet") and not small:
++                ftxt, small = f"{snap['fuel']:,.1f} / {float(s.target_fuel_gal):,.1f} gal", True
+         else:
+             ftxt, small = "-", False
+         rbf = bool(has and not s.rbf_done
+                    and remove_before_flight(snap, (s.flight or {}).get("status"), s.target_fuel_gal))
+         fcol, fborder = col, BORDER
+-        if has and small:                        # before departure ("current / target gal" is shown)
++        if has and fmode == "tracking":          # engines running / taxiing: neutral notice, no refuel prompt
++            fcol = MUTED
++        elif has and fmode in ("preflight", "quiet"):    # parked: "current / target gal"
+             tgt = float(s.target_fuel_gal)
+             if snap["fuel_raw"] < max(tgt - FUEL_READY_TOLERANCE, tgt * 0.95):   # same limit as the ribbon
+-                ftxt += f"\n({max(0.0, tgt - snap['fuel_raw']):,.1f} gal to go)"
+-                fcol, fborder = WARN, WARN       # amber, like REMOVE BEFORE FLIGHT
++                if fmode == "preflight":
++                    ftxt += f"\n({max(0.0, tgt - snap['fuel_raw']):,.1f} gal to go)"
++                    fcol, fborder = WARN, WARN       # amber, like REMOVE BEFORE FLIGHT
+             else:
+                 fcol, fborder = ACCENT_H, ACCENT     # target fuel loaded: green
+         v["fuel"].configure(text=ftxt, text_color=fcol, font=self._f_val_small if small else self._f_val)
+@@ -3654,7 +3915,7 @@
+             self.fl_ac.configure(text="")
+             self._set_dispatch_info("")
+ 
+-        short = {"MSFS": "MSFS", "X-Pl": "X-PLANE"}.get(s.sim_mode[:4], "SIM")
++        short = sim_short(s.sim_mode)
+         if s.state == "connecting" and s.sim_ok:
+             txt, col = "● FETCHING FLIGHT", WARN
+         elif s.pirep_sent:
