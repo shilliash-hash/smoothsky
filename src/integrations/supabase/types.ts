@@ -25,6 +25,7 @@ export type Database = {
           fuel_capacity_gal: number
           fuel_type: string
           id: string
+          is_freighter: boolean
           manufacturer: string
           minimum_runway_ft: number
           model: string
@@ -48,6 +49,7 @@ export type Database = {
           fuel_capacity_gal?: number
           fuel_type?: string
           id: string
+          is_freighter?: boolean
           manufacturer: string
           minimum_runway_ft?: number
           model: string
@@ -70,6 +72,7 @@ export type Database = {
           fuel_capacity_gal?: number
           fuel_type?: string
           id?: string
+          is_freighter?: boolean
           manufacturer?: string
           minimum_runway_ft?: number
           model?: string
@@ -1738,6 +1741,8 @@ export type Database = {
         Returns: number
       }
       freight_market_hash: { Args: { p_text: string }; Returns: number }
+      freighter_capacity: { Args: { p_airport: string }; Returns: number }
+      freighter_stock: { Args: { p_airport: string }; Returns: number }
       freight_market_snapshot: {
         Args: {
           p_at?: string
