@@ -54,7 +54,42 @@ export const getAircraftFinance = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const result = await context.supabase.rpc("aircraft_finance", { p_aircraft: data.aircraft });
     if (result.error) throw new Error(result.error.message);
-    return result.data as unknown as { ownership: string; rental_paid: number; termination_fee: number; ended_at: string | null; asset_value: number; revenue: number; fuel: number; airport: number; handling: number; maintenance: number; lease_paid: number; lease_accrued: number; deposit: number; daily_lease: number; ends_at: string; term_weeks: number; weekly_rate: number; returned_at: string | null; flights: number };
+    return result.data as unknown as { ownership: string; rental_paid: number; termination_fee: number; ended_at: string | null; asset_value: number; revenue: number; fuel: number; airport: number; handling: number; maintenance: number; lease_paid: number; lease_accrued: number; deposit: number; daily_lease: number; ends_at: string; term_weeks: number; weekly_rate: number; returned_at: string | null; flights: number;
+      /** CR-48: lessor hull insurance posted for this airframe and ownership terms (absent before docs/sql/0127). */
+      insurance?: number; ownership_terms?: OwnershipTerms };
+  });
+/** CR-48 (docs/sql/0127): returned inside aircraft_finance, so the details modal needs no extra query. */
+export type OwnershipTerms = {
+  ownership: 'OWNED' | 'LEASED' | 'RENTAL'; bay_discount: number; lease_hull_insurance_pct?: number;
+  market_value?: number; book_value?: number; acquired_at?: string | null; buyback_factor?: number; c_check_current?: boolean; d_check_current?: boolean;
+  buyback_payout?: number; buyback_eligible_at?: string; buyback_blocked?: string | null;
+  retrofit_at?: string | null; retrofit_cost?: number; retrofit_fuel_discount?: number; nickname?: string | null;
+};
+// CR-48 RPCs are not in generated types yet: call them through an untyped rpc handle.
+type UntypedRpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+export const sellAircraftToBroker = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ aircraft: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    const result = await (context.supabase.rpc as unknown as UntypedRpc).call(context.supabase, "sell_aircraft_to_broker", { p_aircraft: data.aircraft });
+    if (result.error) throw new Error(result.error.message);
+    return result.data as OwnershipTerms & { balance_after: number };
+  });
+export const retrofitAircraft = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ aircraft: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    const result = await (context.supabase.rpc as unknown as UntypedRpc).call(context.supabase, "retrofit_aircraft", { p_aircraft: data.aircraft });
+    if (result.error) throw new Error(result.error.message);
+    return result.data as { retrofit_at: string; cost: number };
+  });
+export const setAircraftNickname = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ aircraft: z.string().uuid(), nickname: z.string().trim().max(24) }))
+  .handler(async ({ data, context }) => {
+    const result = await (context.supabase.rpc as unknown as UntypedRpc).call(context.supabase, "set_aircraft_nickname", { p_aircraft: data.aircraft, p_nickname: data.nickname });
+    if (result.error) throw new Error(result.error.message);
+    return result.data as string | null;
   });
 export type LeaseBuyoutQuote = { catalog_price: number; airframe_hours: number; depreciated_value: number; paid_weeks: number; loyalty_pct: number; discounted_value: number; deposit: number; cash_due: number };
 export const quoteLeaseBuyout = createServerFn({ method: "POST" })

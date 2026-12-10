@@ -11,6 +11,7 @@ import { formatCr } from '@/lib/rules';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { OwnershipPanel } from './OwnershipPanel';
 
 export function AircraftDetails({ aircraft, registration, renewalDiscount, baseRate, onClose }: { aircraft: string; registration: string; renewalDiscount: number; baseRate: number; onClose: () => void }) {
   const { data: f, isPending, error } = useQuery(aircraftFinanceQuery(aircraft));
@@ -57,7 +58,7 @@ export function AircraftDetails({ aircraft, registration, renewalDiscount, baseR
     } catch (e) { toast.error(displayTerminology(e instanceof Error ? e.message : 'Lease action failed')); }
     finally { setBusy(false); }
   }
-  const operating = f ? Number(f.fuel) + Number(f.airport) + Number(f.handling) + Number(f.maintenance) + Number(f.rental_paid ?? 0) + Number(f.termination_fee ?? 0) : 0;
+  const operating = f ? Number(f.fuel) + Number(f.airport) + Number(f.handling) + Number(f.maintenance) + Number(f.rental_paid ?? 0) + Number(f.termination_fee ?? 0) + Number(f.insurance ?? 0) : 0;
   const profit = f ? aircraftProfit(Number(f.revenue), operating, Number(f.lease_accrued)) : 0;
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) { if (termination) setTermination(null); else onClose(); } }}>
     {!termination ? <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
@@ -70,6 +71,7 @@ export function AircraftDetails({ aircraft, registration, renewalDiscount, baseR
         <dl className="readout space-y-2 text-sm">
           {[["Flight revenue (pax + cargo)", f.revenue], ["Fuel", -Number(f.fuel)], ["Airport fees", -Number(f.airport)], ["Handling", -Number(f.handling)], ["Maintenance reserve", -Number(f.maintenance)], ["Lease expense accrued", -Number(f.lease_accrued)], ["Total costs accrued", -(operating + Number(f.lease_accrued))]].map(([label, value]) => <div key={String(label)} className="flex justify-between gap-4"><dt>{label}</dt><dd className="shrink-0">{formatCr(Number(value))}</dd></div>)}
           {f.ownership === 'RENTAL' && <div className="flex justify-between gap-4"><dt>Single-flight rental</dt><dd>{formatCr(-Number(f.rental_paid ?? 0))}</dd></div>}
+          {Number(f.insurance ?? 0) > 0 && <div className="flex justify-between gap-4"><dt>Lessor hull insurance</dt><dd className="shrink-0">{formatCr(-Number(f.insurance))}</dd></div>}
           {Number(f.termination_fee) > 0 && <div className="flex justify-between gap-4"><dt>Early termination fee</dt><dd className="text-destructive">{formatCr(-Number(f.termination_fee))}</dd></div>}
           <div className="flex justify-between gap-4 border-t border-border pt-3 font-semibold"><dt>Net profit / loss</dt><dd className={profit >= 0 ? 'text-primary' : 'text-destructive'}>{formatCr(profit)}</dd></div>
         </dl>
@@ -82,7 +84,7 @@ export function AircraftDetails({ aircraft, registration, renewalDiscount, baseR
           <dt>Contract ends</dt><dd className="text-right">{new Date(f.ends_at).toLocaleString('en-US')}</dd>
           {f.ended_at && <><dt>Terminated early</dt><dd className="text-right">{new Date(f.ended_at).toLocaleString('en-US')}</dd></>}</>}
         </dl>
-        {f.ownership === 'RENTAL' ? <p className="text-xs text-amber">{f.returned_at ? 'Rental returned' : 'Automatically returned after completion or cancellation'} · no weekly payments</p> : f.ownership === "OWNED" ? <p className="text-xs text-primary">Owned outright · no lease payments</p> : f.returned_at ? <p className="text-muted-foreground">Aircraft returned</p> : Date.now() >= Date.parse(f.ends_at) ? <div className="space-y-3 border-t border-border pt-4">
+        {f.ownership === 'RENTAL' ? <p className="text-xs text-amber">{f.returned_at ? 'Rental returned' : 'Automatically returned after completion or cancellation'} · no weekly payments</p> : f.ownership === "OWNED" ? <>{<p className="text-xs text-primary">Owned outright · no lease payments, no lessor insurance</p>}{f.ownership_terms && !f.returned_at && <OwnershipPanel aircraft={aircraft} registration={registration} terms={f.ownership_terms} onSold={onClose} />}</> : f.returned_at ? <p className="text-muted-foreground">Aircraft returned</p> : Date.now() >= Date.parse(f.ends_at) ? <div className="space-y-3 border-t border-border pt-4">
           <p className="text-sm text-amber">Contract expired · Dispatch suspended</p>
           <label className="flex items-center justify-between gap-4 text-sm">Renewal term (weeks)<Input aria-label="Renewal term (weeks)" type="number" min={1} max={52} step={1} value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} className="w-24" /></label>
           <p className="readout text-xs">Renewal: {formatCr(renewalWeekly)} / week · {(renewalDiscount * 100).toFixed(0)}% renewal{leaseTermDiscount(weeks) > 0 ? ` + ${Math.round(leaseTermDiscount(weeks) * 100)}% term` : ''} discount</p>
@@ -96,7 +98,7 @@ export function AircraftDetails({ aircraft, registration, renewalDiscount, baseR
             {confirmBuyout ? <div className="flex gap-2 pt-2"><Button disabled={busy} onClick={() => manage('buyout')}>Confirm buyout</Button><Button variant="outline" onClick={() => setConfirmBuyout(false)}>Cancel</Button></div> : <Button variant="outline" disabled={busy} onClick={() => setConfirmBuyout(true)} className="mt-2 w-full border-amber/60 text-amber">Buy out aircraft</Button>}
           </div>}
           {confirmReturn ? <div className="space-y-2"><p className="text-sm">Return this aircraft and release {formatCr(Number(f.deposit))}?</p><div className="flex gap-2"><Button variant="destructive" disabled={busy} onClick={() => manage('return')}>Confirm return</Button><Button variant="outline" onClick={() => setConfirmReturn(false)}>Keep aircraft</Button></div></div> : <Button variant="outline" disabled={busy} onClick={() => setConfirmReturn(true)} className="w-full">Return aircraft & recover deposit</Button>}
-        </div> : <div className="space-y-3 border-t border-border pt-4"><p className="text-xs text-muted-foreground">Weekly rate: {formatCr(Number(f.weekly_rate))} · Full deposit return or renewal available at expiry</p><Button variant="outline" className="w-full" disabled={busy} onClick={() => void prepareTermination()}>Terminate Lease Early</Button></div>}
+        </div> : <div className="space-y-3 border-t border-border pt-4"><p className="text-xs text-muted-foreground">Weekly rate: {formatCr(Number(f.weekly_rate))} · Full deposit return or renewal available at expiry</p>{f.ownership_terms && <p className="text-xs text-muted-foreground">Lessor terms: hull insurance {Math.round(Number(f.ownership_terms.lease_hull_insurance_pct ?? 0) * 100)}% of flight revenue · Maintenance Bay discount {Math.round(Number(f.ownership_terms.bay_discount) * 100)}% (owned aircraft get more)</p>}<Button variant="outline" className="w-full" disabled={busy} onClick={() => void prepareTermination()}>Terminate Lease Early</Button></div>}
       </>}
     </DialogContent> :
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg" onEscapeKeyDown={(e) => { if (busy) e.preventDefault(); }} onInteractOutside={(e) => { if (busy) e.preventDefault(); }}>

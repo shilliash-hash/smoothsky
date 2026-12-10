@@ -11,7 +11,7 @@ import { FlightBriefing } from "./FlightBriefing";
 import { MaintenancePanel } from "./MaintenancePanel";
 import type { MaintenanceState } from "@/lib/maintenance";
 
-type Aircraft = { id: string; registration: string; status: string; location_icao: string; ownership: string; purchase_price: number | null; weekly_rate: number; next_payment_due: string; type?: { manufacturer: string; model: string } | null } & MaintenanceState;
+type Aircraft = { id: string; registration: string; status: string; location_icao: string; ownership: string; purchase_price: number | null; weekly_rate: number; nickname?: string | null; next_payment_due: string; type?: { manufacturer: string; model: string } | null } & MaintenanceState;
 const pills: { id: FleetFilter; label: string }[] = [{ id: "all", label: "All" }, { id: "available", label: "Available" }, { id: "flight", label: "In Flight" }, { id: "sale", label: "For Sale" }];
 const statusLabel: Record<string, string> = { AVAILABLE: "Available", EN_ROUTE: "In flight", DISPATCHED: "Dispatched", DIVERTED: "Diverted", RESERVED: "Reserved" };
 
@@ -54,10 +54,10 @@ export function FleetCarousel({ companyId, fleet, contractEnd, onSelect, compact
             <span className="readout text-lg text-primary">{f.registration}</span>
             <span className="flex gap-1">{forSale.has(f.id) && <span className="rounded-sm bg-amber/15 px-2 py-0.5 text-xs text-amber">For sale</span>}<span className={`rounded-sm px-2 py-0.5 text-xs ${f.status === "DIVERTED" ? "bg-amber/15 text-amber" : isAirborne(f.status) ? "bg-primary/15 text-primary" : f.status === "AVAILABLE" ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"}`}>{statusLabel[f.status] ?? f.status}</span></span>
           </div>
-          <p className="mt-1 text-sm">{f.type?.manufacturer} {f.type?.model}</p>
+          <p className="mt-1 text-sm">{f.type?.manufacturer} {f.type?.model}{f.nickname && <span className="block text-xs italic text-primary">“{f.nickname}”</span>}</p>
           <dl className="readout mt-3 grid grid-cols-2 gap-1 text-xs text-muted-foreground">
             <dt>Location</dt><dd className="text-right text-foreground">{f.location_icao}</dd>
-            {f.ownership === "RENTAL" ? <><dt className="col-span-2 text-amber">SPOT RENTAL · 1 FLIGHT</dt><dt>Weekly commitments</dt><dd className="text-right">None</dd></> : f.ownership === "OWNED" ? <><dt>Ownership</dt><dd className="text-right text-primary">Owned</dd><dt>Asset value</dt><dd className="text-right">{formatCr(f.purchase_price ?? 0)}</dd></> : <><dt>Weekly rate</dt><dd className="text-right text-amber">{formatCr(f.weekly_rate)}</dd>
+            {f.ownership === "RENTAL" ? <><dt className="col-span-2 text-amber">SPOT RENTAL · 1 FLIGHT</dt><dt>Weekly commitments</dt><dd className="text-right">None</dd></> : f.ownership === "OWNED" ? <><dt>Ownership</dt><dd className="text-right text-primary">Owned</dd><dt>Acquired for</dt><dd className="text-right">{formatCr(f.purchase_price ?? 0)}</dd></> : <><dt>Weekly rate</dt><dd className="text-right text-amber">{formatCr(f.weekly_rate)}</dd>
               <dt>Contract ends</dt><dd className="text-right text-foreground">{new Date(contractEnd(f.id) ?? f.next_payment_due).toLocaleDateString("en-US")}</dd>
               <dt>Next payment</dt><dd className="text-right text-foreground">{new Date(f.next_payment_due).toLocaleDateString("en-US")}</dd></>}
           </dl>

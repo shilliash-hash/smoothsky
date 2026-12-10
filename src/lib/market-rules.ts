@@ -4,8 +4,9 @@ export type AcquisitionMode = 'lease' | 'rent' | 'buy';
 export const DEFAULT_SPOT_RENTAL_MULTIPLIER = 0.20;
 export function spotRentalPrice(weeklyRate: number, multiplier = DEFAULT_SPOT_RENTAL_MULTIPLIER) { return Math.round(weeklyRate * multiplier); }
 export function hasRentalLicense(tier: number, ratings: readonly number[]) { return ratings.includes(tier); }
-export function canAcquireWithLicense(mode: AcquisitionMode, tier: number, ratings: readonly number[]) {
-  return mode === 'buy' || tier <= 3 || hasRentalLicense(tier, ratings);
+/** CR-48 (E3): T4–T7 need the exact tier licence for every acquisition mode, purchase included (mirrors SQL). */
+export function canAcquireWithLicense(_mode: AcquisitionMode, tier: number, ratings: readonly number[]) {
+  return tier <= 3 || hasRentalLicense(tier, ratings);
 }
 export function spotRentalBreakdown(weeklyRate: number, multiplier = DEFAULT_SPOT_RENTAL_MULTIPLIER, depositRatio = 0, feePct = 0) {
   const base = spotRentalPrice(weeklyRate, multiplier);

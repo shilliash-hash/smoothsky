@@ -3,7 +3,7 @@ export const ENTRY_TYPE_LABELS: Record<string, string> = {
   TICKET_REVENUE: "Ticket revenue", PASSENGER_TIP: "Passenger tip (soft landing)", FUEL_EXPENSE: "Fuel", FUEL_REFUND: "Fuel refund",
   AIRPORT_FEES: "Airport fees", HANDLING_FEES: "Handling fees", MAINTENANCE_RESERVE: "Maintenance reserve", MAINTENANCE: "Aircraft maintenance",
   LEASE_DEPOSIT: "Lease deposit", LEASE_DEPOSIT_REFUND: "Lease deposit refund", LEASE_PAYMENT: "Lease payment", LEASE_PAYMENT_REFUND: "Unused lease rent refund", LEASE_TERMINATION_FEE: "Lease termination fee",
-  SPOT_RENTAL: "Single-flight rental", RENTAL_DAMAGE: "Rental landing penalty", AIRCRAFT_PURCHASE: "Aircraft purchase", USED_AIRCRAFT_SALE: "Aircraft sale",
+  SPOT_RENTAL: "Single-flight rental", LEASE_INSURANCE: "Lessor hull insurance", AIRCRAFT_RETROFIT: "Winglets / avionics retrofit", RENTAL_DAMAGE: "Rental landing penalty", AIRCRAFT_PURCHASE: "Aircraft purchase", USED_AIRCRAFT_SALE: "Aircraft sale",
   FOB_SETUP: "FBO base setup", FOB_MODULE: "FBO module installation", FOB_UPKEEP: "FBO upkeep", TYPE_RATING: "Type rating",
   PILOT_COMMISSION: "Pilot commission", PERSONAL_PAYOUT: "Personal flight payout", PILOT_FUNDING: "Pilot funding", PILOT_FUNDING_REFUND: "Pilot funding refund",
   STAKE_SALE: "Stake sale", STAKE_BUYBACK: "Stake buyback", DIVIDEND: "Dividend payout", INITIAL_GRANT: "Initial capital grant",
@@ -14,7 +14,7 @@ export const ACCOUNT_LABELS: Record<string, string> = {
   HANDLING_EXPENSE: "Handling Fees", MAINTENANCE_EXPENSE: "Maintenance", FOB_EXPENSE: "FBO Upkeep", FOB_ASSET: "FBO Assets",
   RENTAL_EXPENSE: "Aircraft Rental", RENTAL_DEPOSIT_ASSET: "Rental Deposits", LESSOR_DEPOSITS: "Lessor Deposits", LESSOR_REVENUE: "Lessor Revenue",
   AIRCRAFT_ASSET: "Aircraft Assets", AIRCRAFT_ASSETS: "Aircraft Assets", TRAINING_EXPENSE: "Flight Training", CREW_EXPENSE: "Crew Payroll",
-  PILOT_WALLET: "Pilot Wallet", EQUITY: "Shareholder Equity", SYSTEM_TREASURY: "Central Treasury",
+  PILOT_WALLET: "Pilot Wallet", INSURANCE_EXPENSE: "Hull Insurance", AIRCRAFT_UPGRADE: "Aircraft Upgrades", EQUITY: "Shareholder Equity", SYSTEM_TREASURY: "Central Treasury",
 };
 export function titleCaseCode(code: string): string {
   return code.split(/[_\s]+/).filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(" ");

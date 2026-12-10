@@ -65,6 +65,11 @@ export type Quote = {
   handling_fee: number;
   maintenance: number;
   net: number;
+  /** CR-48: ownership terms frozen in the quote (absent on pre-CR-48 estimates). */
+  ownership?: 'OWNED' | 'LEASED' | 'RENTAL';
+  lease_insurance?: number;
+  retrofit_fuel_discount?: number;
+  retrofit_fuel_saving?: number;
   cargo_kg?: number;
   cargo_capacity_kg?: number;
   cargo_revenue?: number;

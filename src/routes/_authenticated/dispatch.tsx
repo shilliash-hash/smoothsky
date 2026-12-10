@@ -790,13 +790,14 @@ function Dispatch() {
                       [quote.weight_budget ? `Landing (MTOW ${(quote.weight_budget.mtow_kg / 1000).toFixed(1)} t × ${formatCr(quote.weight_budget.landing_fee_per_ton_mtow)}/t × T${quote.demand?.destination_size ?? "?"} rate)` : "Landing", -quote.landing_fee],
                       ["Handling fee", -quote.handling_fee],
                       ["Maintenance reserve", -quote.maintenance],
+                      ...(Number(quote.lease_insurance ?? 0) > 0 ? [["Lessor hull insurance (leased)", -Number(quote.lease_insurance)]] : []),
                     ].map(([label, value]) => (
                       <div key={String(label)} className="flex justify-between gap-3 text-sm">
                         <dt className="min-w-0">{label}{label === "Ticket revenue" && !allCargo && revenueBreakdown && quote && (
                           <span className="block text-xs text-muted-foreground">
                             (Distance: {formatCr(revenueBreakdown.distanceRevenue)} at {formatCr(quote.rules.fare_per_nm)}/pax/NM + Tier {selected?.type?.tier} charter: {formatCr(revenueBreakdown.charterRevenue)} at {formatCr(revenueBreakdown.surchargePerPassenger)}/pax{revenueBreakdown.isShortHop && <span className="text-amber"> (-{revenueBreakdown.reductionPercent}% short-hop: {Math.round(quote.distance_nm)} NM / {revenueBreakdown.thresholdNm} NM)</span>}{revenueBreakdown.hubRevenue > 0 && <span className="text-primary"> incl. +{revenueBreakdown.hubPercent}% Hub {destination} bonus: {formatCr(revenueBreakdown.hubRevenue)}</span>})
                           </span>
-                        )}{label === "Handling fee" && quote.fob_discounts && (quote.fob_discounts.handling_origin + quote.fob_discounts.handling_destination) > 0 && <span className="block text-xs text-primary">{(quote.fob_discounts.handling_origin + quote.fob_discounts.handling_destination) === 2 ? "Free · Company FBO hubs" : "−50% · Company FBO"}</span>}</dt>
+                        )}{String(label).startsWith("Fuel") && Number(quote.retrofit_fuel_saving ?? 0) > 0 && <span className="block text-xs text-primary">incl. retrofit −{Math.round(Number(quote.retrofit_fuel_discount ?? 0) * 100)}%: {formatCr(Number(quote.retrofit_fuel_saving))}</span>}{label === "Handling fee" && quote.fob_discounts && (quote.fob_discounts.handling_origin + quote.fob_discounts.handling_destination) > 0 && <span className="block text-xs text-primary">{(quote.fob_discounts.handling_origin + quote.fob_discounts.handling_destination) === 2 ? "Free · Company FBO hubs" : "−50% · Company FBO"}</span>}</dt>
                         <dd className="shrink-0">{formatCr(Number(value))}</dd>
                       </div>
                     ))}

@@ -389,6 +389,15 @@
 - [x] Verified locally on PostgreSQL 16 with all migrations to 0114 + PROD data: 3× replay (idempotent), 25/25 functional tests, PAX quote regression identical, `tsc --noEmit` clean, 48/48 related unit tests. Live ACARS freighter flight and browser UI not yet tested.
 - [x] CR-41 leagues work unchanged: freighters count to Cargo (by kg), Butter Boss by tier; AT76F → Regional, T6/T7 → Longhaul.
 
+## CR-48 — Aircraft Ownership Privileges & ROI Rebalance
+
+- [x] `docs/sql/0127_cr48_ownership_roi.sql` (manual, replayable, 13 anchor patches `/*CR48:*/`). Catalogue A′ for new contracts: T2–T4 price down to 350 weeks of rent, T5–T7 price down / rent up to 260–300 weeks; running leases keep frozen rates, renewals capped at +25% (`lease_renewal_max_increase_pct`).
+- [x] Depreciation 0.5%/100 h, floor 40%; net worth from acquisition basis (`aircraft_book_value`); broker buyback from min(market, book).
+- [x] Owned privileges: no lessor hull insurance (LEASED pays `lease_hull_insurance_pct` 4% of revenue, frozen in quote, `LEASE_INSURANCE` at settlement); Maintenance Bay 35% owned / 15% leased; broker buyback 90% + 3/2 pp for current C/D-check (max 95%, 14-day cooldown); Winglets/Avionics retrofit −4% fuel price (≈ 250 h payback); 24-char nickname.
+- [x] Exploit fixes: tier licence on new and used purchases (E3), used-market band 0.90–1.10 (E2), broker market rerolled; ledger CHECK now allows MAINTENANCE / RENTAL_DAMAGE (A/C/D-checks were failing).
+- [x] UI: OwnershipPanel in aircraft details (data from `aircraft_finance`, no new list queries), nickname on fleet cards, insurance/retrofit rows in Dispatch. Local PostgreSQL 16, all 121 migrations + PROD catalogue: 45/45 tests; `tsc` clean.
+- [ ] Run 0127 on DEV then PROD (manual), deploy frontend; review T5–T7 rents after first real jet flights (no T5–T7 flights on PROD yet).
+
 ## CR-47 — Real-World Crisis Missions (USGS + NASA EONET)
 
 - [x] `docs/sql/0126_cr47_world_crisis_missions.sql` (manual, replayable, anchor patches `/*CR47:*/`): pg_cron `smoothsky-crisis-fetch` (0 */6) queues pg_net GETs of USGS `4.5_week` + EONET open events; `smoothsky-crisis-ingest` (15 */6) parses `net._http_response` in SQL. No browser fetch, no Worker change, no secrets.
