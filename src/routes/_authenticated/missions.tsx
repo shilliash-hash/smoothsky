@@ -20,6 +20,7 @@ import { acceptMission, cancelMission } from "@/lib/missions.functions";
 import { flightAction } from "@/lib/operations.functions";
 import type { Quote } from "@/lib/operations";
 import { formatCr } from "@/lib/rules";
+import { RelayBoard } from "@/components/game/RelayBoard";
 
 export const Route = createFileRoute("/_authenticated/missions")({
   loader: async ({ context }) => {
@@ -71,6 +72,7 @@ function Missions() {
     ? charterFleetFit(airlineFleet, missionPax(m), m.cargo_kg, m.origin_icao)
     : missionFleetFit(airlineFleet, m.cargo_kg, m.origin_icao, bonus);
   const count = (c: MissionTab) => (c === "ALL" ? open.length : open.filter((m) => m.category === c).length);
+  const relay = tab === "RELAY";
   const shown = open.filter((m) => (tab === "ALL" || m.category === tab) && (!readyOnly || fitOf(m).atOrigin));
   return (
     <AppShell company={company ?? null}>
@@ -98,16 +100,21 @@ function Missions() {
               <TabsTrigger value="CHARTER">VIP & Group Charters ({count("CHARTER")})</TabsTrigger>
               <TabsTrigger value="AOG">AOG Cargo ({count("AOG")})</TabsTrigger>
               <TabsTrigger value="MEDEVAC">MEDEVAC ({count("MEDEVAC")})</TabsTrigger>
+              <TabsTrigger value="RELAY">Relay Freight</TabsTrigger>
             </TabsList>
           </Tabs>
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Switch checked={readyOnly} onCheckedChange={setReadyOnly} />Ready at my airports
-          </label>
+          {!relay && (
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Switch checked={readyOnly} onCheckedChange={setReadyOnly} />Ready at my airports
+            </label>
+          )}
         </div>
-        <div className="mt-3 divide-y divide-border border-y border-border">
-          {shown.map((m) => <MissionRow key={m.id} mission={m} now={now} canAccept={active.length === 0} fit={fitOf(m)} fleet={airlineFleet} bonus={bonus} />)}
-          {shown.length === 0 && <p className="py-8 text-muted-foreground">{open.length === 0 ? "No open missions right now." : "No missions match this filter."}</p>}
-        </div>
+        {relay ? <RelayBoard fleet={airlineFleet} bonus={bonus} hasAirline={!!company} /> : (
+          <div className="mt-3 divide-y divide-border border-y border-border">
+            {shown.map((m) => <MissionRow key={m.id} mission={m} now={now} canAccept={active.length === 0} fit={fitOf(m)} fleet={airlineFleet} bonus={bonus} />)}
+            {shown.length === 0 && <p className="py-8 text-muted-foreground">{open.length === 0 ? "No open missions right now." : "No missions match this filter."}</p>}
+          </div>
+        )}
       </section>
       {mine.some((m) => m.status === "COMPLETED") && (
         <section className="mt-8">
