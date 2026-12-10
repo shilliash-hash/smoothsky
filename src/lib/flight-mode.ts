@@ -18,3 +18,11 @@ export function commercialRangeError(error: string) {
 export function canDispatchPayload(mode: FlightMode, passengers: number, cargoKg: number) {
   return mode === "ferry" ? passengers === 0 && cargoKg === 0 : passengers > 0 || cargoKg > 0;
 }
+/** CR-43: passenger aircraft fly Commercial (+ belly cargo) or Ferry; dedicated freighters fly Freighter (All-Cargo) or Ferry. */
+export function availableFlightModes(isFreighter: boolean): FlightMode[] {
+  return isFreighter ? ["cargo", "ferry"] : ["commercial", "ferry"];
+}
+
+export function normalizeFlightMode(mode: FlightMode, isFreighter: boolean): FlightMode {
+  return availableFlightModes(isFreighter).includes(mode) ? mode : isFreighter ? "cargo" : "commercial";
+}
