@@ -20,10 +20,16 @@ import { useIdle, RADAR_IDLE_MS } from '@/lib/use-idle';
 import { liveRadarQuery, type LiveRadarFlight } from '@/lib/live-radar';
 import { DeparturesBoardDialog } from '@/components/game/DeparturesBoardDialog';
 import { liveRadarBoardRow } from '@/lib/departures-board';
+
 const RadarMap = lazy(() => import("@/components/game/RadarMap"));
+
 export const Route = createFileRoute("/_authenticated/radar")({
   loader: async ({ context }) => {
-    await Promise.all([context.queryClient.ensureQueryData(operationsQuery), context.queryClient.ensureQueryData(fleetOverviewQuery), context.queryClient.ensureQueryData(liveRadarQuery)]);
+    await Promise.all([
+      context.queryClient.ensureQueryData(operationsQuery),
+      context.queryClient.ensureQueryData(fleetOverviewQuery),
+      context.queryClient.ensureQueryData(liveRadarQuery),
+    ]);
   },
   errorComponent: RouteError,
   head: () => ({
@@ -44,42 +50,67 @@ export const Route = createFileRoute("/_authenticated/radar")({
   }),
   component: Radar,
 });
+
 function Radar() {
   const { data: ownerData } = useSuspenseQuery(operationsQuery);
   const { data: overview } = useSuspenseQuery(fleetOverviewQuery);
   const { idle: radarPaused, resume: resumeRadar } = useIdle(RADAR_IDLE_MS);
-  const { data: liveFlights, isRefetchError, dataUpdatedAt, refetch: refetchRadar } = useSuspenseQuery({ ...liveRadarQuery, refetchInterval: radarPaused ? false : 60000 });
+  const { data: liveFlights, isRefetchError, dataUpdatedAt, refetch: refetchRadar } = useSuspenseQuery({
+    ...liveRadarQuery,
+    refetchInterval: radarPaused ? false : 60000,
+  });
   const [tiers, setTiers] = useVisibleTiers();
- const { data: worldActivity = [], isError: worldError } = useQuery({
-   ...radarWorldQuery,
-   refetchInterval: radarPaused ? false : 60000,
+  const { data: worldActivity = [], isError: worldError } = useQuery({
+    ...radarWorldQuery,
+    refetchInterval: radarPaused ? false : 60000,
     refetchIntervalInBackground: false,
   });
   const { data: tierAirports = [], isError: tierError } = useQuery(radarTierQuery(tiers));
-  const priorityCodes = useMemo(() => radarPortCodes(ownerData.airports.map(a => a.icao), [
-    ...liveFlights.flatMap(f => [f.origin_icao, f.destination_icao]),
-    ...worldActivity.map(a => a.icao),
-  ]), [ownerData.airports, liveFlights, worldActivity]);
-  const contextCodes = useMemo(() => radarPortCodes(tierAirports.map(a => a.icao), priorityCodes), [tierAirports, priorityCodes]);
+  const priorityCodes = useMemo(
+    () =>
+      radarPortCodes(
+        ownerData.airports.map((a) => a.icao),
+        [
+          ...liveFlights.flatMap((f) => [f.origin_icao, f.destination_icao]),
+          ...worldActivity.map((a) => a.icao),
+        ],
+      ),
+    [ownerData.airports, liveFlights, worldActivity],
+  );
+  const contextCodes = useMemo(
+    () => radarPortCodes(tierAirports.map((a) => a.icao), priorityCodes),
+    [tierAirports, priorityCodes],
+  );
   const { data: endpoints, isError: contextError } = useQuery(radarContextQuery(contextCodes));
-  const d = useMemo(() => ({
-    ...ownerData,
-    airports: [...new Map([...ownerData.airports, ...tierAirports, ...(endpoints?.airports ?? [])].map(a => [a.icao, a])).values()],
-    metrics: [...new Map([...ownerData.metrics, ...(endpoints?.metrics ?? [])].map(a => [a.icao, a])).values()],
-    pools: [...new Map([...ownerData.pools, ...(endpoints?.pools ?? [])].map(a => [a.airport_icao, a])).values()],
-  }), [ownerData, tierAirports, endpoints]);
+  const d = useMemo(
+    () => ({
+      ...ownerData,
+      airports: [
+        ...new Map(
+          [...ownerData.airports, ...tierAirports, ...(endpoints?.airports ?? [])].map((a) => [a.icao, a]),
+        ).values(),
+      ],
+      metrics: [
+        ...new Map([...ownerData.metrics, ...(endpoints?.metrics ?? [])].map((a) => [a.icao, a])).values(),
+      ],
+      pools: [
+        ...new Map([...ownerData.pools, ...(endpoints?.pools ?? [])].map((a) => [a.airport_icao, a])).values(),
+      ],
+    }),
+    [ownerData, tierAirports, endpoints],
+  );
   const [selected, setSelected] = useState("__default");
   const [rangeOnly, setRangeOnly] = useState(false);
   const [airport, setAirport] = useState<Airport | null>(null);
   const [flight, setFlight] = useState<LiveRadarFlight | null>(null);
-  const currentFlight = liveFlights.find(f => f.id === flight?.id) ?? null;
+  const currentFlight = liveFlights.find((f) => f.id === flight?.id) ?? null;
   const [layers, setLayers] = useState({ pax: true, activity: true, flights: true });
   const [categories, setCategories] = useState<AirportCategory[]>([...airportCategories]);
   const visible = useMemo(() => {
     const priority = new Set(priorityCodes);
-    return d.airports.filter(a => priority.has(a.icao) || airportMatches(a, categories, tiers));
+    return d.airports.filter((a) => priority.has(a.icao) || airportMatches(a, categories, tiers));
   }, [d.airports, categories, tiers, priorityCodes]);
-  const airportFilter = useMemo(() => visible.map(a => a.icao), [visible]);
+  const airportFilter = useMemo(() => visible.map((a) => a.icao), [visible]);
   const onAirport = useCallback((a: Airport) => {
     setAirport(a);
     setFlight(null);
@@ -94,16 +125,41 @@ function Radar() {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
+
   // Departures board renders the radar's own live-flights cache: no extra query, no extra polling.
   const [boardOpen, setBoardOpen] = useState(false);
-  const boardRows = useMemo(() => liveFlights.map(f => liveRadarBoardRow(f, f.status === 'DISPATCHED' ? 'Awaiting departure' : f.execution_source === 'ACARS_AGENT' ? acarsLinkLabel(f.status, { live: { received_at: f.last_telemetry_at } }, f.departed_at, now).replace(' — use Cancel flight', '') : 'Simulated')), [liveFlights, now]);
-  const onBoardSelect = useCallback((id: string) => {
-    const f = liveFlights.find(x => x.id === id);
-    if (!f) return;
-    onFlight(f);
-    setBoardOpen(false);
-    requestAnimationFrame(() => document.getElementById('radar-details')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  }, [liveFlights, onFlight]);
+  const boardRows = useMemo(
+    () =>
+      liveFlights.map((f) =>
+        liveRadarBoardRow(
+          f,
+          f.status === "DISPATCHED"
+            ? "Awaiting departure"
+            : f.execution_source === "ACARS_AGENT"
+              ? acarsLinkLabel(
+                  f.status,
+                  { live: { received_at: f.last_telemetry_at } },
+                  f.departed_at,
+                  now,
+                ).replace(" — use Cancel flight", "")
+              : "Simulated",
+        ),
+      ),
+    [liveFlights, now],
+  );
+  const onBoardSelect = useCallback(
+    (id: string) => {
+      const f = liveFlights.find((x) => x.id === id);
+      if (!f) return;
+      onFlight(f);
+      setBoardOpen(false);
+      requestAnimationFrame(() =>
+        document.getElementById("radar-details")?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      );
+    },
+    [liveFlights, onFlight],
+  );
+
   const chosen = selected === "__default" ? (d.fleet[0]?.id ?? "") : selected;
   const pool = d.pools.find((p) => p.airport_icao === airport?.icao);
   const rules = d.rules as Economy;
@@ -126,26 +182,41 @@ function Radar() {
   const stock = pool
     ? projectedPassengers(Number(pool.stock), capacity, hours, idle, rules)
     : capacity * Number(rules["initial_stock"]);
+
   return (
     <AppShell company={d.company}>
+      <style>{`[data-slot="dialog-overlay"], [data-slot="dialog-content"], [role="dialog"] { z-index: 10000 !important; }`}</style>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="readout text-xs uppercase text-amber">Fleet & World · Live operations</p>
           <h1 className="mt-1 text-3xl font-semibold">Operational radar</h1>
         </div>
-        <div className="flex flex-col items-end gap-2">
-          <Button size="sm" variant="outline" onClick={() => setBoardOpen(true)} aria-label={`Open departures board, ${liveFlights.length} active flights worldwide`}>
-            <Maximize2 className="h-3.5 w-3.5" />Departures board <span className="readout text-amber">{liveFlights.length}</span>
-          </Button>
-          <span className="readout text-xs text-muted-foreground">
-            {visible.length.toLocaleString()} / {d.airports.length.toLocaleString()} airports ·{" "}
-            {liveFlights.filter((f) => f.status === "EN_ROUTE").length} airborne · {liveFlights.filter(f => f.status === "DISPATCHED").length} dispatched
-          </span>
-        </div>
+        <span className="readout text-xs text-muted-foreground">
+          {visible.length.toLocaleString()} / {d.airports.length.toLocaleString()} airports ·{" "}
+          {liveFlights.filter((f) => f.status === "EN_ROUTE").length} airborne ·{" "}
+          {liveFlights.filter((f) => f.status === "DISPATCHED").length} dispatched
+        </span>
       </div>
-      <DeparturesBoardDialog open={boardOpen} onOpenChange={setBoardOpen} view="global" rows={boardRows} pending={false} updatedAt={dataUpdatedAt} onRowSelect={onBoardSelect} footerLabel="Worldwide active flights · 60s refresh" notice={isRefetchError ? "Live update unavailable — showing last received flights. Retrying…" : undefined} />
+      <DeparturesBoardDialog
+        open={boardOpen}
+        onOpenChange={setBoardOpen}
+        view="global"
+        rows={boardRows}
+        pending={false}
+        updatedAt={dataUpdatedAt}
+        onRowSelect={onBoardSelect}
+        footerLabel="Worldwide active flights · 60s refresh"
+        notice={isRefetchError ? "Live update unavailable — showing last received flights. Retrying…" : undefined}
+      />
       {radarPaused && (
-        <button type="button" onClick={() => { resumeRadar(); void refetchRadar(); }} className="readout mt-4 w-full rounded-sm border border-amber/60 bg-amber/10 p-3 text-sm text-amber hover:bg-amber/20">
+        <button
+          type="button"
+          onClick={() => {
+            resumeRadar();
+            void refetchRadar();
+          }}
+          className="readout mt-4 w-full rounded-sm border border-amber/60 bg-amber/10 p-3 text-sm text-amber hover:bg-amber/20"
+        >
           Radar paused after 5m inactivity · Click to resume
         </button>
       )}
@@ -178,13 +249,40 @@ function Radar() {
         ))}
       </div>
       <div className="relative border-y border-border">
-        {(worldError || tierError || contextError) && <p role="alert" className="py-2 text-sm text-amber">Airport update unavailable — retrying with last received data.</p>}
-        <div className="flex flex-wrap gap-x-8 gap-y-4 border-t border-border py-4">
-          <fieldset className="flex flex-wrap items-center gap-4"><legend className="mb-2 text-xs uppercase text-muted-foreground">Airport categories</legend>
-            <Button size="sm" variant="outline" onClick={() => setCategories([...airportCategories])}>All categories</Button>
-            {airportCategories.map(c => <label key={c} className="flex items-center gap-2 text-sm"><Checkbox checked={categories.includes(c)} onCheckedChange={checked => setCategories(old => checked ? [...old,c] : old.filter(x=>x!==c))} />{c}</label>)}
+        {(worldError || tierError || contextError) && (
+          <p role="alert" className="py-2 text-sm text-amber">
+            Airport update unavailable — retrying with last received data.
+          </p>
+        )}
+        <div className="flex flex-wrap items-end gap-x-8 gap-y-4 border-t border-border py-4">
+          <fieldset className="flex flex-wrap items-center gap-4">
+            <legend className="mb-2 text-xs uppercase text-muted-foreground">Airport categories</legend>
+            <Button size="sm" variant="outline" onClick={() => setCategories([...airportCategories])}>
+              All categories
+            </Button>
+            {airportCategories.map((c) => (
+              <label key={c} className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={categories.includes(c)}
+                  onCheckedChange={(checked) =>
+                    setCategories((old) => (checked ? [...old, c] : old.filter((x) => x !== c)))
+                  }
+                />
+                {c}
+              </label>
+            ))}
           </fieldset>
           <TierPills tiers={tiers} onChange={setTiers} />
+          <Button
+            className="ml-auto"
+            size="sm"
+            variant="outline"
+            onClick={() => setBoardOpen(true)}
+            aria-label={`Open departures board, ${liveFlights.length} active flights worldwide`}
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+            Departures board <span className="readout text-amber">{liveFlights.length}</span>
+          </Button>
         </div>
         <ClientOnly
           fallback={
@@ -203,7 +301,10 @@ function Radar() {
               selected={chosen}
               rangeOnly={rangeOnly}
               layers={layers}
-              densities={{ avgas: Number(overview.rules.avgas_kg_per_litre), jeta: Number(overview.rules.jeta_kg_per_litre) }}
+              densities={{
+                avgas: Number(overview.rules.avgas_kg_per_litre),
+                jeta: Number(overview.rules.jeta_kg_per_litre),
+              }}
               usableRangePct={1}
               onAirport={onAirport}
               onFlight={onFlight}
@@ -233,35 +334,39 @@ function Radar() {
       <p className="mt-1 text-right text-[10px] text-muted-foreground">
         Airports & runways: OurAirports · provisional classification · fuel: SmoothSky simulation
       </p>
-      {isRefetchError && <p role="alert" className="mt-4 text-sm text-amber">Live update unavailable — showing last received flights. Retrying…</p>}
+      {isRefetchError && (
+        <p role="alert" className="mt-4 text-sm text-amber">
+          Live update unavailable — showing last received flights. Retrying…
+        </p>
+      )}
       <div id="radar-details" className="scroll-mt-6">
-      {airport ? (
-        <RadarAirportDetails
-          airport={airport}
-          metric={metric}
-          passengerStock={stock}
-          passengerCapacity={capacity}
-          bases={d.bases}
-          airports={d.airports}
-          fleet={d.fleet}
-          selectedAircraftId={chosen}
-          avgasDensity={Number(overview.rules.avgas_kg_per_litre)}
-          jetaDensity={Number(overview.rules.jeta_kg_per_litre)}
-          onClose={() => {
-            setAirport(null);
-            setFlight(null);
-          }}
-        />
-      ) : currentFlight ? (
-        <RadarFlightDetails
-          flight={currentFlight}
-          now={now}
-          onClose={() => {
-            setAirport(null);
-            setFlight(null);
-          }}
-        />
-      ) : null}
+        {airport ? (
+          <RadarAirportDetails
+            airport={airport}
+            metric={metric}
+            passengerStock={stock}
+            passengerCapacity={capacity}
+            bases={d.bases}
+            airports={d.airports}
+            fleet={d.fleet}
+            selectedAircraftId={chosen}
+            avgasDensity={Number(overview.rules.avgas_kg_per_litre)}
+            jetaDensity={Number(overview.rules.jeta_kg_per_litre)}
+            onClose={() => {
+              setAirport(null);
+              setFlight(null);
+            }}
+          />
+        ) : currentFlight ? (
+          <RadarFlightDetails
+            flight={currentFlight}
+            now={now}
+            onClose={() => {
+              setAirport(null);
+              setFlight(null);
+            }}
+          />
+        ) : null}
       </div>
     </AppShell>
   );
