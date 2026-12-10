@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Info } from "lucide-react";
 import { AirportDiagram } from "@/components/game/AirportDiagram";
+import { mergeRunways } from "@/lib/airport-diagram-geo";
 import { airportDiagramQuery, runwayTitle, schematicDiagram, type DiagramAirport } from "@/lib/airport-diagram";
 import { airportTrafficQuery, shareRows } from "@/lib/airport-traffic";
 
@@ -23,10 +24,12 @@ function Legend({ rows }: { rows: { name?: string; model?: string; manufacturer?
 /** Airport panel for a company base: vector diagram + counters + runways, and a lazily loaded Traffic section. */
 export function AirportPanel({ airport, icao, baseType, isHq }: { airport: DiagramAirport | null; icao: string; baseType: string; isHq: boolean }) {
   const [trafficOpen, setTrafficOpen] = useState(false);
-  const fallback = schematicDiagram(airport ?? { icao });
+  const fallback = useMemo(() => schematicDiagram(airport ?? { icao }), [airport, icao]);
   const diagramQ = useQuery(airportDiagramQuery(icao));
   const trafficQ = useQuery(airportTrafficQuery(icao, trafficOpen));
-  const d = diagramQ.data && diagramQ.data.src === "osm" ? diagramQ.data : fallback;
+  const baked = diagramQ.data && diagramQ.data.src === "osm" ? diagramQ.data : null;
+  // diagrams baked before runway merging (R2 / localStorage) are fixed here, idempotently
+  const d = useMemo(() => (baked ? { ...baked, rwy: mergeRunways(baked.rwy) } : fallback), [baked, fallback]);
   const real = d.src === "osm", t = trafficQ.data;
   const ops = t ? shareRows(t.operators, t.operators_other, t.total) : [], types = t ? shareRows(t.types, t.types_other, t.total) : [];
   const stat = (label: string, value: string | number) => <div><p className="readout text-2xl">{value}</p><p className="text-[11px] uppercase tracking-wider text-muted-foreground">{label}</p></div>;

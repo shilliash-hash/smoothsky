@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aroundRadiusM, labelRunwayEnds, makeProjector, normalizeOverpass, overpassBboxQuery, parseRunwayRef, simplify, type OverpassElement, type Pt } from "./airport-diagram-geo";
+import { aroundRadiusM, labelRunwayEnds, makeProjector, mergeRunways, normalizeOverpass, overpassBboxQuery, parseRunwayRef, simplify, type OverpassElement, type Pt } from "./airport-diagram-geo";
 
 const anchor = { icao: "BIKF", lat: 63.985, lon: -22.605, size: 5 };
 const proj = makeProjector(anchor.lat, anchor.lon);
@@ -101,4 +101,31 @@ describe("queries", () => {
     expect(n).toBeLessThanOrEqual(90); expect(e).toBeLessThanOrEqual(180); expect(s).toBeGreaterThan(-90); expect(w).toBeGreaterThanOrEqual(-180);
   });
   it("bounds the catalogue-based radius", () => { expect(aroundRadiusM(null)).toBeGreaterThanOrEqual(2000); expect(aroundRadiusM(30_000)).toBe(6000); });
+});
+
+describe("runway merging (OSM splits one runway into several ways)", () => {
+  const rw = (ref: string | null, x0: number, y0: number, x1: number, y1: number, w = 45) => ({ ref, ends: [null, null] as [string | null, string | null], a: [x0, y0, x1, y1] as [number, number, number, number], w, l: Math.round(Math.hypot(x1 - x0, y1 - y0)), s: "asphalt" });
+  it("joins touching collinear pieces into one runway with labelled ends (the ENVA case: 2509 m + 246 m + 230 m)", () => {
+    const out = mergeRunways([rw(null, 1240, 0, 1470, 0), rw("09/27", -1250, 0, 1240, 0), rw(null, -1496, 0, -1250, 0)]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ ref: "09/27", a: [-1496, 0, 1470, 0], l: 2966, w: 45, ends: ["09", "27"] });
+  });
+  it("is order independent, idempotent and tolerates a small gap", () => {
+    const parts = [rw("09/27", -1250, 0, 1240, 0), rw(null, 1260, 3, 1470, 2)];
+    const a = mergeRunways(parts), b = mergeRunways([...parts].reverse());
+    expect(a).toHaveLength(1); expect(b).toEqual(a); expect(mergeRunways(a)).toEqual(a);
+  });
+  it("keeps crossings, parallel runways (09L/09R) and distant collinear fragments apart", () => {
+    expect(mergeRunways([rw("10/28", -1500, 0, 1500, 0), rw("01/19", 0, -1500, 0, 1500)])).toHaveLength(2);
+    expect(mergeRunways([rw("09L/27R", -1500, 0, 1500, 0), rw("09R/27L", -1500, 100, 1500, 100)])).toHaveLength(2);
+    expect(mergeRunways([rw("09/27", -1500, 0, 0, 0), rw("09/27", 500, 0, 1500, 0)])).toHaveLength(2); // 500 m gap = a different strip
+  });
+  it("normalizeOverpass returns the merged runway and stays within the catalogue plausibility", () => {
+    const d = normalizeOverpass([
+      way({ aeroway: "runway", ref: "09/27", width: "45" }, [[-1250, 0], [1240, 0]]),
+      way({ aeroway: "runway" }, [[1240, 0], [1470, 0]]), way({ aeroway: "runway" }, [[-1496, 0], [-1250, 0]]),
+    ], anchor);
+    expect(d.rwy).toHaveLength(1); expect(d.rwy[0]).toMatchObject({ ends: ["09", "27"] });
+    expect(d.rwy[0]!.l).toBeGreaterThan(2960); expect(d.rwy[0]!.l).toBeLessThan(2972);
+  });
 });

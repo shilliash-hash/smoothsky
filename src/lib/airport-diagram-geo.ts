@@ -98,6 +98,38 @@ function areaRunway(ring: Pt[]): { a: [Pt, Pt]; w: number } {
 const centroid = (p: Pt[]): Pt => [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length];
 const flat = (p: Pt[]) => p.flatMap(([x, y]) => [Math.round(x), Math.round(y)]);
 
+/** OSM often splits one runway into several ways (stopways, threshold sections, split at taxiway junctions). Collinear segments that touch
+ *  (gap ≤ 30 m, lateral offset ≤ 30 m, bearing within 8°) are joined into one runway; parallel runways (09L/09R) and crossings stay separate. Idempotent. */
+export function mergeRunways(list: DiagramRunway[]): DiagramRunway[] {
+  let rw = list.map(r => ({ ...r, ends: [...r.ends] as [string | null, string | null] }));
+  const axisOf = (r: DiagramRunway) => { const dx = r.a[2] - r.a[0], dy = r.a[3] - r.a[1], len = Math.hypot(dx, dy) || 1; return { ux: dx / len, uy: dy / len }; };
+  const joinable = (A: DiagramRunway, B: DiagramRunway): boolean => {
+    const L = A.l >= B.l ? A : B, S = L === A ? B : A, { ux, uy } = axisOf(L);
+    const br = (v: { ux: number; uy: number }) => ((((Math.atan2(v.ux, v.uy) * 180) / Math.PI) % 180) + 180) % 180, dB = Math.abs(br({ ux, uy }) - br(axisOf(S)));
+    if (Math.min(dB, 180 - dB) > 8) return false;
+    const along = (x: number, y: number) => (x - L.a[0]) * ux + (y - L.a[1]) * uy, across = (x: number, y: number) => Math.abs(-(x - L.a[0]) * uy + (y - L.a[1]) * ux);
+    if (across(S.a[0], S.a[1]) > 30 || across(S.a[2], S.a[3]) > 30) return false;
+    const lo = Math.min(along(L.a[0], L.a[1]), along(L.a[2], L.a[3])), hi = Math.max(along(L.a[0], L.a[1]), along(L.a[2], L.a[3]));
+    const slo = Math.min(along(S.a[0], S.a[1]), along(S.a[2], S.a[3])), shi = Math.max(along(S.a[0], S.a[1]), along(S.a[2], S.a[3]));
+    return Math.max(lo, slo) - Math.min(hi, shi) <= 30;
+  };
+  for (let again = true; again;) {
+    again = false;
+    outer: for (let i = 0; i < rw.length; i++) for (let j = i + 1; j < rw.length; j++) {
+      const A = rw[i]!, B = rw[j]!;
+      if (!joinable(A, B)) continue;
+      const L = A.l >= B.l ? A : B, { ux, uy } = axisOf(L), pts: Pt[] = [[A.a[0], A.a[1]], [A.a[2], A.a[3]], [B.a[0], B.a[1]], [B.a[2], B.a[3]]];
+      const t = (p: Pt) => (p[0] - L.a[0]) * ux + (p[1] - L.a[1]) * uy;
+      const first = pts.reduce((m, p) => (t(p) < t(m) ? p : m)), last = pts.reduce((m, p) => (t(p) > t(m) ? p : m));
+      const ref = [L, L === A ? B : A].map(r => r.ref).find(r => r && parseRunwayRef(r)) ?? L.ref ?? (L === A ? B : A).ref;
+      const merged: DiagramRunway = { ref: ref ?? null, ends: [null, null], a: [Math.round(first[0]), Math.round(first[1]), Math.round(last[0]), Math.round(last[1])], w: Math.max(A.w, B.w), l: Math.round(dist(first, last)), s: L.s ?? (L === A ? B : A).s };
+      merged.ends = labelRunwayEnds(first, last, merged.ref);
+      rw = rw.filter((_, k) => k !== i && k !== j); rw.push(merged); again = true; break outer;
+    }
+  }
+  return rw.sort((x, y) => y.l - x.l);
+}
+
 export function normalizeOverpass(elements: OverpassElement[], anchor: DiagramAnchor, bakedAt = new Date().toISOString().slice(0, 10)): Diagram {
   const proj = makeProjector(anchor.lat, anchor.lon), size = anchor.size ?? 3;
   const defRwyW = size <= 2 ? 18 : size === 3 ? 30 : 45, defTwyW = size <= 3 ? 12 : 20;
@@ -126,7 +158,7 @@ export function normalizeOverpass(elements: OverpassElement[], anchor: DiagramAn
     else if (aero === "apron" && p.length >= 3) aprRaw.push(p);
     else if (aero === "helipad" && p.length >= 1) heli.push(centroid(isClosed(p) ? p.slice(0, -1) : p).map(Math.round) as Pt);
   }
-  rwy.sort((x, y) => y.l - x.l);
+  const rwyMerged = mergeRunways(rwy);
   const refs = new Set(twyRaw.map(t => t.r).filter((r): r is string => Boolean(r)));
   const nTwy = refs.size > 0 ? refs.size : twyRaw.length;
   // longest taxiways first when we have to cut; simplify harder until the payload fits the point budget
@@ -140,10 +172,10 @@ export function normalizeOverpass(elements: OverpassElement[], anchor: DiagramAn
   }
   const xs: number[] = [], ys: number[] = [];
   const add = (x: number, y: number) => { xs.push(x); ys.push(y); };
-  rwy.forEach(r => { add(r.a[0], r.a[1]); add(r.a[2], r.a[3]); });
+  rwyMerged.forEach(r => { add(r.a[0], r.a[1]); add(r.a[2], r.a[3]); });
   twy.forEach(t => { for (let i = 0; i < t.p.length; i += 2) add(t.p[i]!, t.p[i + 1]!); });
   apr.forEach(p => { for (let i = 0; i < p.length; i += 2) add(p[i]!, p[i + 1]!); });
   const bbox: Diagram["bbox"] = xs.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : [-500, -500, 500, 500];
-  const empty = rwy.length === 0 && twy.length === 0 && apr.length === 0 && heli.length === 0;
-  return { v: 1, icao: anchor.icao, src: empty ? "empty" : "osm", baked_at: bakedAt, bbox, rwy, twy, apr, heli, n: { twy: nTwy, gate: gates, stand: stands } };
+  const empty = rwyMerged.length === 0 && twy.length === 0 && apr.length === 0 && heli.length === 0;
+  return { v: 1, icao: anchor.icao, src: empty ? "empty" : "osm", baked_at: bakedAt, bbox, rwy: rwyMerged, twy, apr, heli, n: { twy: nTwy, gate: gates, stand: stands } };
 }

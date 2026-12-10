@@ -69,7 +69,11 @@ export function niceScale(viewWidthM: number): { meters: number; label: string }
   const meters = [...steps].reverse().find(s => s <= target) ?? 100;
   return { meters, label: meters >= 1000 ? `${meters / 1000} KM` : `${meters} M` };
 }
-export const runwayTitle = (r: Diagram["rwy"][number]) => r.ends[0] && r.ends[1] ? `${r.ends[0]}-${r.ends[1]}` : r.ref ?? "RWY";
+export const runwayTitle = (r: Diagram["rwy"][number]) => {
+  if (!(r.ends[0] && r.ends[1])) return r.ref ?? "RWY";
+  const [a, b] = r.ends, n = (e: string) => Number(e.slice(0, 2));
+  return n(a) <= n(b) ? `${a}-${b}` : `${b}-${a}`; // lower designator first, whichever end the OSM way starts at
+};
 
 /** The Worker could not bake (Overpass blocks Cloudflare IPs) and hands the browser what it needs to do it once. */
 export type ClientBakeAnchor = { lat: number; lon: number; radius_m: number; size?: number | null; longest_runway_ft?: number | null };

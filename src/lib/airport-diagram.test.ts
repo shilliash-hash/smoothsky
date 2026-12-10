@@ -48,6 +48,14 @@ describe("localStorage cache", () => {
   });
 });
 
+describe("runwayTitle", () => {
+  const r = (ends: [string | null, string | null], ref: string | null = null) => ({ ref, ends, a: [0, 0, 1, 1] as [number, number, number, number], w: 45, l: 2000, s: null });
+  it("always lists the lower designator first, whichever end the way starts at", () => {
+    expect(runwayTitle(r(["27", "09"]))).toBe("09-27"); expect(runwayTitle(r(["09", "27"]))).toBe("09-27");
+    expect(runwayTitle(r(["36L", "18R"]))).toBe("18R-36L"); expect(runwayTitle(r([null, null], "05/23"))).toBe("05/23"); expect(runwayTitle(r([null, null]))).toBe("RWY");
+  });
+});
+
 describe("view helpers", () => {
   it("frames the bbox in a square window with a floor", () => {
     expect(diagramView(osm("X"))).toMatchObject({ cx: 0, cy: 0 }); expect(diagramView(osm("X")).half).toBeCloseTo(1500 * 1.14 + 120, 5);
