@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Medal } from "lucide-react";
 import { useState } from "react";
 import { SupporterBadge } from "@/components/game/SupporterBadge";
-import { LEAGUE_META, SPECIALIZATION_LEAGUES, specializationLeaderboardQuery, type LeagueRow, type SpecializationLeague } from "@/lib/specialization-leagues";
+import { LEAGUE_GROUPS, LEAGUE_META, specializationLeaderboardQuery, type GridLeader, type LeagueRow, type SpecializationLeague } from "@/lib/specialization-leagues";
 
 /**
  * CR-41 Specialization Leagues. Only the selected league is fetched (lazy, one RPC per tab, 15-min cache).
@@ -16,6 +16,8 @@ export function SpecializationLeagues({ search, onOpenDossier }: { search: strin
   const rows = (data?.rows ?? []).filter(r => !q || `${r.company_name} ${r.icao_code} ${r.home_base_icao}`.toLowerCase().includes(q));
   const me = data?.me ?? null;
   const meOutsideTop = !!me && !(data?.rows ?? []).some(r => r.is_me);
+  // CR-41b: generic leader grid; Butter falls back to the CR-41 `tiers` field.
+  const grid: GridLeader[] = data?.grid ?? (data?.tiers ?? []).map(t => ({ slot: `T${t.tier}`, company_name: t.company_name, icao_code: t.icao_code, is_supporter: t.is_supporter, value: t.avg_vs, flights: t.flights, is_me: t.is_me }));
 
   const row = (r: LeagueRow, key: string, pinned = false) => <tr key={key} tabIndex={0} title="Open public dossier" onClick={() => onOpenDossier(r.icao_code)} onKeyDown={e => { if (e.key === "Enter") onOpenDossier(r.icao_code); }} className={`cursor-pointer border-t border-border transition-colors hover:bg-primary/10 ${r.is_me ? "bg-primary/5" : ""} ${pinned ? "border-t-2 border-dashed" : ""}`}>
     <td className="readout p-3 text-lg">{r.rank ?? "—"}</td>
@@ -26,8 +28,11 @@ export function SpecializationLeagues({ search, onOpenDossier }: { search: strin
   </tr>;
 
   return <div className="mt-4">
-    <div className="flex flex-wrap gap-2" role="tablist" aria-label="Specialization leagues">
-      {SPECIALIZATION_LEAGUES.map(l => <button key={l} role="tab" aria-selected={league === l} onClick={() => setLeague(l)} className={`readout rounded-sm border px-3 py-1 text-xs uppercase ${league === l ? "border-primary text-primary" : "border-border text-muted-foreground"}`}><span aria-hidden="true" className="mr-1">{LEAGUE_META[l].icon}</span>{LEAGUE_META[l].label}</button>)}
+    <div className="space-y-2">
+      {LEAGUE_GROUPS.map(g => <div key={g.id} className="flex flex-wrap items-center gap-2" role="tablist" aria-label={`${g.label} leagues`}>
+        <span className="readout w-full text-[10px] uppercase text-muted-foreground sm:w-44">{g.label}</span>
+        {g.leagues.map(l => <button key={l} role="tab" aria-selected={league === l} onClick={() => setLeague(l)} className={`readout rounded-sm border px-3 py-1 text-xs uppercase ${league === l ? "border-primary text-primary" : "border-border text-muted-foreground"}`}><span aria-hidden="true" className="mr-1">{LEAGUE_META[l].icon}</span>{LEAGUE_META[l].label}</button>)}
+      </div>)}
     </div>
 
     <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
@@ -35,16 +40,16 @@ export function SpecializationLeagues({ search, onOpenDossier }: { search: strin
       {data?.refreshed_at && <span className="readout text-[10px] uppercase text-muted-foreground">Snapshot {new Date(data.refreshed_at).toISOString().slice(11, 16)} UTC</span>}
     </div>
 
-    {league === "butter" && (data?.tiers.length ?? 0) > 0 && <div className="mt-4 border border-border bg-panel p-3">
-      <p className="readout text-xs uppercase text-amber">🧈 Butter Boss by Tier</p>
+    {meta.grid && grid.length > 0 && <div className="mt-4 border border-border bg-panel p-3">
+      <p className="readout text-xs uppercase text-amber">{meta.grid.icon} {meta.grid.title}</p>
       <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        {data!.tiers.map(t => <button key={t.tier} type="button" onClick={() => onOpenDossier(t.icao_code)} className={`rounded-sm border px-3 py-2 text-left transition-colors hover:bg-primary/10 ${t.is_me ? "border-primary bg-primary/5" : "border-border"}`}>
-          <div className="flex items-center justify-between gap-2"><span className="readout text-xs text-primary">T{t.tier}</span><span aria-hidden="true">🧈</span></div>
+        {grid.map(t => <button key={t.slot} type="button" onClick={() => onOpenDossier(t.icao_code)} className={`rounded-sm border px-3 py-2 text-left transition-colors hover:bg-primary/10 ${t.is_me ? "border-primary bg-primary/5" : "border-border"}`}>
+          <div className="flex items-center justify-between gap-2"><span className="readout text-xs text-primary">{t.slot}</span><span aria-hidden="true">{meta.grid!.icon}</span></div>
           <div className="mt-1 truncate text-sm font-semibold">{t.company_name}</div>
-          <div className="readout mt-1 text-xs text-muted-foreground">{Number(t.avg_vs).toFixed(1)} fpm · {Number(t.flights).toLocaleString("en-US")} landings</div>
+          <div className="readout mt-1 text-xs text-muted-foreground">{meta.grid!.format(Number(t.value), Number(t.flights))}</div>
         </button>)}
       </div>
-      <p className="mt-2 text-[11px] text-muted-foreground">Lowest average |V/S| per aircraft tier, min. 5 valid landings in that tier.</p>
+      <p className="mt-2 text-[11px] text-muted-foreground">{meta.grid.note}</p>
     </div>}
 
     <div className="mt-4 overflow-x-auto border-y border-border">
@@ -57,6 +62,6 @@ export function SpecializationLeagues({ search, onOpenDossier }: { search: strin
       {isError && <p className="py-10 text-center text-destructive">{error instanceof Error ? error.message : "League unavailable."}</p>}
       {!isPending && !isError && rows.length === 0 && <p className="py-10 text-center text-muted-foreground">{data?.rows.length ? "No matching companies." : "No ranked companies yet."}</p>}
     </div>
-    <p className="mt-4 max-w-3xl text-xs leading-relaxed text-muted-foreground">Leagues count completed ACARS flights of airline companies only; web test flights do not count and ferry flights count only for Smooth Landing. Rankings refresh at most every 15 minutes and show the top 25 plus your own position.</p>
+    <p className="mt-4 max-w-3xl text-xs leading-relaxed text-muted-foreground">Leagues count completed ACARS flights of airline companies only; web test flights do not count and ferry flights count only for Smooth Landing. Co-op legs need a settled payout; contracts count only when delivered on time. Rankings refresh at most every 15 minutes and show the top 25 plus your own position.</p>
   </div>;
 }
