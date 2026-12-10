@@ -23,6 +23,15 @@ import { leaseTermDiscount, leaseWeeklyRate } from '@/lib/lease-terms';
 
 const rentalCareerQuery = queryOptions({ queryKey: ["career"], queryFn: () => getCareer() });
 
+/** CR-43: local catalogue filter, remembered in this browser only (no extra query). */
+type KindFilter = "all" | "passenger" | "freighter";
+const KIND_FILTER_KEY = "ss.market.kind";
+const KIND_FILTERS: { value: KindFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "passenger", label: "Passenger" },
+  { value: "freighter", label: "Freighters" },
+];
+
 export const Route = createFileRoute("/_authenticated/market")({
   beforeLoad: async ({ context }) => {
     const c = await context.queryClient.fetchQuery(companyQuery);
@@ -46,6 +55,18 @@ function Market() {
   const { data: registrationRules } = useSuspenseQuery(registrationRulesQuery);
   const [mode, setMode] = useState<AcquisitionMode>("lease");
   const [tierFilter, setTierFilter] = useState<number | null>(null);
+  const [kindFilter, setKindFilter] = useState<KindFilter>("all");
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(KIND_FILTER_KEY);
+      if (saved === "passenger" || saved === "freighter") setKindFilter(saved);
+    } catch { /* storage unavailable */ }
+  }, []);
+  function chooseKind(value: KindFilter) {
+    setKindFilter(value);
+    setTierFilter(null);
+    try { window.localStorage.setItem(KIND_FILTER_KEY, value); } catch { /* storage unavailable */ }
+  }
   const [purchasing, setPurchasing] = useState<string | null>(null);
   const [registration, setRegistration] = useState("");
   const [delivery, setDelivery] = useState<SpotDeliveryOption | null>(null);
@@ -67,7 +88,9 @@ function Market() {
   const full = fleet.filter(f=>f.ownership === "LEASED").length >= Number(economy?.['max_active_leases'] ?? 3);
 
   if (!c) return null;
-  const activeTypes = types.filter(t=>t.active);
+  const catalogue = types.filter(t=>t.active);
+  const kindCounts = { all: catalogue.length, passenger: catalogue.filter(t => !t.is_freighter).length, freighter: catalogue.filter(t => t.is_freighter).length };
+  const activeTypes = kindFilter === "all" ? catalogue : catalogue.filter(t => (kindFilter === "freighter") === !!t.is_freighter);
   const tierCounts = new Map<number, number>();
   for (const t of activeTypes) tierCounts.set(t.tier, (tierCounts.get(t.tier) ?? 0) + 1);
   const tiers = [...tierCounts.keys()].sort((a, b) => a - b);
@@ -118,7 +141,12 @@ function Market() {
       {mode === "lease" && <label className="mt-6 flex items-center gap-3 text-sm">Contract term (weeks)
         <Input aria-label="Contract term (weeks)" type="number" min={1} max={52} step={1} value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} className="w-24" />
       </label>}
-      <div className="mt-6 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by tier">
+      <div className="mt-6 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by aircraft role">
+        {KIND_FILTERS.map(k => (
+          <button key={k.value} type="button" aria-pressed={kindFilter === k.value} onClick={() => chooseKind(k.value)} className={`readout rounded-sm border px-3 py-1 text-xs transition-colors ${kindFilter === k.value ? 'border-primary/60 bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:border-primary/40 hover:text-foreground'}`}>{k.label} ({kindCounts[k.value]})</button>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by tier">
         <button type="button" onClick={() => setTierFilter(null)} className={`readout rounded-sm border px-3 py-1 text-xs transition-colors ${tierFilter === null ? 'border-amber/60 bg-amber/10 text-amber' : 'border-border text-muted-foreground hover:border-amber/40 hover:text-foreground'}`}>All ({activeTypes.length})</button>
         {tiers.map(tier => (
           <button key={tier} type="button" onClick={() => setTierFilter(tierFilter === tier ? null : tier)} className={`readout rounded-sm border px-3 py-1 text-xs transition-colors ${tierFilter === tier ? 'border-amber/60 bg-amber/10 text-amber' : 'border-border text-muted-foreground hover:border-amber/40 hover:text-foreground'}`}>Tier {tier} ({tierCounts.get(tier)})</button>
@@ -132,14 +160,19 @@ function Market() {
           return (
             <div key={t.id} className="instrument flex flex-col p-5">
               <div className="flex items-center justify-between">
-                <span className="readout rounded-sm border border-amber/40 px-2 py-0.5 text-xs text-amber">T{t.tier}</span>
+                <span className="flex items-center gap-2">
+                  <span className="readout rounded-sm border border-amber/40 px-2 py-0.5 text-xs text-amber">T{t.tier}</span>
+                  {t.is_freighter && <span className="readout rounded-sm border border-primary/60 bg-primary/10 px-2 py-0.5 text-xs font-semibold tracking-wider text-primary" title="Dedicated freighter · All-Cargo only · freighter terminal">FREIGHTER</span>}
+                </span>
                 <span className="readout text-xs text-muted-foreground">{t.id}</span>
               </div>
               <h3 className="mt-3 text-xl font-semibold">{t.manufacturer} {t.model}</h3>
               <p className="text-sm text-muted-foreground">{t.engine}</p>
               <dl className="readout mt-4 grid grid-cols-2 gap-y-2 border-y border-border py-3 text-sm">
-                <dt className="text-muted-foreground">Passengers</dt><dd className="text-right">{t.pax}</dd>
-                <dt className="text-muted-foreground">Cargo</dt><dd className="text-right">{t.cargo_kg} kg</dd>
+                {t.is_freighter
+                  ? <><dt className="text-muted-foreground">Main deck + hold</dt><dd className="text-right">{t.cargo_kg.toLocaleString()} kg</dd></>
+                  : <><dt className="text-muted-foreground">Passengers</dt><dd className="text-right">{t.pax}</dd>
+                    <dt className="text-muted-foreground">Belly cargo</dt><dd className="text-right">{t.cargo_kg} kg</dd></>}
                 <dt className="text-muted-foreground">Range</dt><dd className="text-right">{t.range_nm} NM</dd>
                 <dt className="text-muted-foreground">Cruise</dt><dd className="text-right">{t.cruise_kts} kt</dd>
               </dl>
