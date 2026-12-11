@@ -2,13 +2,18 @@ import { useMemo, type CSSProperties } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { communityBoardNotes, charterKind, missionsQuery, type Mission } from "@/lib/missions";
+import { communityBoardNotes, charterKind, missionsQuery, type BoardFit, type Mission } from "@/lib/missions";
+import { fleetOverviewQuery } from "@/lib/fleet";
+import { companyQuery } from "@/lib/game";
 import { formatCr } from "@/lib/rules";
 
 // CR-50 Local Ops — "LOCAL DISPATCH · COMMUNITY BOARD" on the Dashboard.
 // Reads the same cached ["missions"] query as /missions (get_mission_board, staleTime 10 min, no polling, no focus
 // refetch): one fetch serves both screens. Crisis offers stay in the red BREAKING strip; this board shows every other
 // OPEN offer, nearest to the player's aircraft first, and simply the nearest anywhere when nothing is close.
+// Fleet fit (same rule as /missions, missionBoardFit in lib/missions): "X NM from <REG>" only counts aircraft that can
+// carry the load; offers the airline can fly come first, offers nothing can carry show a red "No fitting aircraft".
+// Fleet data comes from the Dashboard's already-loaded ["fleet-overview"] and ["company"] caches — no extra request.
 
 const NEAR_NM = 150;
 const NOTES = 6;
@@ -52,13 +57,24 @@ function load(m: Mission) {
   return m.category === "CHARTER" ? `${m.passengers} PAX` : `${Number(m.cargo_kg).toLocaleString()} kg`;
 }
 
-function near(m: Mission) {
-  return m.near_nm !== null && m.near_registration ? `${Math.round(m.near_nm)} NM from ${m.near_registration}` : "No airline aircraft yet";
+function near(fit: BoardFit | null) {
+  if (!fit) return "Checking fleet…";
+  switch (fit.kind) {
+    case "NEAR": return fit.nm === 0 ? `${fit.registration} at origin` : `${fit.nm} NM from ${fit.registration}`;
+    case "ELSEWHERE": return `${fit.registration ?? "Fitting aircraft"} at ${fit.icao}${fit.minNm !== null ? ` · >${fit.minNm} NM` : ""}`;
+    case "NONE": return `No fitting aircraft (req. ${fit.requirement})`;
+    case "NO_FLEET": return "No airline aircraft yet";
+  }
 }
 
-/** Within NEAR_NM of an own aircraft: amber; farther offers (nearest anywhere) are greyed so "far" never reads as "near". */
-function isNear(m: Mission) {
-  return m.near_nm !== null && m.near_nm <= NEAR_NM;
+/** Within NEAR_NM of a FITTING aircraft: amber; farther offers are greyed so "far" never reads as "near". */
+function isNear(fit: BoardFit | null) {
+  return fit?.kind === "NEAR" && fit.nm <= NEAR_NM;
+}
+
+/** Amber when close, red when nothing in the fleet can fly it, grey otherwise. */
+function nearTone(fit: BoardFit | null) {
+  return fit?.kind === "NONE" ? "text-[#b91c1c]" : isNear(fit) ? "text-[#6b3d00]" : "text-[#5f584b]";
 }
 
 function Rivet({ className }: { className: string }) {
@@ -101,9 +117,18 @@ function PropellerBlade() {
 
 export function CommunityBoard() {
   const { data, isPending, isError } = useQuery(missionsQuery);
-  const notes = useMemo(() => communityBoardNotes(data?.missions ?? [], NOTES), [data]);
+  // Both are cached by the Dashboard route (beforeLoad / loader); these observers read the cache, never poll.
+  const { data: overview } = useQuery(fleetOverviewQuery);
+  const { data: company } = useQuery(companyQuery);
+  const fleetReady = !!overview && company !== undefined;
+  const notes = useMemo(() => {
+    const fleet = overview && company ? overview.fleet.filter((f) => f.company_id === company.id) : [];
+    const bonus = Number(overview?.rules.all_cargo_capacity_bonus ?? 0.5);
+    return communityBoardNotes(data?.missions ?? [], fleet, bonus, NOTES);
+  }, [data, overview, company]);
   const rows = [notes.slice(0, 3), notes.slice(3, NOTES)].filter((r) => r.length > 0);
-  const closeCount = notes.filter(isNear).length;
+  const closeCount = fleetReady ? notes.filter((n) => isNear(n.fit)).length : 0;
+  const fittingCount = fleetReady ? notes.filter((n) => n.fit.kind === "NEAR" || n.fit.kind === "ELSEWHERE").length : 0;
   const subtitle = isPending
     ? "Reading the board…"
     : isError
@@ -111,8 +136,10 @@ export function CommunityBoard() {
       : notes.length === 0
         ? "No open jobs on the board"
         : closeCount > 0
-          ? `${closeCount} job${closeCount === 1 ? "" : "s"} near your aircraft`
-          : "Nothing close — nearest jobs anywhere";
+          ? `${closeCount} job${closeCount === 1 ? "" : "s"} near a fitting aircraft`
+          : fleetReady && fittingCount === 0
+            ? "No pinned job fits your fleet yet"
+            : "Nothing close — nearest jobs anywhere";
 
   return (
     <section aria-labelledby="community-board-title" className="relative flex h-full min-h-[22rem] flex-col rounded-md border-[3px] border-[#22332b] px-3.5 pb-2.5 pt-3" style={corkStyle}>
@@ -138,8 +165,9 @@ export function CommunityBoard() {
         <div className="flex flex-1 flex-col justify-evenly gap-3 overflow-hidden px-1 pb-2 pt-1">
           {rows.map((row, r) => (
             <div key={r} className={`flex gap-4 ${r === 1 ? "pl-[9%] pr-[2%]" : "pr-[9%]"}`}>
-              {row.map((m) => {
+              {row.map(({ mission: m, fit: boardFit }) => {
                 const pin = pinLayout(m.id);
+                const fit = fleetReady ? boardFit : null;
                 return (
                   <Popover key={m.id}>
                     <PopoverTrigger asChild>
@@ -153,7 +181,7 @@ export function CommunityBoard() {
                         <span className="readout block truncate text-[10px] tracking-wide text-[#5c4a14]">{kindLabel(m)}</span>
                         <span className="mt-1 line-clamp-2 text-sm font-semibold leading-tight">{noteTitle(m)}</span>
                         <span className="readout mt-1.5 block truncate text-[11px]">{m.origin_icao} → {m.destination_icao}</span>
-                        <span className={`mt-0.5 block truncate text-[11px] font-semibold ${isNear(m) ? "text-[#6b3d00]" : "text-[#5f584b]"}`}>{near(m)}</span>
+                        <span className={`mt-0.5 block truncate text-[11px] font-semibold ${nearTone(fit)}`}>{near(fit)}</span>
                       </button>
                     </PopoverTrigger>
                     <PopoverContent align="center" className="w-[min(340px,calc(100vw-2rem))] border-[#8a7440] bg-[#fff7d6] p-4 text-[#2b2410]">
@@ -161,7 +189,7 @@ export function CommunityBoard() {
                       <p className="mt-1 text-lg font-semibold leading-tight">{noteTitle(m)}</p>
                       <p className="readout mt-1 text-xs">{m.origin_icao} → {m.destination_icao} · {Math.round(Number(m.distance_nm))} NM</p>
                       {m.local_story && <p className="mt-2 text-sm leading-snug">{m.local_story}</p>}
-                      <p className={`mt-2 text-xs ${isNear(m) ? "text-[#6b3d00]" : "text-[#5f584b]"}`}>{near(m)} · load {load(m)} · payout {formatCr(Number(m.payout))}</p>
+                      <p className="mt-2 text-xs text-[#5f584b]"><span className={`font-semibold ${nearTone(fit)}`}>{near(fit)}</span> · load {load(m)} · payout {formatCr(Number(m.payout))}</p>
                       <Link
                         to="/missions"
                         search={{ mission: m.id }}
