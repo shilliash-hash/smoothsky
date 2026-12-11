@@ -140,6 +140,7 @@ export const reputationFields: Record<string, { label: string; min: number; max:
   reputation_cargo_rate_pct: { label: "Cargo rate effect at 0/100 (±fraction)", min: 0, max: 0.5, step: 0.01 },
   reputation_cargo_load_pct: { label: "Cargo demand effect at 0/100 (±fraction)", min: 0, max: 0.5, step: 0.01 },
   reputation_new_company_lookback_days: { label: "New company inherits lowest rating from last N days", min: 0, max: 365, step: 1, integer: true },
+  reputation_leaderboard_min_flights: { label: "Rated flights to appear in the reputation ranking", min: 1, max: 100, step: 1, integer: true },
 };
 export const isReputationKey = (key: string) => key in reputationFields || key in reputationSwitches;
 export function validateEconomyValue(key: string, value: unknown) {
