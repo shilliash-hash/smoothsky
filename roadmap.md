@@ -536,3 +536,11 @@
 - [ ] Frontend on main + visual check; review the wave strength (sliders) after ~2 weeks.
 
 
+
+## CR-57 — Radar: readable map (tiles) + egress without polling
+- [x] Hotfix (main, 2026-12-11): `radar.tsx` no longer overrides `radarWorldQuery` with a 60 s interval (CR-56 D10 now applies); `radarContextQuery` 10 min staleTime, no interval (it polled 3 queries per 200 airports every minute, even while idle).
+- [x] PROD pg_stat_statements (report `audits/cr57-radar-2026-12-11`): no-arg `radar_airport_metrics()` ~19.6k calls / ~23 000 s total (revoked in 0141, D13), `radar_airport_metrics(p_icaos)` 24.8k calls; world activity = 47 ports; tiers T1 16 794 … T7 284; 31 717 pools; 3 FBO airports.
+- [x] `docs/sql/0142_cr57_radar_map_cells.sql` (manual, replayable, read-only for players): `radar_airport_snapshot` (ops 7d, parked, PAX %, public FBO count) rebuilt at most every `radar_snapshot_minutes` (15) by the first caller (try-lock, 0135 pattern); `radar_map_cell(band, x, y, tiers)` — band 0 world (top 400: active, then T6–T7), band 1 15° cells (≤ 250), band 2 5° cells (≤ 600), biggest/most active first; index `airports(lat, lon)`.
+- [x] Frontend: `radar-cells.ts` (`radarCells`, `radarCellQuery` 15 min, no polling; `placeLabels` collision, max 40 labels), `RadarMap.tsx` (all airports as dots on one canvas; square tiles/chips for important airports, rebuilt once per pan/zoom; no pulse rings/gauges/popups; crisis zones from `supplyZonesQuery`; flight markers moved every 5 s instead of rebuilt every 1 s; callsigns for own/focused/zoom ≥ 7), `RadarAirportCard.tsx` floating card, `radar.tsx` (no world/tier/context-of-everything/FBO-registry queries; one-airport details on click; 1 s clock only with a flight panel or the board open).
+- [x] Tests: `radar-cells-sql.test.ts` (PGlite, 0142 twice: snapshot values, auth, bands/limits/order, TTL), `radar-cells.test.ts`, `radar-world.test.ts`; full vitest 920/920 (one pre-existing empty suite), `tsc --noEmit` clean, local screenshot.
+- [ ] 0142 on PROD, then frontend push; check pg_stat_statements after a day (reset first).

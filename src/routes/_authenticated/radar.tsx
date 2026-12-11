@@ -1,26 +1,37 @@
 import { createFileRoute, ClientOnly } from "@tanstack/react-router";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useState, useEffect, useCallback, useMemo } from "react";
 import { Maximize2 } from "lucide-react";
 import { AppShell } from "@/components/game/AppShell";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { operationsQuery, type Airport } from "@/lib/operations";
-import { radarWorldQuery, radarTierQuery, radarContextQuery, radarPortCodes } from "@/lib/radar-world";
+import { operationsQuery } from "@/lib/operations";
+import { radarContextQuery } from "@/lib/radar-world";
+import {
+  radarBand,
+  radarCategoryMatch,
+  radarCellQuery,
+  radarCells,
+  radarImportance,
+  type RadarBounds,
+  type RadarCellAirport,
+} from "@/lib/radar-cells";
+import { supplyZonesQuery } from "@/lib/supply";
+import type { RadarLayers, RadarMapAirport, RadarRange } from "@/components/game/RadarMap";
+import { RadarAirportCard } from "@/components/game/RadarAirportCard";
 import { projectedPassengers, type Economy } from "@/lib/dispatch-engine";
 import { fleetOverviewQuery } from "@/lib/fleet";
-import { fboRegistryQuery } from "@/lib/fbo-registry";
 import { RadarAirportDetails, RadarFlightDetails } from "@/components/game/RadarDetails";
-import { airportCategories, airportMatches, type AirportCategory } from "@/lib/radar-filters";
+import { airportCategories, type AirportCategory } from "@/lib/radar-filters";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useVisibleTiers } from "@/lib/airport-tiers";
 import { TierPills } from "@/components/game/TierPills";
 import { RouteError } from "@/components/game/RouteError";
-import { acarsLinkLabel } from '@/lib/acars-status';
-import { useIdle, RADAR_IDLE_MS } from '@/lib/use-idle';
-import { liveRadarQuery, type LiveRadarFlight } from '@/lib/live-radar';
-import { DeparturesBoardDialog } from '@/components/game/DeparturesBoardDialog';
-import { liveRadarBoardRow } from '@/lib/departures-board';
+import { acarsLinkLabel } from "@/lib/acars-status";
+import { useIdle, RADAR_IDLE_MS } from "@/lib/use-idle";
+import { liveRadarQuery, type LiveRadarFlight } from "@/lib/live-radar";
+import { DeparturesBoardDialog } from "@/components/game/DeparturesBoardDialog";
+import { liveRadarBoardRow } from "@/lib/departures-board";
 
 const RadarMap = lazy(() => import("@/components/game/RadarMap"));
 
@@ -38,7 +49,8 @@ export const Route = createFileRoute("/_authenticated/radar")({
       { title: "Operational radar — SmoothSky" },
       {
         name: "description",
-        content: "Track worldwide active SmoothSky flights, live ACARS positions and airport activity.",
+        content:
+          "Track worldwide active SmoothSky flights, live ACARS positions and airport activity.",
       },
       { property: "og:title", content: "Operational radar — SmoothSky" },
       {
@@ -52,102 +64,145 @@ export const Route = createFileRoute("/_authenticated/radar")({
   component: Radar,
 });
 
+const combineCells = (
+  results: { data?: RadarCellAirport[] | undefined; isError: boolean; dataUpdatedAt: number }[],
+) => ({
+  rows: results.flatMap((r) => r.data ?? []),
+  error: results.some((r) => r.isError),
+  updatedAt: results.reduce((t, r) => Math.max(t, r.dataUpdatedAt), 0),
+});
+
 function Radar() {
   const { data: ownerData } = useSuspenseQuery(operationsQuery);
   const { data: overview } = useSuspenseQuery(fleetOverviewQuery);
   const { idle: radarPaused, resume: resumeRadar } = useIdle(RADAR_IDLE_MS);
-  const { data: liveFlights, isRefetchError, dataUpdatedAt, refetch: refetchRadar } = useSuspenseQuery({
+  const {
+    data: liveFlights,
+    isRefetchError,
+    dataUpdatedAt,
+    refetch: refetchRadar,
+  } = useSuspenseQuery({
     ...liveRadarQuery,
     refetchInterval: radarPaused ? false : 60000,
   });
   const [tiers, setTiers] = useVisibleTiers();
-  // CR-35: public FBO registry — fetched once (staleTime 15 min, no polling) and only while the layer is on.
-  const [showFbo, setShowFbo] = useState(true);
-  const { data: fboRegistry = null, isError: fboError } = useQuery(fboRegistryQuery(showFbo));
-  // CR-56 D10 / CR-57 hotfix: 7-day aggregates use radarWorldQuery's own 10 min staleTime, never a 60 s poll.
-  const { data: worldActivity = [], isError: worldError } = useQuery(radarWorldQuery);
-  const { data: tierAirports = [], isError: tierError } = useQuery(radarTierQuery(tiers));
-  const priorityCodes = useMemo(
-    () =>
-      radarPortCodes(
-        ownerData.airports.map((a) => a.icao),
-        [
-          ...liveFlights.flatMap((f) => [f.origin_icao, f.destination_icao]),
-          ...worldActivity.map((a) => a.icao),
-          // FBO airports are always loaded, so the unified panel opens from the cache (no extra query on click)
-          ...(showFbo ? (fboRegistry ?? []).map((a) => a.icao) : []),
-        ],
-      ),
-    [ownerData.airports, liveFlights, worldActivity, showFbo, fboRegistry],
+  // CR-57: the map asks only for the fixed grid cells in view (docs/sql/0142); each cell is cached 15 min, never polled.
+  const [viewport, setViewport] = useState<{ zoom: number; bounds: RadarBounds } | null>(null);
+  const cells = useMemo(
+    () => (viewport ? radarCells(radarBand(viewport.zoom), viewport.bounds) : []),
+    [viewport],
   );
-  const contextCodes = useMemo(
-    () => radarPortCodes(tierAirports.map((a) => a.icao), priorityCodes),
-    [tierAirports, priorityCodes],
+  const cellData = useQueries({
+    queries: cells.map((c) => radarCellQuery(c, tiers)),
+    combine: combineCells,
+  });
+  const { data: supply = null } = useQuery(supplyZonesQuery);
+  const [selectedIcao, setSelectedIcao] = useState<string | null>(null);
+  const { data: endpoints, isError: contextError } = useQuery(
+    radarContextQuery(selectedIcao ? [selectedIcao] : []),
   );
-  const { data: endpoints, isError: contextError } = useQuery(radarContextQuery(contextCodes));
   const d = useMemo(
     () => ({
       ...ownerData,
       airports: [
         ...new Map(
-          [...ownerData.airports, ...tierAirports, ...(endpoints?.airports ?? [])].map((a) => [a.icao, a]),
+          [...ownerData.airports, ...(endpoints?.airports ?? [])].map((a) => [a.icao, a]),
         ).values(),
       ],
       metrics: [
-        ...new Map([...ownerData.metrics, ...(endpoints?.metrics ?? [])].map((a) => [a.icao, a])).values(),
+        ...new Map(
+          [...ownerData.metrics, ...(endpoints?.metrics ?? [])].map((a) => [a.icao, a]),
+        ).values(),
       ],
       pools: [
-        ...new Map([...ownerData.pools, ...(endpoints?.pools ?? [])].map((a) => [a.airport_icao, a])).values(),
+        ...new Map(
+          [...ownerData.pools, ...(endpoints?.pools ?? [])].map((a) => [a.airport_icao, a]),
+        ).values(),
       ],
     }),
-    [ownerData, tierAirports, endpoints],
+    [ownerData, endpoints],
   );
   const [selected, setSelected] = useState("__default");
   const [rangeOnly, setRangeOnly] = useState(false);
-  const [airport, setAirport] = useState<Airport | null>(null);
   const [flight, setFlight] = useState<LiveRadarFlight | null>(null);
   const currentFlight = liveFlights.find((f) => f.id === flight?.id) ?? null;
-  const [layers, setLayers] = useState({ pax: true, activity: true, flights: true });
+  const [layers, setLayers] = useState<RadarLayers>({
+    tiles: true,
+    flights: true,
+    zones: true,
+    fbo: true,
+  });
   const [categories, setCategories] = useState<AirportCategory[]>([...airportCategories]);
-  const visible = useMemo(() => {
-    const priority = new Set(priorityCodes);
-    return d.airports.filter((a) => priority.has(a.icao) || airportMatches(a, categories, tiers));
-  }, [d.airports, categories, tiers, priorityCodes]);
-  const airportFilter = useMemo(() => visible.map((a) => a.icao), [visible]);
-  const onAirport = useCallback((a: Airport) => {
-    setAirport(a);
+  // Map rows = cell rows + the player's own bases / parked fleet (always shown, even before the next snapshot).
+  const mapAirports = useMemo<RadarMapAirport[]>(() => {
+    const bases = new Map(ownerData.bases.map((b) => [b.airport_icao, b.base_type]));
+    const ownParked = new Map<string, number>();
+    for (const f of ownerData.fleet)
+      if (f.status !== "EN_ROUTE" && f.location_icao)
+        ownParked.set(f.location_icao, (ownParked.get(f.location_icao) ?? 0) + 1);
+    const rows = new Map<string, RadarMapAirport>();
+    for (const r of cellData.rows) {
+      const mine = bases.has(r.icao);
+      if (!mine && radarImportance(r) === 0 && !radarCategoryMatch(r.cat, categories)) continue;
+      rows.set(r.icao, {
+        ...r,
+        parked: Math.max(r.parked, ownParked.get(r.icao) ?? 0),
+        mine,
+        hq: bases.get(r.icao) === "MAIN",
+      });
+    }
+    for (const a of ownerData.airports) {
+      if (rows.has(a.icao) || !(bases.has(a.icao) || ownParked.has(a.icao))) continue;
+      rows.set(a.icao, {
+        icao: a.icao,
+        name: a.name,
+        lat: a.lat,
+        lon: a.lon,
+        size: a.size,
+        cat: 0,
+        pax_pct: null,
+        ops_7d: 0,
+        parked: ownParked.get(a.icao) ?? 0,
+        fbo_n: bases.has(a.icao) ? 1 : 0,
+        mine: bases.has(a.icao),
+        hq: bases.get(a.icao) === "MAIN",
+      });
+    }
+    return [...rows.values()];
+  }, [cellData.rows, ownerData.bases, ownerData.fleet, ownerData.airports, categories]);
+  const onAirport = useCallback((icao: string) => {
+    setSelectedIcao((cur) => (cur === icao ? null : icao));
     setFlight(null);
   }, []);
   const onFlight = useCallback((f: LiveRadarFlight) => {
     setFlight(f);
-    setAirport(null);
+    setSelectedIcao(null);
   }, []);
-  // One flag per FBO airport: click opens the unified panel, a second click on the same flag closes it.
-  const onFboAirport = useCallback((icao: string) => {
-    const a = d.airports.find((x) => x.icao === icao);
-    if (!a) return;
-    setAirport((cur) => (cur?.icao === icao ? null : a));
+  const closeDetails = useCallback(() => {
+    setSelectedIcao(null);
     setFlight(null);
-  }, [d.airports]);
-  const closeDetails = useCallback(() => { setAirport(null); setFlight(null); }, []);
+  }, []);
   useEffect(() => {
-    if (!airport && !flight) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeDetails(); };
+    if (!selectedIcao && !flight) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeDetails();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [airport, flight, closeDetails]);
-  // Parked aircraft per airport from the world-activity rows the radar already holds (0 extra queries).
-  const parkedByIcao = useMemo(() => new Map(worldActivity.map((r) => [r.icao, r.grounded_aircraft_count])), [worldActivity]);
-  const fboByIcao = useMemo(() => new Map((fboRegistry ?? []).map((a) => [a.icao, a])), [fboRegistry]);
-  const metric = d.metrics.find((m) => m.icao === airport?.icao);
-  const [now, setNow] = useState(d.serverTime);
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-
+  }, [selectedIcao, flight, closeDetails]);
+  const airport = d.airports.find((a) => a.icao === selectedIcao) ?? null;
+  const row = mapAirports.find((a) => a.icao === selectedIcao);
+  const metric = d.metrics.find((m) => m.icao === selectedIcao);
   // Departures board renders the radar's own live-flights cache: no extra query, no extra polling.
   const [boardOpen, setBoardOpen] = useState(false);
+  // The clock only ticks every second while a live flight panel or the board is open (CR-57: no 1 s page re-render otherwise).
+  const [now, setNow] = useState(d.serverTime);
+  const fastClock = !!currentFlight || boardOpen;
+  useEffect(() => {
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), fastClock ? 1000 : 30_000);
+    return () => clearInterval(t);
+  }, [fastClock]);
   const boardRows = useMemo(
     () =>
       liveFlights.map((f) =>
@@ -174,7 +229,9 @@ function Radar() {
       onFlight(f);
       setBoardOpen(false);
       requestAnimationFrame(() =>
-        document.getElementById("radar-details")?.scrollIntoView({ behavior: "smooth", block: "start" }),
+        document
+          .getElementById("radar-details")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
       );
     },
     [liveFlights, onFlight],
@@ -203,6 +260,40 @@ function Radar() {
     ? projectedPassengers(Number(pool.stock), capacity, hours, idle, rules)
     : capacity * Number(rules["initial_stock"]);
 
+  const range = useMemo<RadarRange>(() => {
+    const f = d.fleet.find((x) => x.id === chosen);
+    const origin = ownerData.airports.find((a) => a.icao === f?.location_icao);
+    const ferry = Math.floor(Number(f?.type?.range_nm ?? 0));
+    return f && origin && ferry > 0
+      ? { key: chosen, origin: { lat: origin.lat, lon: origin.lon }, ferry, usable: ferry }
+      : null;
+  }, [d.fleet, ownerData.airports, chosen]);
+  const densities = useMemo(
+    () => ({
+      avgas: Number(overview.rules.avgas_kg_per_litre),
+      jeta: Number(overview.rules.jeta_kg_per_litre),
+    }),
+    [overview.rules.avgas_kg_per_litre, overview.rules.jeta_kg_per_litre],
+  );
+  const zones = useMemo(() => supply?.zones ?? [], [supply]);
+  const showDetails = () =>
+    requestAnimationFrame(() =>
+      document
+        .getElementById("radar-details")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
+  const ago = (t: number) => {
+    if (!t) return "…";
+    const s = Math.max(0, Math.round((now - t) / 1000));
+    return s < 90 ? `${s}s ago` : `${Math.round(s / 60)} min ago`;
+  };
+  const layerLabels: Record<keyof RadarLayers, string> = {
+    tiles: "Airport tiles",
+    flights: "Live flights",
+    zones: "Crisis zones",
+    fbo: "FBO",
+  };
+
   return (
     <AppShell company={d.company}>
       <style>{`[data-slot="dialog-overlay"], [data-slot="dialog-content"], [role="dialog"] { z-index: 10000 !important; }`}</style>
@@ -212,7 +303,7 @@ function Radar() {
           <h1 className="mt-1 text-3xl font-semibold">Operational radar</h1>
         </div>
         <span className="readout text-xs text-muted-foreground">
-          {visible.length.toLocaleString()} / {d.airports.length.toLocaleString()} airports ·{" "}
+          {mapAirports.length.toLocaleString()} airports in view ·{" "}
           {liveFlights.filter((f) => f.status === "EN_ROUTE").length} airborne ·{" "}
           {liveFlights.filter((f) => f.status === "DISPATCHED").length} dispatched
         </span>
@@ -226,7 +317,11 @@ function Radar() {
         updatedAt={dataUpdatedAt}
         onRowSelect={onBoardSelect}
         footerLabel="Worldwide active flights · 60s refresh"
-        notice={isRefetchError ? "Live update unavailable — showing last received flights. Retrying…" : undefined}
+        notice={
+          isRefetchError
+            ? "Live update unavailable — showing last received flights. Retrying…"
+            : undefined
+        }
       />
       {radarPaused && (
         <button
@@ -258,30 +353,32 @@ function Radar() {
           <Switch checked={rangeOnly} onCheckedChange={setRangeOnly} disabled={!chosen} />
           Within aircraft range
         </label>
-        <label className="flex items-center gap-2 text-sm">
-          <Switch checked={showFbo} onCheckedChange={setShowFbo} />
-          FBO registry
-        </label>
-        {(["pax", "activity", "flights"] as const).map((key) => (
+        {(Object.keys(layerLabels) as (keyof RadarLayers)[]).map((key) => (
           <label key={key} className="flex items-center gap-2 text-sm">
             <Switch
               checked={layers[key]}
               onCheckedChange={(value) => setLayers((current) => ({ ...current, [key]: value }))}
             />
-            {key === "pax" ? "Passenger rings" : key === "activity" ? "Activity" : "Live flights"}
+            {layerLabels[key]}
           </label>
         ))}
       </div>
       <div className="relative border-y border-border">
-        {(worldError || tierError || contextError) && (
+        {(cellData.error || contextError) && (
           <p role="alert" className="py-2 text-sm text-amber">
             Airport update unavailable — retrying with last received data.
           </p>
         )}
         <div className="flex flex-wrap items-end gap-x-8 gap-y-4 border-t border-border py-4">
           <fieldset className="flex flex-wrap items-center gap-4">
-            <legend className="mb-2 text-xs uppercase text-muted-foreground">Airport categories</legend>
-            <Button size="sm" variant="outline" onClick={() => setCategories([...airportCategories])}>
+            <legend className="mb-2 text-xs uppercase text-muted-foreground">
+              Airport categories
+            </legend>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setCategories([...airportCategories])}
+            >
               All categories
             </Button>
             {airportCategories.map((c) => (
@@ -317,50 +414,72 @@ function Radar() {
         >
           <Suspense fallback={<div className="h-[600px]">Loading map…</div>}>
             <RadarMap
-              data={d}
+              airports={mapAirports}
               flights={liveFlights}
-              worldActivity={worldActivity}
               focusedFlight={flight?.id ?? null}
-              airportFilter={airportFilter}
-              selected={chosen}
+              selectedAirport={selectedIcao}
+              range={range}
               rangeOnly={rangeOnly}
               layers={layers}
-              densities={{
-                avgas: Number(overview.rules.avgas_kg_per_litre),
-                jeta: Number(overview.rules.jeta_kg_per_litre),
-              }}
-              usableRangePct={1}
+              zones={zones}
               onAirport={onAirport}
               onFlight={onFlight}
-              fboRegistry={showFbo ? fboRegistry : null}
-              onFboAirport={onFboAirport}
               onMapClick={closeDetails}
+              onViewport={setViewport}
+              overlay={
+                <>
+                  {selectedIcao && (
+                    <RadarAirportCard
+                      row={row}
+                      airport={airport ?? undefined}
+                      metric={metric}
+                      passengerStock={stock}
+                      passengerCapacity={capacity}
+                      densities={densities}
+                      selectedAircraftId={chosen}
+                      onClose={closeDetails}
+                      onDetails={showDetails}
+                    />
+                  )}
+                  <p className="readout pointer-events-none absolute bottom-2 left-2 z-[1000] border border-border bg-panel/85 px-2 py-0.5 text-[10px] text-muted-foreground">
+                    Airports {ago(cellData.updatedAt)} · flights {ago(dataUpdatedAt)} · no
+                    background refresh
+                  </p>
+                </>
+              }
             />
           </Suspense>
         </ClientOnly>
         <div className="radar-legend flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border bg-panel px-4 py-3 text-xs">
           <span className="readout uppercase text-muted-foreground">Legend</span>
           <span className="flex items-center gap-2">
-            <i className="h-2 w-2 rounded-full bg-primary" />
-            Airport
+            <i aria-hidden="true" className="h-3 w-4 border border-primary bg-panel" />
+            Tile · airport with traffic, aircraft or FBO
+          </span>
+          <span className="flex items-center gap-2 text-amber">
+            <i aria-hidden="true" className="h-3 w-4 border border-amber bg-panel" />
+            Your base
           </span>
           <span className="flex items-center gap-2">
-            <i className="h-2 w-2 rounded-full bg-amber" />
-            Ground fleet / world flights
+            <i aria-hidden="true" className="h-1.5 w-6 bg-radar-pax" />
+            Passenger pool %
           </span>
+          <span>↕ operations · 7 days · ▣ aircraft on ground · ⚑ FBO</span>
           <span className="text-primary">✈ Your flight</span>
-          <span className="text-radar-pax">◔ Passenger pool · % full</span>
+          <span className="text-amber">✈ Other airlines</span>
           <span className="flex items-center gap-2 text-radar-range">
-            <i aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full border border-current" />
-            Max range · payload reduced by MTOW
+            <i
+              aria-hidden="true"
+              className="h-3 w-3 shrink-0 rounded-full border border-dashed border-current"
+            />
+            Max range
           </span>
-          <span className="text-radar-activity">◎ Pulse · Active airport (7 days)</span>
-          <span className="text-amber">⚑ Your FBO</span>
-          <span className="text-primary">⚑ Other companies' FBO · number = companies</span>
+          <span className="text-destructive">⚠ Crisis zone</span>
         </div>
       </div>
       <p className="mt-1 text-right text-[10px] text-muted-foreground">
-        Airports & runways: OurAirports · provisional classification · fuel: SmoothSky simulation
+        Airports & runways: OurAirports · provisional classification · fuel: SmoothSky simulation ·
+        map data refreshed every 15 min
       </p>
       {isRefetchError && (
         <p role="alert" className="mt-4 text-sm text-amber">
@@ -378,32 +497,23 @@ function Radar() {
             airports={d.airports}
             fleet={d.fleet}
             selectedAircraftId={chosen}
-            avgasDensity={Number(overview.rules.avgas_kg_per_litre)}
-            jetaDensity={Number(overview.rules.jeta_kg_per_litre)}
+            avgasDensity={densities.avgas}
+            jetaDensity={densities.jeta}
             fbo={
-              showFbo && fboByIcao.has(airport.icao)
-                ? { n: fboByIcao.get(airport.icao)!.n }
+              row?.fbo_n
+                ? { n: row.fbo_n }
                 : d.bases.some((b) => b.airport_icao === airport.icao)
                   ? { n: 1 }
                   : null
             }
-            parked={parkedByIcao.get(airport.icao) ?? 0}
-            onClose={() => {
-              setAirport(null);
-              setFlight(null);
-            }}
+            parked={row?.parked ?? 0}
+            onClose={closeDetails}
           />
+        ) : selectedIcao ? (
+          <p className="mt-4 text-sm text-muted-foreground">Loading {selectedIcao}…</p>
         ) : currentFlight ? (
-          <RadarFlightDetails
-            flight={currentFlight}
-            now={now}
-            onClose={() => {
-              setAirport(null);
-              setFlight(null);
-            }}
-          />
+          <RadarFlightDetails flight={currentFlight} now={now} onClose={closeDetails} />
         ) : null}
-        {showFbo && fboError && <p role="alert" className="mt-2 text-xs text-amber">FBO registry unavailable right now.</p>}
       </div>
     </AppShell>
   );

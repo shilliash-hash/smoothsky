@@ -1,327 +1,426 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import L from "leaflet";
-import type { Operations, Airport } from "@/lib/operations";
-import { liveRadarPosition, liveRadarRouteQuery, type LiveRadarFlight } from '@/lib/live-radar';
-import type { WorldActivity } from '@/lib/radar-world';
-import { fuelLabel } from "@/lib/fleet-rules";
+import { liveRadarPosition, liveRadarRouteQuery, type LiveRadarFlight } from "@/lib/live-radar";
 import { routeWaypointsSchema } from "@/lib/route-waypoints";
 import { drawRoute } from "./route-layer";
-import { fboServices, type FboRegistryAirport } from "@/lib/fbo-registry";
-import { cargoPoolLabel, cargoPoolQuery } from "@/lib/cargo-pool";
+import { distanceNm, rangeRing, routeArc } from "@/lib/dispatch-engine";
 import {
-  distanceNm,
-  rangeRing,
-  routeArc,
-} from "@/lib/dispatch-engine";
+  placeLabels,
+  radarBand,
+  radarImportance,
+  RADAR_MAX_LABELS,
+  type RadarBounds,
+  type RadarCellAirport,
+} from "@/lib/radar-cells";
+import type { SupplyZone } from "@/lib/supply";
+
+// CR-57 — readable, cheap radar map:
+//  * every airport is a dot on ONE canvas (no SVG node per airport, no pulsing rings, no circular gauges);
+//  * only important airports get a square tile (ICAO, tier, FBO, PAX bar, traffic, parked) or a small chip, placed with
+//    screen-space collision (max RADAR_MAX_LABELS), recomputed once per pan/zoom, never on a timer;
+//  * flights: markers built when the 60 s flight list changes, positions moved every 5 s (no rebuild every second);
+//  * crisis zones from the cached supply-zones query (no extra request).
+
+export type RadarMapAirport = RadarCellAirport & { mine: boolean; hq: boolean };
+export type RadarRange = {
+  key: string;
+  origin: { lat: number; lon: number };
+  ferry: number;
+  usable: number;
+} | null;
+export type RadarLayers = { tiles: boolean; flights: boolean; zones: boolean; fbo: boolean };
+
+const TILE = { w: 132, h: 66 },
+  CHIP = { w: 80, h: 20 };
+const FLIGHT_TICK_MS = 5000;
+// Tiers: 1 = bush/GA strip … 7 = major hub.
+const DOT_RADIUS: Record<number, number> = { 7: 4.5, 6: 4, 5: 3.4, 4: 2.8, 3: 2.3, 2: 2, 1: 1.8 };
+
+const esc = (s: string) =>
+  s.replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
+  );
+const css = (name: string) =>
+  getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const paxBar = (pct: number | null, mini = false) =>
+  pct == null
+    ? `<span class="rt-bar${mini ? " mini" : ""} empty"></span>`
+    : `<span class="rt-bar${mini ? " mini" : ""}"><i class="${pct >= 85 ? "hot" : ""}" style="width:${Math.max(0, Math.min(100, pct))}%"></i></span>`;
+
+function tileHtml(a: RadarMapAirport, selected: boolean, dim: boolean, showFbo: boolean) {
+  const fbo =
+    showFbo && (a.mine || a.fbo_n > 0)
+      ? `<span class="rt-fbo${a.mine ? " own" : ""}">⚑${a.hq ? "HQ" : a.fbo_n > 1 ? a.fbo_n : ""}</span>`
+      : "";
+  return `<div class="rt-tile${a.mine ? " mine" : ""}${selected ? " sel" : ""}${dim ? " dim" : ""}" role="button" aria-label="${esc(a.icao)} airport">
+<div class="rt-r1"><b>${esc(a.icao)}</b><span class="rt-tier">T${a.size}</span>${fbo}</div>
+<div class="rt-name">${esc(a.name)}</div>
+<div class="rt-r3"><span class="rt-lbl">PAX</span>${paxBar(a.pax_pct)}<span class="rt-pct">${a.pax_pct == null ? "—" : `${a.pax_pct}%`}</span></div>
+<div class="rt-r4"><span>↕ ${a.ops_7d}/7d</span><span class="${a.parked ? "" : "rt-zero"}">▣ ${a.parked}</span></div></div>`;
+}
+const chipHtml = (a: RadarMapAirport, dim: boolean) =>
+  `<div class="rt-chip${a.mine ? " mine" : ""}${dim ? " dim" : ""}" role="button" aria-label="${esc(a.icao)} airport"><b>${esc(a.icao)}</b>${paxBar(a.pax_pct, true)}</div>`;
+
+function flightLabel(f: LiveRadarFlight) {
+  const parts = [f.flight_number ?? f.registration];
+  if (f.execution_source === "ACARS_AGENT" && typeof f.last_altitude_ft === "number")
+    parts.push(`FL${String(Math.max(0, Math.round(f.last_altitude_ft / 100))).padStart(3, "0")}`);
+  if (typeof f.last_groundspeed_kts === "number")
+    parts.push(`${Math.round(f.last_groundspeed_kts)} kt`);
+  return parts.join(" · ");
+}
+
 export default function RadarMap({
-  data,
+  airports,
   flights,
-  worldActivity,
   focusedFlight,
-  airportFilter,
-  selected,
+  selectedAirport,
+  range,
   rangeOnly,
   layers,
-  densities,
-  usableRangePct = 0.75,
+  zones,
   onAirport,
   onFlight,
-  fboRegistry = null,
-  onFboAirport,
   onMapClick,
+  onViewport,
+  overlay,
 }: {
-  data: Operations;
+  airports: RadarMapAirport[];
   flights: LiveRadarFlight[];
-  worldActivity: WorldActivity[];
   focusedFlight: string | null;
-  airportFilter: string[];
-  selected: string;
+  selectedAirport: string | null;
+  range: RadarRange;
   rangeOnly: boolean;
-  layers: { pax: boolean; activity: boolean; flights: boolean };
-  densities: { avgas: number; jeta: number };
-  usableRangePct?: number;
-  onAirport: (a: Airport) => void;
+  layers: RadarLayers;
+  zones: SupplyZone[];
+  onAirport: (icao: string) => void;
   onFlight: (f: LiveRadarFlight) => void;
-  /** CR-35: public FBO registry (null = layer off / not loaded). */
-  fboRegistry?: FboRegistryAirport[] | null;
-  /** One flag per FBO airport (own and/or registry): toggles the unified airport panel. */
-  onFboAirport?: (icao: string) => void;
   onMapClick?: () => void;
+  /** Reported after every pan/zoom (and once on mount): the page turns it into grid cells. */
+  onViewport: (view: { zoom: number; bounds: RadarBounds }) => void;
+  overlay?: ReactNode;
 }) {
-  const queryClient = useQueryClient();
   const div = useRef<HTMLDivElement>(null);
-  const { data: focusedRoute = null } = useQuery(liveRadarRouteQuery(focusedFlight));
   const map = useRef<L.Map | null>(null);
-  const airportLayer = useRef<L.LayerGroup | null>(null);
+  const canvas = useRef<L.Canvas | null>(null);
+  const dotLayer = useRef<L.LayerGroup | null>(null);
+  const labelLayer = useRef<L.LayerGroup | null>(null);
+  const rangeLayer = useRef<L.LayerGroup | null>(null);
+  const zoneLayer = useRef<L.LayerGroup | null>(null);
   const flightLayer = useRef<L.LayerGroup | null>(null);
-  const fboLayer = useRef<L.LayerGroup | null>(null);
-  const airportPopup = useRef<L.Popup | null>(null);
-  const popupAirport = useRef<string | null>(null);
-  const center = useRef("");
+  const routeLayer = useRef<L.LayerGroup | null>(null);
+  const centered = useRef("");
+  const [frame, setFrame] = useState(0);
   const [zoom, setZoom] = useState(5);
-  const [view, setView] = useState(0);
-  useEffect(() => {
-    const f = flights.find(f => f.id === focusedFlight);
-    if (!f || !map.current) return;
-    const p = liveRadarPosition(f, Date.now());
-    if (p) map.current.panTo([p.lat, p.lon]);
-  }, [focusedFlight]);
-  // CR-35: ONE flag per FBO airport = own bases + public registry (amber when the player has an FBO there).
-  // Own layer, rebuilt only when the (15 min cached) registry or own bases change; never with the 60 s flight data.
-  const fboFlags = useMemo(() => {
-    const flags = new Map<string, { icao: string; lat: number; lon: number; n: number; mine: boolean; services: string }>();
-    for (const a of fboRegistry ?? []) flags.set(a.icao, { icao: a.icao, lat: a.lat, lon: a.lon, n: a.n, mine: false, services: fboServices(a) });
-    for (const b of data.bases) {
-      const f = flags.get(b.airport_icao), p = data.airports.find(x => x.icao === b.airport_icao);
-      if (f) f.mine = true; else if (p) flags.set(p.icao, { icao: p.icao, lat: p.lat, lon: p.lon, n: 1, mine: true, services: b.base_type === "MAIN" ? "HQ" : "" });
-    }
-    return flags;
-  }, [fboRegistry, data.bases, data.airports]);
-  const flagClick = useRef(onFboAirport); flagClick.current = onFboAirport;
-  const mapClick = useRef(onMapClick); mapClick.current = onMapClick;
-  useEffect(() => {
-    const layer = fboLayer.current;
-    if (!layer) return;
-    layer.clearLayers();
-    for (const f of fboFlags.values()) {
-      const tone = f.mine ? "border-amber text-amber" : "border-primary text-primary";
-      L.marker([f.lat, f.lon], { icon: L.divIcon({ className: "radar-fob-marker", iconSize: [26, 26], iconAnchor: [13, 40],
-        html: `<span class="flex h-6 min-w-6 items-center justify-center border bg-panel px-1 text-[11px] font-semibold ${tone}">${f.n > 1 ? `⚑${f.n}` : "⚑"}</span>` }) })
-        .bindTooltip(`${f.icao} · ${f.mine ? "Your FBO" : "FBO"}${f.n > 1 ? ` · ${f.n} companies` : ""}${f.services ? ` · ${f.services}` : ""}`)
-        .on("click", (e) => { L.DomEvent.stopPropagation(e); flagClick.current?.(f.icao); }).addTo(layer);
-    }
-  }, [fboFlags]);
+  const { data: focusedRoute = null } = useQuery(liveRadarRouteQuery(focusedFlight));
+  const closeZoom = zoom >= 7;
+
+  const cb = useRef({ onAirport, onFlight, onMapClick, onViewport });
+  cb.current = { onAirport, onFlight, onMapClick, onViewport };
+
   useEffect(() => {
     if (!div.current) return;
-    const m = L.map(div.current, { preferCanvas: false }).setView([50, 15], 5);
+    const m = L.map(div.current, { zoomControl: false, worldCopyJump: true, minZoom: 2 }).setView(
+      [50, 15],
+      5,
+    );
     map.current = m;
-    airportPopup.current = L.popup();
-    m.on("zoomend", () => setZoom(m.getZoom()));
-    m.on("moveend", () => setView(v => v + 1));
-    m.on("click", () => mapClick.current?.());
+    canvas.current = L.canvas({ padding: 0.3 });
+    L.control.zoom({ position: "topright" }).addTo(m);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "© OpenStreetMap contributors",
       maxZoom: 18,
     }).addTo(m);
-    airportLayer.current = L.layerGroup().addTo(m);
+    zoneLayer.current = L.layerGroup().addTo(m);
+    rangeLayer.current = L.layerGroup().addTo(m);
+    dotLayer.current = L.layerGroup().addTo(m);
     flightLayer.current = L.layerGroup().addTo(m);
-    fboLayer.current = L.layerGroup().addTo(m);
+    routeLayer.current = L.layerGroup().addTo(m);
+    labelLayer.current = L.layerGroup().addTo(m);
+    const report = () => {
+      const b = m.getBounds();
+      setZoom(m.getZoom());
+      setFrame((n) => n + 1);
+      cb.current.onViewport({
+        zoom: m.getZoom(),
+        bounds: { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() },
+      });
+    };
+    m.on("moveend", report);
+    m.on("click", () => cb.current.onMapClick?.());
+    report();
     const resize = new ResizeObserver(() => m.invalidateSize());
     resize.observe(div.current);
     return () => {
       resize.disconnect();
       m.remove();
       map.current = null;
-      airportPopup.current = null;
     };
   }, []);
+
+  const reachable = (a: { lat: number; lon: number }) =>
+    !range || distanceNm(range.origin, a) <= range.usable;
+
+  // Range rings: only when the selected aircraft changes.
   useEffect(() => {
-    const m = map.current;
-    const layer = airportLayer.current;
+    const m = map.current,
+      layer = rangeLayer.current;
     if (!m || !layer) return;
     layer.clearLayers();
-    const root = getComputedStyle(document.documentElement);
-    const primary = root.getPropertyValue("--primary").trim(),
-      amber = root.getPropertyValue("--amber").trim(),
-      range = root.getPropertyValue("--radar-range").trim(),
-      activity = root.getPropertyValue("--radar-activity").trim();
-    const metrics = new Map(data.metrics.map((x) => [x.icao, x]));
-    const world = new Map(worldActivity.map(x => [x.icao, x]));
-    const groundPorts = new Set(data.fleet.filter(f => f.status !== 'EN_ROUTE').map(f => f.location_icao));
-    for (const row of worldActivity) if (row.grounded_aircraft_count > 0) groundPorts.add(row.icao);
-    const allowedPorts = new Set(airportFilter);
-    const f = data.fleet.find((f) => f.id === selected);
-    const origin = data.airports.find((a) => a.icao === f?.location_icao);
-    const ferryRadius = f?.type?.range_nm ?? 0;
-    const radius = Math.floor(ferryRadius * usableRangePct);
-    if (origin && center.current !== selected) {
-      m.setView([origin.lat, origin.lon], 6);
-      center.current = selected;
+    if (!range) {
+      centered.current = "";
+      return;
     }
-    if (origin && ferryRadius > radius)
-      L.geoJSON(rangeRing(origin, ferryRadius), {
-        style: { color: amber, weight: 1.5, fillOpacity: 0, dashArray: "5 6" },
-      }).bindTooltip(`Ferry range (empty) · ${Math.round(ferryRadius)} NM`, { sticky: true }).addTo(layer);
-    if (origin && radius > 0)
-      L.geoJSON(rangeRing(origin, radius), {
-        style: { color: range, weight: 2, fillOpacity: 0.05 },
-      }).bindTooltip(`Max range · ${radius} NM · payload reduced by MTOW`, { sticky: true }).addTo(layer);
-    const gaugePositions: L.Point[] = [];
-    const airports = [...data.airports].sort((a, b) => {
-      const aGrounded = groundPorts.has(a.icao);
-      const bGrounded = groundPorts.has(b.icao);
-      return Number(bGrounded) - Number(aGrounded) || b.size - a.size || a.icao.localeCompare(b.icao);
-    });
+    if (centered.current !== range.key) {
+      m.setView([range.origin.lat, range.origin.lon], 5);
+      centered.current = range.key;
+    }
+    if (range.ferry > range.usable)
+      L.geoJSON(rangeRing(range.origin, range.ferry), {
+        style: { color: css("--amber"), weight: 1.5, fillOpacity: 0, dashArray: "5 6" },
+        interactive: false,
+      }).addTo(layer);
+    if (range.usable > 0)
+      L.geoJSON(rangeRing(range.origin, range.usable), {
+        style: { color: css("--radar-range"), weight: 1.5, fillOpacity: 0.03, dashArray: "6 6" },
+      })
+        .bindTooltip(`Max range · ${range.usable} NM · payload reduced by MTOW`, { sticky: true })
+        .addTo(layer);
+  }, [range]);
+
+  // Dots: one canvas, rebuilt only when the airport rows or the filters change (not on pan).
+  useEffect(() => {
+    const layer = dotLayer.current;
+    if (!layer || !canvas.current) return;
+    layer.clearLayers();
+    const primary = css("--primary"),
+      amber = css("--amber");
     for (const a of airports) {
-      if (!allowedPorts.has(a.icao)) continue;
-      if (!m.getBounds().pad(0.1).contains([a.lat, a.lon])) continue;
-      const reachable = !origin || distanceNm(origin, a) <= radius;
-      if (rangeOnly && !reachable) continue;
-      const grounded = groundPorts.has(a.icao);
-      const metric = metrics.get(a.icao);
-      const ratio = Math.min(
-        1,
-        Number(metric?.pax_stock ?? 0) / Math.max(1, Number(metric?.pax_capacity ?? 1)),
-      );
-      const ops = Number(world.get(a.icao)?.flights_7d ?? metric?.operations_7d ?? 0);
-      const popup = document.createElement("div");
-      const title = document.createElement("strong");
-      title.textContent = `${a.icao} · ${a.name}`;
-      popup.append(title);
-      for (const text of [
-        `Size ${a.size} · Dev ${a.development_level} · Runway ${a.longest_runway_ft ?? "Unknown"} ft`,
-        `Passengers: ${Math.floor(Number(metric?.pax_stock ?? 0))} / ${Math.round(Number(metric?.pax_capacity ?? 0))}`,
-        `100LL stock: ${fuelLabel(Number(metric?.avgas_stock ?? 0), densities.avgas)}`,
-        `Jet-A1 stock: ${fuelLabel(Number(metric?.jeta_stock ?? 0), densities.jeta)}`,
-        `${ops} operations · last 7 days`,
-        `${world.get(a.icao)?.grounded_aircraft_count ?? 0} aircraft on ground worldwide`,
-      ]) {
-        const line = document.createElement("div");
-        line.textContent = text;
-        popup.append(line);
-        if (text.startsWith("Passengers:")) {
-          const cargoLine = document.createElement("div");
-          const cached = queryClient.getQueryData(cargoPoolQuery(a.icao).queryKey);
-          cargoLine.textContent = cached ? `Cargo: ${cargoPoolLabel(cached)}` : "Cargo: …";
-          cargoLine.dataset['cargoPool'] = a.icao;
-          popup.append(cargoLine);
-        }
-      }
-      if (popupAirport.current === a.icao && airportPopup.current?.isOpen()) {
-        airportPopup.current.setContent(popup);
-      }
-      const openAirport = () => {
-        popupAirport.current = a.icao;
-        airportPopup.current?.setLatLng([a.lat, a.lon]).setContent(popup).openOn(m);
-        const updateCargo = (text: string) => {
-          if (popupAirport.current !== a.icao || !airportPopup.current?.isOpen()) return;
-          // The radar may have rebuilt the marker layers since this request started.
-          // Always update the live popup, never the detached element captured on click.
-          const line = airportPopup.current.getElement()?.querySelector<HTMLElement>(`[data-cargo-pool="${a.icao}"]`);
-          if (line) line.textContent = text;
-        };
-        const cached = queryClient.getQueryData(cargoPoolQuery(a.icao).queryKey);
-        if (cached) updateCargo(`Cargo: ${cargoPoolLabel(cached)}`);
-        void queryClient.fetchQuery(cargoPoolQuery(a.icao))
-          .then(p => updateCargo(`Cargo: ${cargoPoolLabel(p)}`))
-          .catch(() => {
-            const retained = queryClient.getQueryData(cargoPoolQuery(a.icao).queryKey);
-            updateCargo(retained ? `Cargo: ${cargoPoolLabel(retained)}` : "Cargo: unavailable");
-          });
-        onAirport(a);
-      };
-      // FBO airports open the unified panel (no map popup); other airports keep the popup.
-      const clickAirport = (e: L.LeafletMouseEvent) => {
-        L.DomEvent.stopPropagation(e);
-        if (fboFlags.has(a.icao)) flagClick.current?.(a.icao); else openAirport();
-      };
-      const marker = L.circleMarker([a.lat, a.lon], {
-        radius: grounded
-          ? 7
-          : zoom < 7
-            ? Math.max(1.5, a.size / 2)
-            : layers.pax
-              ? 3 + ratio * 5
-              : Math.max(2, a.size / 1.5),
-        color: grounded ? amber : primary,
-        weight: 1,
-        fillOpacity: reachable ? 0.45 : 0.08,
-        opacity: reachable ? 0.9 : 0.2,
-        className: "",
+      const ok = reachable(a);
+      if (rangeOnly && !ok) continue;
+      const active = radarImportance(a) > 0;
+      L.circleMarker([a.lat, a.lon], {
+        renderer: canvas.current,
+        radius: (DOT_RADIUS[a.size] ?? 2) + (active ? 0.8 : 0),
+        color: a.mine ? amber : primary,
+        weight: active ? 1.2 : 0.6,
+        fillOpacity: ok ? (active ? 0.85 : 0.3) : 0.08,
+        opacity: ok ? (active ? 0.95 : 0.55) : 0.2,
       })
         .bindTooltip(`${a.icao} · ${a.name}`, { direction: "top" })
-        .on("click", clickAirport)
-        .addTo(layer);
-      if (layers.activity && ops > 0) {
-        L.circleMarker([a.lat, a.lon], {
-          radius: zoom >= 7 && layers.pax ? 28 : 11,
-          color: activity,
-          weight: 2,
-          fill: false,
-          opacity: reachable ? 0.8 : 0.15,
-          interactive: false,
-          className: "radar-hotspot",
-        }).addTo(layer);
-      }
-      const point = m.latLngToContainerPoint([a.lat, a.lon]);
-      const hasGaugeSpace = gaugePositions.every(previous => previous.distanceTo(point) >= 56);
-      if (layers.pax && (zoom >= 7 || grounded) && hasGaugeSpace) {
-        gaugePositions.push(point);
-        const circumference = 2 * Math.PI * 19;
-        L.marker([a.lat, a.lon], {
-          icon: L.divIcon({ className: "radar-pax-gauge", iconSize: [48, 48], iconAnchor: [24, 24],
-            html: `<svg width="48" height="48" viewBox="0 0 48 48" role="img" aria-label="Passenger pool ${Math.round(ratio * 100)} percent"><circle class="gauge-track" cx="24" cy="24" r="19" stroke-width="4"/><circle class="gauge-value" cx="24" cy="24" r="19" stroke-width="4" stroke-dasharray="${ratio * circumference} ${circumference}" transform="rotate(-90 24 24)"/><text x="24" y="28">${Math.round(ratio * 100)}%</text></svg>` }),
-          opacity: reachable ? 1 : 0.25,
-        }).bindTooltip(`${a.icao} · ${Math.floor(Number(metric?.pax_stock ?? 0))} / ${Math.round(Number(metric?.pax_capacity ?? 0))} passengers`).on("click", clickAirport).addTo(layer);
-      }
-      marker.getElement()?.setAttribute("aria-label", `${a.icao} airport`);
-    }
-  }, [
-    data.airports,
-    worldActivity,
-    airportFilter,
-    data.fleet,
-    data.metrics,
-    fboFlags,
-    selected,
-    rangeOnly,
-    layers.pax,
-    layers.activity,
-    onAirport,
-    zoom,
-    view,
-    densities.avgas,
-    densities.jeta,
-  ]);
-  useEffect(() => {
-    const layer = flightLayer.current;
-    if (!layer) return;
-    const draw = () => {
-      layer.clearLayers();
-      if (!layers.flights) return;
-      const root = getComputedStyle(document.documentElement);
-      for (const f of flights) {
-        const a = { lat: f.origin_lat, lon: f.origin_lon },
-          b = { lat: f.destination_lat, lon: f.destination_lon };
-        const p = liveRadarPosition(f, Date.now());
-        const planned = f.id === focusedFlight ? routeWaypointsSchema.safeParse(focusedRoute) : null;
-        if (planned?.success) drawRoute(layer, planned.data, f.status === "EN_ROUTE" ? p : null);
-        else L.geoJSON(routeArc(a, b), {
-          style: {
-             color: root.getPropertyValue(f.is_own ? "--primary" : "--amber").trim(),
-            weight: 2,
-            opacity: 0.7,
-            dashArray: "4 5",
-          },
-        }).addTo(layer);
-        if (!p) continue;
-        L.marker([p.lat, p.lon], {
-          icon: L.divIcon({
-            className: `radar-plane${f.is_own ? ' radar-plane-own' : ''}${f.status === 'DISPATCHED' ? ' radar-plane-dispatched' : ''}`,
-            html: `<span style="display:block;transform:rotate(${p.heading - 90}deg)">✈</span>`,
-            iconSize: [24, 24],
-            iconAnchor: [12, 12],
-          }),
+        .on("click", (e) => {
+          L.DomEvent.stopPropagation(e);
+          cb.current.onAirport(a.icao);
         })
-          .bindTooltip(() => {
-            const label = document.createElement("span");
-            label.textContent = `${f.is_own ? 'YOUR FLIGHT · ' : ''}${f.airline_name} · ${f.flight_number} · ${f.registration} · ${f.origin_icao} → ${f.destination_icao} · ${f.status}`;
-            return label;
-          })
-          .on("click", () => onFlight(f))
-          .addTo(layer);
+        .addTo(layer);
+    }
+    // reachable() depends on range only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [airports, range, rangeOnly]);
+
+  // Tiles and chips: recomputed once per pan/zoom or data change.
+  useEffect(() => {
+    const m = map.current,
+      layer = labelLayer.current;
+    if (!m || !layer) return;
+    layer.clearLayers();
+    const band = radarBand(m.getZoom());
+    const bounds = m.getBounds();
+    const ranked = airports
+      .filter((a) => bounds.contains([a.lat, a.lon]) && (!rangeOnly || reachable(a)))
+      .map((a) => ({ a, score: radarImportance(a, a.mine) }))
+      .filter(({ a, score }) => a.icao === selectedAirport || (layers.tiles && score > 0));
+    // At world zoom only the player's own airports and the 12 busiest hubs get a full tile.
+    const topWorld = new Set(
+      ranked
+        .filter(({ a }) => !a.mine)
+        .sort((p, q) => q.score - p.score)
+        .slice(0, 12)
+        .map(({ a }) => a.icao),
+    );
+    const isTile = (a: RadarMapAirport, score: number) =>
+      a.icao === selectedAirport ||
+      a.mine ||
+      (band === 0
+        ? topWorld.has(a.icao)
+        : band === 2
+          ? score > 0
+          : a.fbo_n > 0 || a.parked > 0 || score >= 5);
+    const byKey = new Map(ranked.map((r) => [r.a.icao, r]));
+    const placed = placeLabels(
+      ranked.map(({ a, score }) => {
+        const p = m.latLngToContainerPoint([a.lat, a.lon]);
+        const size = isTile(a, score) ? TILE : CHIP;
+        return {
+          key: a.icao,
+          x: p.x,
+          y: p.y,
+          w: size.w,
+          h: size.h,
+          priority: (a.icao === selectedAirport ? 1e9 : 0) + score,
+        };
+      }),
+      RADAR_MAX_LABELS,
+    );
+    for (const p of placed) {
+      const { a, score } = byKey.get(p.key)!;
+      const dim = !reachable(a);
+      const tile = p.w === TILE.w;
+      L.marker([a.lat, a.lon], {
+        icon: L.divIcon({
+          className: "radar-label",
+          html: tile ? tileHtml(a, a.icao === selectedAirport, dim, layers.fbo) : chipHtml(a, dim),
+          iconSize: [p.w, p.h],
+          iconAnchor: [p.x - p.left, p.y - p.top],
+        }),
+        zIndexOffset: a.icao === selectedAirport ? 2000 : a.mine ? 1000 : Math.min(900, score),
+        keyboard: false,
+      })
+        .on("click", (e) => {
+          L.DomEvent.stopPropagation(e);
+          cb.current.onAirport(a.icao);
+        })
+        .addTo(layer);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [airports, frame, layers.tiles, layers.fbo, range, rangeOnly, selectedAirport]);
+
+  // Crisis zones (CR-47/56), from the cached supply-zones query.
+  useEffect(() => {
+    const layer = zoneLayer.current;
+    if (!layer) return;
+    layer.clearLayers();
+    if (!layers.zones) return;
+    const color = css("--destructive");
+    for (const z of zones) {
+      const ended = z.status === "ENDED";
+      const worst = Math.min(z.out, z.in, z.cargo);
+      const local = Math.round(z.strength * (1 - worst) * 100);
+      L.circle([z.lat, z.lon], {
+        radius: z.radius_nm * 1852,
+        color,
+        weight: 1.2,
+        dashArray: "3 5",
+        fillColor: color,
+        fillOpacity: ended ? 0.03 : 0.07,
+        interactive: false,
+      }).addTo(layer);
+      if (z.core_nm > 0)
+        L.circle([z.lat, z.lon], {
+          radius: z.core_nm * 1852,
+          color,
+          weight: 0,
+          fillColor: color,
+          fillOpacity: ended ? 0.05 : 0.14,
+          className: "radar-zone-core",
+          interactive: false,
+        }).addTo(layer);
+      const text = `⚠ ${z.kind}${z.tier ? ` T${z.tier}` : ""}${local > 0 ? ` · demand −${local}%` : ""}${ended ? " · recovering" : ""}`;
+      L.marker([z.lat, z.lon], {
+        icon: L.divIcon({
+          className: "radar-label",
+          html: `<div class="rt-zone${ended ? " ended" : ""}">${esc(text)}</div>`,
+          iconSize: [190, 20],
+          iconAnchor: [95, 10],
+        }),
+        keyboard: false,
+      })
+        .bindTooltip(esc(z.title))
+        .addTo(layer);
+    }
+  }, [zones, layers.zones]);
+
+  // Flights: markers rebuilt when the (60 s) list changes; positions moved every 5 s.
+  useEffect(() => {
+    const layer = flightLayer.current,
+      routes = routeLayer.current;
+    if (!layer || !routes) return;
+    layer.clearLayers();
+    routes.clearLayers();
+    if (!layers.flights) return;
+    const primary = css("--primary"),
+      amber = css("--amber");
+    const planned = focusedFlight ? routeWaypointsSchema.safeParse(focusedRoute) : null;
+    const tracked: { f: LiveRadarFlight; marker: L.Marker }[] = [];
+    for (const f of flights) {
+      if (!(f.id === focusedFlight && planned?.success))
+        L.geoJSON(
+          routeArc(
+            { lat: f.origin_lat, lon: f.origin_lon },
+            { lat: f.destination_lat, lon: f.destination_lon },
+          ),
+          {
+            style: {
+              color: f.is_own ? primary : amber,
+              weight: f.id === focusedFlight ? 2.5 : 1.2,
+              opacity: f.is_own || f.id === focusedFlight ? 0.75 : 0.35,
+              dashArray: "4 6",
+            },
+            interactive: false,
+          },
+        ).addTo(layer);
+      const p = liveRadarPosition(f, Date.now());
+      if (!p) continue;
+      const marker = L.marker([p.lat, p.lon], {
+        icon: L.divIcon({
+          className: `radar-plane${f.is_own ? " radar-plane-own" : ""}${f.status === "DISPATCHED" ? " radar-plane-dispatched" : ""}${f.id === focusedFlight ? " radar-plane-focused" : ""}`,
+          html: `<span style="display:block;transform:rotate(${p.heading - 90}deg)">✈</span>`,
+          iconSize: [24, 24],
+          iconAnchor: [12, 12],
+        }),
+        zIndexOffset: 3000,
+      }).on("click", (e) => {
+        L.DomEvent.stopPropagation(e);
+        cb.current.onFlight(f);
+      });
+      const full = `${f.is_own ? "YOUR FLIGHT · " : ""}${f.airline_name} · ${f.flight_number} · ${f.registration} · ${f.origin_icao} → ${f.destination_icao} · ${f.status}`;
+      if (f.is_own || f.id === focusedFlight || closeZoom)
+        marker.bindTooltip(esc(flightLabel(f)), {
+          permanent: true,
+          direction: "right",
+          offset: [10, 0],
+          className: `radar-callsign${f.is_own ? " own" : ""}`,
+        });
+      else marker.bindTooltip(esc(full));
+      marker.addTo(layer);
+      tracked.push({ f, marker });
+    }
+    const tick = () => {
+      routes.clearLayers();
+      for (const { f, marker } of tracked) {
+        const p = liveRadarPosition(f, Date.now());
+        if (!p) continue;
+        marker.setLatLng([p.lat, p.lon]);
+        const span = marker.getElement()?.querySelector<HTMLElement>("span");
+        if (span) span.style.transform = `rotate(${p.heading - 90}deg)`;
+        if (f.id === focusedFlight && planned?.success)
+          drawRoute(routes, planned.data, f.status === "EN_ROUTE" ? p : null);
       }
     };
-    draw();
-    const timer = setInterval(draw, 1000);
+    tick();
+    const timer = setInterval(tick, FLIGHT_TICK_MS);
     return () => clearInterval(timer);
-  }, [flights, onFlight, layers.flights, focusedFlight, focusedRoute]);
+  }, [flights, layers.flights, focusedFlight, focusedRoute, closeZoom]);
+
+  // Pan to the focused flight once.
+  useEffect(() => {
+    const f = flights.find((x) => x.id === focusedFlight);
+    if (!f || !map.current) return;
+    const p = liveRadarPosition(f, Date.now());
+    if (p) map.current.panTo([p.lat, p.lon]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusedFlight]);
+
   return (
-    <div
-      ref={div}
-      aria-label="SmoothSky operational radar map"
-      className="h-[600px] w-full min-w-0 md:h-[680px]"
-    />
+    <div className="relative">
+      <div
+        ref={div}
+        aria-label="SmoothSky operational radar map"
+        className="h-[600px] w-full min-w-0 md:h-[680px]"
+      />
+      {overlay}
+    </div>
   );
 }

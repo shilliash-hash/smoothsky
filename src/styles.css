@@ -308,6 +308,43 @@
   min-width: 240px;
   line-height: 1.8;
 }
+/* CR-57: radar tiles and chips (RadarMap.tsx) — square, readable, no animation */
+.radar-label { background: none; border: none; }
+.rt-tile, .rt-chip, .rt-zone { font-family: var(--font-mono); color: var(--foreground); cursor: pointer; user-select: none; }
+.rt-tile { box-sizing: border-box; width: 132px; height: 66px; padding: 4px 7px 5px; font-size: 10.5px; line-height: 1.25;
+  background: color-mix(in oklch, var(--panel) 94%, transparent); border: 1px solid color-mix(in oklch, var(--primary) 55%, var(--border));
+  box-shadow: 0 6px 18px -8px oklch(0 0 0 / 0.8); }
+.rt-tile:hover, .rt-chip:hover { border-color: var(--primary); }
+.rt-tile.mine { border-color: var(--amber); box-shadow: inset 3px 0 0 var(--amber), 0 6px 18px -8px oklch(0 0 0 / 0.8); }
+.rt-tile.sel { border: 2px solid var(--primary); outline: 3px solid color-mix(in oklch, var(--primary) 25%, transparent); padding: 3px 6px 4px; }
+.rt-tile.dim, .rt-chip.dim { opacity: 0.45; }
+.rt-r1 { display: flex; align-items: center; gap: 5px; }
+.rt-r1 b { font-size: 13px; font-weight: 600; }
+.rt-tier { font-size: 9px; padding: 0 3px; border: 1px solid var(--border); color: var(--muted-foreground); }
+.rt-fbo { margin-left: auto; font-weight: 600; color: var(--primary); }
+.rt-fbo.own { color: var(--amber); }
+.rt-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--font-sans); color: var(--muted-foreground); }
+.rt-r3 { display: flex; align-items: center; gap: 5px; margin-top: 1px; }
+.rt-lbl { font-size: 9px; color: var(--muted-foreground); }
+.rt-pct { color: var(--radar-pax); }
+.rt-r4 { display: flex; justify-content: space-between; }
+.rt-zero { opacity: 0.45; }
+.rt-bar { position: relative; display: inline-block; flex: 1; height: 6px; background: var(--muted); overflow: hidden; }
+.rt-bar.mini { flex: none; width: 22px; height: 4px; }
+.rt-bar.empty { opacity: 0.4; }
+.rt-bar i { position: absolute; inset: 0 auto 0 0; background: var(--radar-pax); }
+.rt-bar i.hot { background: var(--amber); }
+.rt-chip { box-sizing: border-box; display: flex; align-items: center; gap: 5px; height: 20px; width: 80px; padding: 0 5px; font-size: 10.5px;
+  background: color-mix(in oklch, var(--panel) 90%, transparent); border: 1px solid var(--border); }
+.rt-chip b { font-weight: 600; }
+.rt-chip.mine { border-color: var(--amber); }
+.rt-zone { display: inline-block; white-space: nowrap; padding: 1px 6px; font-size: 10px; color: var(--destructive);
+  background: color-mix(in oklch, var(--panel) 90%, transparent); border: 1px solid var(--destructive); }
+.rt-zone.ended { opacity: 0.6; }
+.radar-plane-focused { filter: drop-shadow(0 0 4px var(--primary)); }
+.leaflet-tooltip.radar-callsign { padding: 0 4px; font-family: var(--font-mono); font-size: 10px; color: var(--amber); background: color-mix(in oklch, var(--panel) 80%, transparent); border: none; box-shadow: none; }
+.leaflet-tooltip.radar-callsign::before { display: none; }
+.leaflet-tooltip.radar-callsign.own { color: var(--primary-foreground); background: var(--primary); font-weight: 600; }
 .radar-hotspot {
   stroke: var(--radar-activity);
   animation: radar-pulse 2.4s ease-in-out infinite;
