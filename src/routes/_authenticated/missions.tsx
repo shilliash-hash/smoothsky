@@ -14,7 +14,7 @@ import { MissionPreview } from "@/components/game/MissionPreview";
 import type { PreviewAircraft } from "@/lib/mission-preview";
 import { companyQuery } from "@/lib/game";
 import { fleetOverviewQuery } from "@/lib/fleet";
-import { missionsQuery, missionPayout, missionFleetFit, missionCargoCapacity, charterFleetFit, charterKind, missionPax, type Mission, type MissionTab } from "@/lib/missions";
+import { missionsQuery, missionPayout, missionFleetFit, missionFleetFitFor, missionBoardFit, aircraftFitsMission, missionCargoCapacity, charterFleetFit, charterKind, missionPax, type Mission, type MissionTab } from "@/lib/missions";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { acceptMission, cancelMission } from "@/lib/missions.functions";
@@ -81,9 +81,7 @@ function Missions() {
   const open = data.missions.filter((m) => m.status === "OPEN");
   const [tab, setTab] = useState<MissionTab>(initialTab ?? "ALL");
   const [readyOnly, setReadyOnly] = useState(false);
-  const fitOf = (m: Mission) => m.category === "CHARTER"
-    ? charterFleetFit(airlineFleet, missionPax(m), m.cargo_kg, m.origin_icao)
-    : missionFleetFit(airlineFleet, m.cargo_kg, m.origin_icao, bonus);
+  const fitOf = (m: Mission) => missionFleetFitFor(airlineFleet, m, bonus);
   const count = (c: MissionTab) => (c === "ALL" ? open.length : open.filter((m) => m.category === c).length);
   const relay = tab === "RELAY";
   const airliftTab = tab === "AIRLIFT";
@@ -166,6 +164,8 @@ type Fit = ReturnType<typeof missionFleetFit> | ReturnType<typeof charterFleetFi
 function MissionRow({ mission: m, now, canAccept, fit, fleet, bonus, focused = false }: { mission: Mission; now: number; canAccept: boolean; fit: Fit; fleet: PreviewAircraft[]; bonus: number; focused?: boolean }) {
   const charter = m.category === "CHARTER";
   const pax = missionPax(m);
+  // Same fit rule as the Dashboard board: "X NM from <REG>" only when that aircraft can actually fly this mission.
+  const near = missionBoardFit(m, fleet, bonus);
   const accept = useServerFn(acceptMission);
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -188,7 +188,7 @@ function MissionRow({ mission: m, now, canAccept, fit, fleet, bonus, focused = f
           <p className="mt-1 text-xs text-muted-foreground">
             {Math.round(Number(m.distance_nm))} NM · {charter ? `${pax} PAX + ${m.cargo_kg} kg baggage · exclusive cabin` : `${m.cargo_kg} kg`} · deadline {Number(m.deadline_hours)} h after acceptance{m.category === "MEDEVAC" ? " · airport fees 0 SC" : ""} · board expires in {countdown(m.expires_at, now)}
           </p>
-          {m.near_nm !== null && m.near_registration && <p className="readout mt-1 text-xs text-amber">{Math.round(m.near_nm)} NM from {m.near_registration}</p>}
+          {near.kind === "NEAR" && near.nm > 0 && <p className="readout mt-1 text-xs text-amber">{near.nm} NM from {near.registration}</p>}
           {crisisTagOf(m) && <CrisisBadge tag={crisisTagOf(m)!} />}
         </div>
       </div>
@@ -222,9 +222,7 @@ function ActiveMission({ mission: m, now, companyId }: { mission: Mission; now: 
   const qc = useQueryClient();
   const bonus = Number(overview.rules.all_cargo_capacity_bonus ?? 0.5);
   const candidates = useMemo(
-    () => overview.fleet.filter((f) => f.company_id === companyId && !f.returned_at && f.status === "AVAILABLE" && f.location_icao === m.origin_icao && (m.category === "CHARTER"
-      ? (f.type?.pax ?? 0) >= missionPax(m) && (f.type?.cargo_kg ?? 0) >= m.cargo_kg
-      : missionCargoCapacity(f.type, bonus) >= m.cargo_kg)),
+    () => overview.fleet.filter((f) => f.company_id === companyId && !f.returned_at && f.status === "AVAILABLE" && f.location_icao === m.origin_icao && aircraftFitsMission(f, m, bonus)),
     [overview.fleet, m, bonus, companyId],
   );
   const [aircraft, setAircraft] = useState("");
