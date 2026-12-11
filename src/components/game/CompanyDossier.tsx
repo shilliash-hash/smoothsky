@@ -8,6 +8,7 @@ import { Eye, Fuel, Briefcase, Wrench, Plane, CircleDot, Star } from "lucide-rea
 import { getPublicCompanyProfile } from "@/lib/leaderboard.functions";
 import { dossierBases } from "@/lib/leaderboard-rules";
 import { SupporterBadge } from "./SupporterBadge";
+import { PublicReputationPanel } from "./ReputationBadge";
 import { isSpecializationLeague, LEAGUE_META } from "@/lib/specialization-leagues";
 
 const NetworkMiniMap = lazy(() => import("./NetworkMiniMap"));
@@ -29,6 +30,7 @@ export function CompanyDossier({ icao, open, onOpenChange }: { icao: string | nu
         <DialogTitle className="flex flex-wrap items-center gap-2"><span className="readout rounded-sm border border-primary px-1.5 text-sm text-primary">{p?.icao_code ?? icao}</span>{p?.name ?? "Airline dossier"}{p?.is_supporter && <SupporterBadge />}</DialogTitle>
         {p && <LeagueBadges badges={p.league_badges} tiers={p.butter_tiers} asOf={p.leagues_as_of} />}
         {p && <AirliftBadges badges={p.airlift_badges} />}
+        {p?.reputation && <PublicReputationPanel reputation={p.reputation} />}
         <DialogDescription className="readout text-xs uppercase">{p ? <>CEO {p.owner} · Main hub {p.hub.icao} ({p.hub.name}) · Fleet {p.fleet.length} ({owned} owned · {p.fleet.length - owned} leased/rented)</> : "Public operations dossier"}</DialogDescription>
       </DialogHeader>
       {isLoading && <p className="py-10 text-center text-muted-foreground">Loading dossier…</p>}

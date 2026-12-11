@@ -466,6 +466,104 @@ export type Database = {
           },
         ]
       }
+      company_reputation: {
+        Row: {
+          c_landing: number
+          c_mx: number
+          c_punctuality: number
+          c_reliability: number
+          company_id: string
+          counted_flights: number
+          created_at: string
+          last_event_at: string | null
+          score: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          c_landing?: number
+          c_mx?: number
+          c_punctuality?: number
+          c_reliability?: number
+          company_id: string
+          counted_flights?: number
+          created_at?: string
+          last_event_at?: string | null
+          score?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          c_landing?: number
+          c_mx?: number
+          c_punctuality?: number
+          c_reliability?: number
+          company_id?: string
+          counted_flights?: number
+          created_at?: string
+          last_event_at?: string | null
+          score?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      company_reputation_events: {
+        Row: {
+          c_completion: number | null
+          c_landing: number | null
+          c_mx: number | null
+          c_punctuality: number | null
+          company_id: string
+          created_at: string
+          delta: number
+          flight_id: string
+          kind: string
+          note: string | null
+          r: number | null
+          score_after: number
+          weight: number
+        }
+        Insert: {
+          c_completion?: number | null
+          c_landing?: number | null
+          c_mx?: number | null
+          c_punctuality?: number | null
+          company_id: string
+          created_at?: string
+          delta?: number
+          flight_id: string
+          kind: string
+          note?: string | null
+          r?: number | null
+          score_after: number
+          weight?: number
+        }
+        Update: {
+          c_completion?: number | null
+          c_landing?: number | null
+          c_mx?: number | null
+          c_punctuality?: number | null
+          company_id?: string
+          created_at?: string
+          delta?: number
+          flight_id?: string
+          kind?: string
+          note?: string | null
+          r?: number | null
+          score_after?: number
+          weight?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "company_reputation_events_flight_id_fkey"
+            columns: ["flight_id"]
+            isOneToOne: true
+            referencedRelation: "flights"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       company_industry_booms: {
         Row: {
           airport_icao: string

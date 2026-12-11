@@ -14,5 +14,5 @@ export function newlyArrivedFlights<T extends OperationSnapshot>(previous: Reado
 
 export function dashboardRefreshKeys(companyId: string) {
   return [["company"], ["fleet", companyId], ["ledger", companyId], ["ledger-aircraft", companyId],
-    ["transaction-history", companyId], ["fleet-overview"], ["aircraft-finance"], ["bases"], ["company-results"], ["operations"], ["maintenance-plan"], ["flight-logbook", companyId], ["pilot-career"], ["airlift-board"]];
+    ["transaction-history", companyId], ["fleet-overview"], ["aircraft-finance"], ["bases"], ["company-results"], ["operations"], ["maintenance-plan"], ["flight-logbook", companyId], ["pilot-career"], ["airlift-board"], ["reputation", companyId]];
 }

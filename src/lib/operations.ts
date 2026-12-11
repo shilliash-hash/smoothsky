@@ -52,6 +52,8 @@ export type Quote = {
   short_hop_charter?: CharterSnapshot;
   demand?: DemandSnapshot;
   saturation?: CorridorSaturation;
+  /** CR-55: rating multipliers frozen into this quote (docs/sql/0139). */
+  reputation?: import("@/lib/reputation").QuoteReputation;
   runway_unpaved?: boolean;
   /** CR-38: frozen Remote Booster (ISOLATED destination). */
   remote_boost?: boolean;

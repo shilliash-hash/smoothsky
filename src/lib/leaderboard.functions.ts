@@ -34,6 +34,8 @@ export type PublicCompanyProfile = {
   leagues_as_of?: string | null;
   /** docs/sql/0133: Airlift badges (participant / Pioneer top 3), newest first, at most 12. Absent before 0133. */
   airlift_badges?: { kind: "PARTICIPANT" | "PIONEER"; rank: number | null; title: string; date: string }[];
+  /** docs/sql/0139 (CR-55): public score + band + area bands only (no component numbers). Absent before 0139. */
+  reputation?: import("@/lib/reputation").PublicReputation;
   flights: { flight_number: string | null; origin: string; destination: string; olat: number; olon: number; dlat: number; dlon: number; distance_nm: number; registration: string; model: string; pax: number; cargo_kg: number; seats: number; minutes: number; status: string; date: string }[];
 };
 

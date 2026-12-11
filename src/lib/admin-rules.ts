@@ -96,7 +96,59 @@ export const maintenanceFields: Record<string, { label: string; min: number; max
   spot_rental_hard_landing_penalty_pct: { label: "Spot Rental hard landing surcharge (fraction)", min: 0, max: 2, step: 0.01 },
 };
 export const isMaintenanceKey = (key: string) => key in maintenanceTierFields || key in maintenanceFields;
+// CR-55 (docs/sql/0139): ranges mirror SQL reputation_config_ok(); the database CHECK is authoritative.
+export const reputationSwitches: Record<string, string> = {
+  reputation_enabled: "Reputation system (quotes + rating updates)",
+  reputation_freelancer_enabled: "Freelancer / roster pilots of other accounts affect the airline rating",
+};
+export const reputationFields: Record<string, { label: string; min: number; max: number; step: number; integer?: boolean }> = {
+  reputation_alpha: { label: "Rating step per flight (EWMA α)", min: 0.005, max: 0.5, step: 0.005 },
+  reputation_w_landing: { label: "Weight · landing", min: 0, max: 1, step: 0.05 },
+  reputation_w_punctuality: { label: "Weight · punctuality", min: 0, max: 1, step: 0.05 },
+  reputation_w_completion: { label: "Weight · completion", min: 0, max: 1, step: 0.05 },
+  reputation_w_mx: { label: "Weight · MRO state at dispatch", min: 0, max: 1, step: 0.05 },
+  reputation_landing_butter: { label: "Landing score · BUTTER", min: 0, max: 100, step: 1 },
+  reputation_landing_smooth: { label: "Landing score · SMOOTH", min: 0, max: 100, step: 1 },
+  reputation_landing_normal: { label: "Landing score · NORMAL", min: 0, max: 100, step: 1 },
+  reputation_landing_hard: { label: "Landing score · HARD", min: 0, max: 100, step: 1 },
+  reputation_punct_block_factor: { label: "Scheduled block = cruise estimate × factor", min: 1, max: 3, step: 0.05 },
+  reputation_punct_taxi_min: { label: "Scheduled block + taxi/climb minutes", min: 0, max: 240, step: 1 },
+  reputation_punct_grace_min: { label: "On-time window after scheduled block (min)", min: 0, max: 240, step: 1 },
+  reputation_punct_zero_factor: { label: "Punctuality reaches 0 at block × factor", min: 1.05, max: 5, step: 0.05 },
+  reputation_early_cutoff_pct: { label: "Early-arrival guard (fraction of cruise estimate)", min: 0, max: 1, step: 0.05 },
+  reputation_cap_hard: { label: "Flight rating cap · HARD landing", min: 0, max: 100, step: 1 },
+  reputation_cap_overdue: { label: "Flight rating cap · dispatched OVERDUE", min: 0, max: 100, step: 1 },
+  reputation_cap_late: { label: "Flight rating cap · very late", min: 0, max: 100, step: 1 },
+  reputation_divert_completion: { label: "Completion score after a divert", min: 0, max: 100, step: 1 },
+  reputation_mx_overdue: { label: "MRO component when OVERDUE", min: 0, max: 100, step: 1 },
+  reputation_min_block_minutes: { label: "Minimum planned minutes to raise the rating", min: 0, max: 240, step: 1, integer: true },
+  reputation_daily_positive_cap: { label: "Rating-raising flights per 24 h", min: 1, max: 500, step: 1, integer: true },
+  reputation_weight_min: { label: "Flight weight · minimum", min: 0.05, max: 5, step: 0.01 },
+  reputation_weight_max: { label: "Flight weight · maximum", min: 0.05, max: 5, step: 0.01 },
+  reputation_abandon_r: { label: "Abandoned divert · rating", min: 0, max: 100, step: 1 },
+  reputation_abandon_w: { label: "Abandoned divert · weight", min: 0, max: 3, step: 0.1 },
+  reputation_airborne_cancel_r: { label: "Cancel after departure · rating", min: 0, max: 100, step: 1 },
+  reputation_airborne_cancel_w: { label: "Cancel after departure · weight", min: 0, max: 3, step: 0.1 },
+  reputation_invalidated_r: { label: "ACARS invalidation · rating", min: 0, max: 100, step: 1 },
+  reputation_invalidated_w: { label: "ACARS invalidation · weight", min: 0, max: 3, step: 0.1 },
+  reputation_stale_r: { label: "CR-51 stale auto-cancel · rating", min: 0, max: 100, step: 1 },
+  reputation_stale_w: { label: "CR-51 stale auto-cancel · weight", min: 0, max: 3, step: 0.1 },
+  reputation_noshow_r: { label: "Dispatch timeout (no-show) · rating", min: 0, max: 100, step: 1 },
+  reputation_noshow_w: { label: "Dispatch timeout (no-show) · weight", min: 0, max: 3, step: 0.1 },
+  reputation_pax_fare_pct: { label: "Ticket price effect at 0/100 (±fraction)", min: 0, max: 0.5, step: 0.01 },
+  reputation_pax_load_pct: { label: "Passenger demand effect at 0/100 (±fraction)", min: 0, max: 0.5, step: 0.01 },
+  reputation_cargo_rate_pct: { label: "Cargo rate effect at 0/100 (±fraction)", min: 0, max: 0.5, step: 0.01 },
+  reputation_cargo_load_pct: { label: "Cargo demand effect at 0/100 (±fraction)", min: 0, max: 0.5, step: 0.01 },
+  reputation_new_company_lookback_days: { label: "New company inherits lowest rating from last N days", min: 0, max: 365, step: 1, integer: true },
+};
+export const isReputationKey = (key: string) => key in reputationFields || key in reputationSwitches;
 export function validateEconomyValue(key: string, value: unknown) {
+  if (key in reputationSwitches) return z.boolean().parse(value);
+  const reputation = reputationFields[key];
+  if (reputation) {
+    const schema = z.number().finite().min(reputation.min).max(reputation.max);
+    return (reputation.integer ? schema.int() : schema).parse(value);
+  }
   const freight = freightMarketFields[key];
   if (freight) {
     const schema = z.number().finite().min(freight.min).max(freight.max);

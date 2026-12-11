@@ -39,6 +39,7 @@ import { WeightBalancePanel } from "@/components/game/WeightBalancePanel";
 import { AirliftDispatchHint } from "@/components/game/AirliftDispatchHint";
 import { InfoHint } from "@/components/game/InfoHint";
 import { CorridorSaturationBadge } from "@/components/game/CorridorSaturationBadge";
+import { QuoteReputationBadge } from "@/components/game/ReputationBadge";
 import { FlightModeSelector } from '@/components/game/FlightModeSelector';
 import { DivertControls } from '@/components/game/DivertControls';
 import { ContinuationFuelNotice } from '@/components/game/ContinuationFuelNotice';
@@ -780,6 +781,7 @@ function Dispatch() {
                       {Math.round(quote.minutes)} min airborne · ~{Math.round(estimatedBlockMinutes(quote.minutes) ?? 0)} min block
                     </p>
                     {quote.saturation && <CorridorSaturationBadge saturation={quote.saturation} />}
+                    {quote.reputation && <QuoteReputationBadge reputation={quote.reputation} />}
                   </div>
                   {quote.demand && !quote.all_cargo && quote.demand.factor < 1 && <p className="mt-1 text-xs text-amber">Passengers: {quote.passengers}/{quote.demand.raw_passengers} (-{Math.round((1 - quote.demand.factor) * 100)}% local demand to Size {quote.demand.destination_size})</p>}
                   {quote.tank && <FuelTankPanel tank={quote.tank} value={targetFuel ?? quote.tank.target_fuel_gal} onChange={setTargetFuel} kgPerLitre={fuelDensity} market={quote.fuel_market} {...(quote.weight_budget ? { reserveGal: quote.weight_budget.reserve_fuel_gal } : {})} />}

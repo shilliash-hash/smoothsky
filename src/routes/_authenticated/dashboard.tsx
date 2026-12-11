@@ -10,6 +10,7 @@ import { SmoothCoin } from "@/components/game/SmoothCoin";
 import { AppShell } from "@/components/game/AppShell";
 import { useMemo, useState } from "react";
 import { PublicDossierButton } from "@/components/game/CompanyDossier";
+import { CompanyReputationBadge } from "@/components/game/ReputationBadge";
 import { fleetOverviewQuery, companyResultsQuery } from "@/lib/fleet";
 import { FleetCarousel } from "@/components/game/FleetCarousel";
 import { CompanyResults } from "@/components/game/CompanyResults";
@@ -78,7 +79,7 @@ function Dashboard() {
           <p className="readout text-xs uppercase text-amber">{c.icao_code} · Operations Center · SmoothSky Network</p>
           <h1 className="mt-1 break-words text-3xl font-semibold">{c.name}</h1>
         </div>
-        <PublicDossierButton icao={c.icao_code} />
+        <div className="flex flex-wrap items-center gap-2"><CompanyReputationBadge companyId={c.id} /><PublicDossierButton icao={c.icao_code} /></div>
       </div>
       <DashboardFlightSync key={c.id} companyId={c.id} />
       <CrisisHeadlines />

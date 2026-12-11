@@ -7,6 +7,7 @@ import { formatCr } from "@/lib/rules";
 import { landingMaintenanceNote } from "@/lib/maintenance";
 import { flightDebriefComparison, type DebriefFlight } from "@/lib/flight-debrief";
 import { flightDebriefQuery } from "@/lib/flight-details";
+import { eventKindLabel, eventNoteLabel, flightReputationEventQuery } from "@/lib/reputation";
 
 export function FlightDebrief({ flightNumber, route, flightId, ...baseFlight }: DebriefFlight & { flightNumber: string | null; route: string; flightId?: string }) {
   const [open, setOpen] = useState(false);
@@ -14,6 +15,7 @@ export function FlightDebrief({ flightNumber, route, flightId, ...baseFlight }: 
     ...flightDebriefQuery(flightId ?? ""),
     enabled: open && !!flightId,
   });
+  const { data: repEvent } = useQuery({ ...flightReputationEventQuery(flightId ?? ""), enabled: open && !!flightId });
   const flight: DebriefFlight = details ? {
     settlement: details.settlement,
     estimate: details.estimate,
@@ -59,6 +61,18 @@ export function FlightDebrief({ flightNumber, route, flightId, ...baseFlight }: 
           {tip === 0 && <p className="mt-1 text-xs text-muted-foreground">No passenger tip</p>}
           <p className="mt-2 text-xs text-muted-foreground">Airframe report (owned/leased): {landingMaintenanceNote(fpm, false)}</p>
           {Math.abs(fpm) > 600 && <p className="mt-1 text-xs text-amber">Spot Rental: {landingMaintenanceNote(fpm, true)}</p>}
+        </div>}
+        {repEvent && <div className="border-b border-border pb-3">
+          <p className="text-xs uppercase text-muted-foreground">Airline reputation</p>
+          <p className="readout mt-2 text-sm">
+            <span className={repEvent.delta > 0 ? "text-success" : repEvent.delta < 0 ? "text-destructive" : "text-muted-foreground"}>{repEvent.delta > 0 ? "+" : ""}{Number(repEvent.delta).toFixed(2)}</span>
+            <span className="text-muted-foreground"> → {Number(repEvent.score_after).toFixed(1)}</span>
+            {repEvent.r !== null && <span className="text-muted-foreground"> · flight rated {repEvent.r}/100</span>}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">{eventKindLabel[repEvent.kind] ?? repEvent.kind}{repEvent.note && eventNoteLabel[repEvent.note] ? ` · ${eventNoteLabel[repEvent.note]}` : ""}</p>
+          {repEvent.kind === "FLIGHT" && <p className="readout mt-1 text-xs text-muted-foreground">
+            Landing {repEvent.c_landing ?? "—"} · Punctuality {repEvent.c_punctuality ?? "—"} · Completion {repEvent.c_completion ?? "—"} · Maintenance {repEvent.c_mx ?? "—"}
+          </p>}
         </div>}
         <p className="text-xs uppercase text-amber">Financial Breakdown{flight.estimate ? " · Planned vs Final" : ""}</p>
         <dl className="readout space-y-3 text-sm">
