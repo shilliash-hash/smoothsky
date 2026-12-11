@@ -60,6 +60,7 @@ export function OwnershipPanel({ aircraft, registration, terms, onSold }: { airc
       <p className="text-sm text-amber">Sell to SmoothSky Aircraft Brokers</p>
       <div className="flex justify-between"><span>Offer rate</span><span>{pct(terms.buyback_factor)} of value</span></div>
       <div className="flex justify-between"><span>C-check {terms.c_check_current ? 'current' : 'overdue'} · D-check {terms.d_check_current ? 'current' : 'overdue'}</span><span>{terms.c_check_current || terms.d_check_current ? 'bonus included' : 'no bonus'}</span></div>
+      {Number(terms.overdue_deduction ?? 0) > 0 && <div className="flex justify-between text-destructive"><span>Overdue {terms.overdue_kind}-check deduction</span><span>−{formatCr(Number(terms.overdue_deduction))}</span></div>}
       <div className="flex justify-between font-semibold"><span>Instant payout</span><span className="text-primary">{formatCr(Number(terms.buyback_payout ?? 0))}</span></div>
       {terms.buyback_blocked ? <p className="pt-1 text-muted-foreground">{terms.buyback_blocked}</p>
         : confirmSale ? <div className="flex gap-2 pt-2"><Button variant="destructive" disabled={busy} onClick={() => void run(() => sell({ data: { aircraft } }), () => `${registration} sold to broker`, 'all').then((r) => { if (r) onSold(); })}>Confirm sale</Button><Button variant="outline" onClick={() => setConfirmSale(false)}>Keep aircraft</Button></div>

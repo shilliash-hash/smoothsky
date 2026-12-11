@@ -6,7 +6,13 @@ export const getBases = createServerFn({ method: "POST" }).middleware([requireSu
   const db = context.supabase;
   const sync = await db.rpc("process_due_obligations");
   if (sync.error) throw new Error(sync.error.message);
-  const [bases, health] = await Promise.all([db.from("company_fobs").select("id, airport_icao, base_type, has_fuel_contract, has_handling_desk, has_maintenance_bay, created_at, next_payment_due, decommission_requested_at, decommission_effective_at, airport:airports(icao, name, size, elevation_ft, longest_runway_ft, longest_paved_ft, longest_unpaved_ft, runway_surface, has_water)").is("closed_at", null).order("created_at").limit(10), db.rpc("company_financial_health")]);
+  const cols = "id, airport_icao, base_type, has_fuel_contract, has_handling_desk, has_maintenance_bay, created_at, next_payment_due, decommission_requested_at, decommission_effective_at, airport:airports(icao, name, size, elevation_ft, longest_runway_ft, longest_paved_ft, longest_unpaved_ft, runway_surface, has_water)" as const;
+  const load = (withLevel: boolean) => db.from("company_fobs").select((withLevel ? `${cols}, maintenance_level` : cols) as typeof cols).is("closed_at", null).order("created_at").limit(10);
+  const [first, health] = await Promise.all([load(true), db.rpc("company_financial_health")]);
+  // CR-54 (docs/sql/0138) adds company_fobs.maintenance_level; before the manual SQL runs the page keeps working with level 1.
+  const bases = first.error && /maintenance_level/.test(first.error.message)
+    ? await load(false).then((r) => ({ ...r, data: (r.data ?? []).map((b) => ({ ...b, maintenance_level: 1 as number })) }))
+    : first;
   if (bases.error) throw new Error(bases.error.message);
   if (health.error) throw new Error(health.error.message);
   return { bases: bases.data, health: health.data as unknown as FinancialHealth | null };

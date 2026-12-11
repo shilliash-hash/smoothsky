@@ -49,12 +49,16 @@ function TelescopicArm() {
 function PlanDetails({ due, plan, isPending, error, onShowInFleet }: { due: MaintenanceDueAircraft; plan: MaintenancePlan | undefined; isPending: boolean; error: Error | null; onShowInFleet: (id: string) => void }) {
   const best = bestPlace(plan);
   const here = plan?.places.find((p) => p.roles.includes("HERE"));
-  const ferry = best && !best.roles.includes("HERE") && due.status === "AVAILABLE" && (!here?.quote?.available || Number(best.quote!.cost) < Number(here.quote.cost)) ? best : null;
+  const hereViaPublicBay = !here?.quote?.available && !!here?.guest_bays?.some((g) => g.quote.available);
+  const ferry = best && !hereViaPublicBay && !best.roles.includes("HERE") && due.status === "AVAILABLE" && (!here?.quote?.available || Number(best.quote!.cost) < Number(here.quote.cost)) ? best : null;
   const mechanic = here?.mechanic;
   return (
     <div>
       <p className="readout text-[11px] text-[#7c2d12]">{due.registration} · {due.typeLabel} · {due.ownership === "OWNED" ? "OWNED" : "LEASED"}</p>
       <p className="mt-0.5 text-base font-semibold leading-tight">{dueLabel(due)}</p>
+      {due.grounded && <p className="mt-1 rounded bg-[#991b1b] px-2 py-1 text-xs font-semibold text-[#fff7ed]">GROUNDED · empty ferry flights only until the {due.grounded.kind}-check is done (+{Math.round(due.surchargePct * 100)}% on the price while grounded).</p>}
+      {!due.grounded && due.zone === "OVERDUE" && <p className="mt-1 rounded bg-[#fdba74] px-2 py-1 text-xs font-semibold text-[#7c2d12]">OVERDUE by {due.over} FH · +{Math.round(due.surchargePct * 100)}% on the price, grounded after the grace window.</p>}
+      {plan?.enforce_from && new Date(plan.enforce_from).getTime() > Date.now() && due.zone !== "OK" && <p className="mt-1 text-xs text-[#7c4a24]">Overdue penalties start {new Date(plan.enforce_from).toLocaleDateString("en-US")}.</p>}
       <p className="mt-0.5 text-xs text-[#5f3a1c]">
         {due.nextIcao ? `In flight to ${due.nextIcao} · this leg ${due.legHours} FH` : `On the ground at ${due.location_icao}`}
         {due.kind === "C" ? " · also resets the A-check" : due.kind === "D" ? " · resets A and C" : ""}
@@ -62,26 +66,33 @@ function PlanDetails({ due, plan, isPending, error, onShowInFleet }: { due: Main
       {isPending ? <p className="mt-3 text-xs">Pricing the check…</p> : error ? <p className="mt-3 text-xs text-[#991b1b]">{error.message}</p> : plan && (
         <table className="mt-2.5 w-full text-xs">
           <tbody>
-            {plan.places.map((p) => {
+            {plan.places.flatMap((p) => {
               const q = p.quote;
-              return (
+              const rows = [
                 <tr key={p.icao} className={`border-t border-[#fdba74] ${best?.icao === p.icao ? "font-semibold" : ""}`}>
                   <td className="py-1 pr-2"><span className="readout">{p.icao}</span> <span className="text-[#7c4a24]">{p.roles.map((r) => ROLE[r]).join(" · ")}</span></td>
                   <td className={`readout py-1 pr-2 text-right ${q && !q.available ? "text-[#a8896b] line-through" : ""}`}>{q ? formatCr(q.cost) : "—"}</td>
                   <td className="py-1 text-right">
                     {!q ? "" : q.available
-                      ? <span className="text-[#166534]">✓{q.fbo_bay ? ` bay −${Math.round((1 - Number(q.cost) / Number(q.base_cost)) * 100)}%` : ""}</span>
+                      ? <span className="text-[#166534]">✓{q.fbo_bay ? ` bay −${Math.round((1 - Number(q.cost) / Number(q.base_cost) / (1 + Number(q.surcharge_pct ?? 0))) * 100)}%` : ""}{Number(q.surcharge_pct ?? 0) > 0 ? <span className="text-[#991b1b]"> +{Math.round(Number(q.surcharge_pct) * 100)}%</span> : ""}</span>
                       : <span className="text-[#991b1b]">✗ needs level {q.required_level} (here {q.airport_level})</span>}
                   </td>
-                </tr>
-              );
+                </tr>,
+              ];
+              for (const g of p.guest_bays ?? []) rows.push(
+                <tr key={`${p.icao}-${g.fob_id}`} className="border-t border-dotted border-[#fdba74] text-[#5f3a1c]">
+                  <td className="py-1 pr-2 pl-3"><span className="readout">{p.icao}</span> Public bay · {g.company}</td>
+                  <td className={`readout py-1 pr-2 text-right ${g.quote.available ? "" : "text-[#a8896b] line-through"}`}>{formatCr(g.quote.cost)}</td>
+                  <td className="py-1 text-right">{g.quote.available ? <span className="text-[#166534]">✓ level {g.quote.airport_level}</span> : <span className="text-[#991b1b]">✗ level {g.quote.required_level}</span>}</td>
+                </tr>);
+              return rows;
             })}
           </tbody>
         </table>
       )}
       {mechanic && <p className="mt-1.5 text-xs text-[#5f3a1c]">Fly-in Mechanic at {here?.icao}: {formatCr(mechanic.cost)} (clears the defect, keeps the timers)</p>}
       {plan && !best && <p className="mt-1.5 text-xs text-[#991b1b]">None of your bases can host this check. Ferry to a larger airport.</p>}
-      <p className="mt-1.5 text-[11px] text-[#7c4a24]">Same price at every airport; only your FBO Maintenance Bay is cheaper. Airport size limits which checks are possible.</p>
+      <p className="mt-1.5 text-[11px] text-[#7c4a24]">Same price at every airport; only your own FBO Maintenance Bay is cheaper. A public bay of another company adds +1 airport level at the catalogue price. Airport size limits which checks are possible.</p>
       <div className="mt-2.5 flex gap-2">
         <button type="button" onClick={() => onShowInFleet(due.id)} className="flex-1 rounded bg-[#13221b] px-3 py-2 text-center text-sm font-semibold text-[#f0c060] hover:bg-[#1b2e25]">
           Show in Fleet
@@ -125,6 +136,7 @@ function TagPopover({ due, onShowInFleet, children }: { due: MaintenanceDueAircr
 function faceLine(d: MaintenanceDueAircraft) {
   if (d.defect === "AOG") return "AOG · grounded";
   if (d.defect === "MAJOR_DEFECT") return "Major defect · ferry only";
+  if (d.grounded) return `${d.grounded.kind}-check +${d.grounded.over.toLocaleString("en-US")} FH · ferry only`;
   const h = d.remainingAfterLeg;
   return h <= 0 ? `Overdue ${Math.abs(h).toLocaleString("en-US")} FH` : `${h.toLocaleString("en-US")} FH left${d.legHours > 0 ? " after landing" : ""}`;
 }
@@ -135,7 +147,7 @@ function TagFace({ due }: { due: MaintenanceDueAircraft[] }) {
   return (
     <>
       <span className="flex items-center justify-between px-2.5 py-0.5 text-[10px] font-bold tracking-[0.08em] text-[#fff7ed]" style={{ background: BAND[red ? "red" : "amber"] }}>
-        <span>{red ? "MRO · OVERDUE / AOG" : "MRO · CHECK DUE"}</span>
+        <span>{due.some((d) => d.grounded) ? "MRO · GROUNDED / AOG" : red ? "MRO · OVERDUE / AOG" : "MRO · CHECK DUE"}</span>
         {due.length > 1 && <span className="readout">1 / {due.length}</span>}
       </span>
       <span className="block px-2.5 pb-2 pt-1.5">

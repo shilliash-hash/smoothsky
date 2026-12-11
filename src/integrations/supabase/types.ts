@@ -415,6 +415,7 @@ export type Database = {
           has_handling_desk: boolean
           has_maintenance_bay: boolean
           id: string
+          maintenance_level: number
           next_payment_due: string
         }
         ComputedFields: never
@@ -430,6 +431,7 @@ export type Database = {
           has_handling_desk?: boolean
           has_maintenance_bay?: boolean
           id?: string
+          maintenance_level?: number
           next_payment_due?: string
         }
         Update: {
@@ -444,6 +446,7 @@ export type Database = {
           has_handling_desk?: boolean
           has_maintenance_bay?: boolean
           id?: string
+          maintenance_level?: number
           next_payment_due?: string
         }
         Relationships: [

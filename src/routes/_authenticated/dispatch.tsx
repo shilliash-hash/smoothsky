@@ -60,7 +60,8 @@ const DISPATCH_GUIDE_STEPS = [
     body: "Adjust PAX, cargo and fuel sliders (updates only this specific flight), then dispatch.",
   },
 ] as const;
-import { dispatchMaintenanceBlock } from '@/lib/maintenance';
+import { dispatchMaintenanceBlock, groundedInfo, maintenanceDueConfig } from '@/lib/maintenance';
+import { economyQuery } from '@/lib/game';
 import { canDispatchPayload, commercialRangeError, flightModePayload, flightModeRange, normalizeFlightMode, type FlightMode } from '@/lib/flight-mode';
 import { activeFlightDetailsQuery } from '@/lib/flight-details';
 import { vacationQuery } from '@/lib/vacation-query';
@@ -285,7 +286,10 @@ function Dispatch() {
   const usableRangePct = 1;
   const ferry = flightMode === "ferry";
   const mxStatus = (selected as { maintenance_status?: string | null } | undefined)?.maintenance_status ?? null;
-  const mxBlock = mxStatus === "MAJOR_DEFECT" && ferry ? null : dispatchMaintenanceBlock(mxStatus);
+  // CR-54: a check past its grace window grounds the aircraft for payloads (server: enforce_maintenance_dispatch, docs/sql/0138); economy is cached (15 min).
+  const { data: economyCfg } = useQuery(economyQuery);
+  const mxGrounded = selected ? groundedInfo(selected as Parameters<typeof groundedInfo>[0], maintenanceDueConfig(economyCfg)) : null;
+  const mxBlock = mxStatus === "MAJOR_DEFECT" && ferry ? null : dispatchMaintenanceBlock(mxStatus, ferry ? null : mxGrounded);
   // CR-43: the PAX All-Cargo seat removal is retired; dedicated freighters fly their catalogue capacity (no bonus).
   const isFreighter = selected?.type?.is_freighter === true;
   const cargoCapacity = Math.floor(selected?.type?.cargo_kg ?? 0);
@@ -835,7 +839,7 @@ function Dispatch() {
                   <Button
                     className="mt-5 w-full"
                     disabled={
-                      !!myActiveFlight || (mxStatus === "AOG" || (mxStatus === "MAJOR_DEFECT" && !ferry)) || busy || payloadPending || rangeError || !canDispatchPayload(flightMode, quote.passengers, quote.cargo_kg ?? 0) || !numberValid || numberTaken
+                      !!myActiveFlight || (mxStatus === "AOG" || (mxStatus === "MAJOR_DEFECT" && !ferry) || (mxGrounded !== null && !ferry)) || busy || payloadPending || rangeError || !canDispatchPayload(flightMode, quote.passengers, quote.cargo_kg ?? 0) || !numberValid || numberTaken
 
                     }
                     title={myActiveFlight ? "You already have an active flight — finish it first" : undefined}

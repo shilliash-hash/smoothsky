@@ -49,7 +49,7 @@ describe("CR-53 maintenanceDue", () => {
       row("minor", 10, 0, 0, { maintenance_status: "MINOR_DEFECT" }),
     ], "co", cfg);
     expect(due.map((d) => [d.id, d.tone])).toEqual([["over", "red"], ["aog", "red"], ["amber", "amber"], ["minor", "amber"]]);
-    expect(dueLabel(due[0]!)).toBe("A-check overdue 30 FH");
+    expect(dueLabel(due[0]!)).toBe("A-check overdue 30 FH · ferry only");
     expect(dueLabel(due[1]!)).toBe("AOG · A-check");
   });
 });

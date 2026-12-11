@@ -67,6 +67,9 @@ export type OwnershipTerms = {
   market_value?: number; book_value?: number; acquired_at?: string | null; buyback_factor?: number; c_check_current?: boolean; d_check_current?: boolean;
   buyback_payout?: number; buyback_eligible_at?: string; buyback_blocked?: string | null;
   retrofit_at?: string | null; retrofit_cost?: number; retrofit_fuel_discount?: number; nickname?: string | null;
+  /** CR-54 (docs/sql/0138): broker deduction for an overdue check (OWNED) and lessor return condition (LEASED). */
+  buyback_offer_before_deductions?: number; overdue_deduction?: number; overdue_kind?: 'A' | 'C' | 'D' | null;
+  return_condition?: { amount: number; overdue_kind: 'A' | 'C' | 'D' | null; overdue_amount: number; reserve_amount: number } | null;
 };
 // CR-48 RPCs are not in generated types yet: call them through an untyped rpc handle.
 type UntypedRpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
@@ -105,7 +108,7 @@ export const quoteLeaseBuyout = createServerFn({ method: "POST" })
     if (result.error) throw new Error(result.error.message);
     return result.data as LeaseBuyoutQuote;
   });
-export type LeaseTerminationQuote = { deposit: number; penalty_rate: number; penalty: number; refund: number; balance_before: number; balance_after: number;
+export type LeaseTerminationQuote = { return_condition?: number; deposit: number; penalty_rate: number; penalty: number; refund: number; balance_before: number; balance_after: number;
   /** CR-39: optional so the UI also works before docs/sql/0125 is applied. */
   rent_refund?: number; remaining_days?: number; weekly_rate?: number; net_refund?: number };
 export const quoteLeaseTermination = createServerFn({ method: "POST" })
@@ -167,8 +170,14 @@ export const getSpotDeliveryOptions = createServerFn({ method: "POST" })
   });
 
 export type MaintenanceKind = "A" | "C" | "D" | "MECHANIC";
-export type MaintenanceQuote = { kind: MaintenanceKind; airport_level: number; required_level: number; available: boolean; fbo_bay: boolean; base_cost: number; cost: number };
+export type MaintenanceQuote = {
+  kind: MaintenanceKind; airport_level: number; required_level: number; available: boolean; fbo_bay: boolean; base_cost: number; cost: number;
+  /** CR-54 (docs/sql/0138): overdue surcharge (0.25 / 0.5), zone of this check's counter, public-bay quotes at the aircraft's airport. */
+  surcharge_pct?: number; zone?: "OK" | "OVERDUE" | "GROUNDED" | null; guest_bay?: boolean; host_fob?: string | null;
+  guest_bays?: { fob_id: string; company: string; quote: MaintenanceQuote }[]; owner_share?: number;
+};
 const maintenanceInput = z.object({ aircraft: z.string().uuid(), kind: z.enum(["A", "C", "D", "MECHANIC"]) });
+const performInput = maintenanceInput.extend({ hostFob: z.string().uuid().optional() });
 export const quoteMaintenance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(maintenanceInput)
@@ -181,21 +190,32 @@ export const quoteMaintenance = createServerFn({ method: "POST" })
   });
 export const performMaintenance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(maintenanceInput)
+  .inputValidator(performInput)
   .handler(async ({ data, context }) => {
     const rpc = context.supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
-    const result = await rpc.call(context.supabase, "perform_maintenance", { p_aircraft: data.aircraft, p_kind: data.kind });
+    // CR-54: a public bay of another company is serviced through perform_maintenance_guest (docs/sql/0138).
+    const result = data.hostFob
+      ? await rpc.call(context.supabase, "perform_maintenance_guest", { p_aircraft: data.aircraft, p_kind: data.kind, p_host_fob: data.hostFob })
+      : await rpc.call(context.supabase, "perform_maintenance", { p_aircraft: data.aircraft, p_kind: data.kind });
     if (result.error) throw new Error(result.error.message);
     return result.data as MaintenanceQuote;
   });
 
 // CR-53: read-only plan for the Dashboard MRO tag (docs/sql/0137). Called only when the tag is opened.
-export type MaintenancePlanPlace = { icao: string; name: string | null; roles: ("HERE" | "NEXT" | "HQ" | "FBO")[]; quote: MaintenanceQuote | null; mechanic: MaintenanceQuote | null };
+export type MaintenancePlanPlace = {
+  icao: string; name: string | null; roles: ("HERE" | "NEXT" | "HQ" | "FBO")[]; quote: MaintenanceQuote | null; mechanic: MaintenanceQuote | null;
+  /** CR-54: public Maintenance Bays of other companies at HERE / NEXT with the price for the due check (null otherwise). */
+  guest_bays?: { fob_id: string; company: string; quote: MaintenanceQuote }[] | null;
+};
 export type MaintenancePlan = {
   aircraft_id: string; registration: string; type: string; tier: number; ownership: string; status: string; maintenance_status: string;
   location_icao: string; next_icao: string | null; leg_hours: number;
   remaining: Record<"A" | "C" | "D", number>; warn: Record<"A" | "C" | "D", number>;
   due_kind: "A" | "C" | "D" | null; due_remaining: number | null; due_remaining_after_leg: number | null; places: MaintenancePlanPlace[];
+  /** CR-54: zones per check, grounding flag and the end of the amnesty. */
+  overdue?: { active: boolean; overdue: boolean; grounded: boolean; required: "A" | "C" | "D" | null; grounded_kind: "A" | "C" | "D" | null;
+    A?: { over: number; grace: number; zone: string }; C?: { over: number; grace: number; zone: string }; D?: { over: number; grace: number; zone: string } };
+  enforce_from?: string;
 };
 export const getMaintenancePlan = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -205,4 +225,25 @@ export const getMaintenancePlan = createServerFn({ method: "POST" })
     const result = await rpc.call(context.supabase, "maintenance_plan", { p_aircraft: data.aircraft });
     if (result.error) throw new Error(result.error.message);
     return result.data as MaintenancePlan;
+  });
+
+
+// CR-54 (docs/sql/0138): Maintenance Bay L2 (public) upgrade and the owner's guest-revenue summary (lazy, details only).
+export type FboGuestSummary = { fob_id: string; level: number; public: boolean; share_pct: number; weekly_cap: number;
+  d7: { checks: number; commission: number }; d30: { checks: number; commission: number } };
+export const upgradeFobModule = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ base: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    const result = await (context.supabase.rpc as unknown as UntypedRpc).call(context.supabase, "upgrade_fob_module", { p_base: data.base, p_module: "maintenance" });
+    if (result.error) throw new Error(result.error.message);
+    return result.data as { fob_id: string; level: number; cost: number; balance_after: number };
+  });
+export const getFboGuestSummary = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ base: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    const result = await (context.supabase.rpc as unknown as UntypedRpc).call(context.supabase, "fbo_guest_revenue_summary", { p_base: data.base });
+    if (result.error) throw new Error(result.error.message);
+    return result.data as FboGuestSummary;
   });

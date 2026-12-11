@@ -28,9 +28,9 @@ export function MaintenancePanel({ aircraft, state, idle }: { aircraft: string; 
     setOpen(true); setQuotes(null);
     try { setQuotes(await Promise.all(kinds.map(k => quote({ data: { aircraft, kind: k.kind } })))); } catch (e) { toast.error(e instanceof Error ? e.message : "Quote failed"); }
   };
-  const run = async (kind: MaintenanceKind) => {
+  const run = async (kind: MaintenanceKind, hostFob?: string) => {
     setBusy(true);
-    try { await perform({ data: { aircraft, kind } }); toast.success("Maintenance completed"); setOpen(false); await qc.invalidateQueries(); }
+    try { await perform({ data: { aircraft, kind, ...(hostFob ? { hostFob } : {}) } }); toast.success(hostFob ? "Maintenance completed in the public bay" : "Maintenance completed"); setOpen(false); await qc.invalidateQueries(); }
     catch (e) { toast.error(e instanceof Error ? e.message : "Maintenance failed"); } finally { setBusy(false); }
   };
   return <div className="mt-3 border-t border-border pt-3">
@@ -43,15 +43,21 @@ export function MaintenancePanel({ aircraft, state, idle }: { aircraft: string; 
     <Button size="sm" variant="outline" className="mt-2 w-full" disabled={!idle} onClick={show}><Wrench className="h-4 w-4" />Maintenance</Button>
     <Dialog open={open} onOpenChange={o => !busy && setOpen(o)}><DialogContent>
       <DialogTitle>Maintenance & MRO</DialogTitle>
-      <DialogDescription>Check availability depends on airport size. Your FBO Maintenance Bay adds +1 facility level and a discount (35% for owned aircraft, 15% for leased).</DialogDescription>
+      <DialogDescription>Check availability depends on airport size. Your FBO Maintenance Bay adds +1 facility level and a discount (35% for owned aircraft, 15% for leased). A public Maintenance Bay of another company adds +1 level at the catalogue price. Checks past their interval cost +25% (overdue) or +50% (grounded).</DialogDescription>
       {!quotes ? <p className="text-sm text-muted-foreground">Loading quotes…</p> : <div className="divide-y divide-border">
-        {quotes.map((q, i) => <div key={q.kind} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-          <div className="space-y-0.5">
-            <p className="font-medium">{kinds[i]?.label}</p>
-            <p className="text-xs text-muted-foreground">{kinds[i]?.effect}</p>
-            <p className="readout text-xs text-muted-foreground">{q.available ? (q.fbo_bay ? `FBO bay discount · was ${formatCr(q.base_cost)}` : `Available here · Airport level ${q.airport_level}`) : `Requires level ${q.required_level} (here ${q.airport_level})`}</p>
+        {quotes.map((q, i) => <div key={q.kind} className="py-2.5 text-sm">
+          <div className="flex items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <p className="font-medium">{kinds[i]?.label}{q.zone && q.zone !== "OK" && <span className={`readout ml-2 rounded-sm px-1.5 py-0.5 text-[10px] ${q.zone === "GROUNDED" ? "bg-destructive/20 text-destructive" : "bg-amber/20 text-amber"}`}>{q.zone === "GROUNDED" ? "GROUNDED" : "OVERDUE"}{Number(q.surcharge_pct ?? 0) > 0 ? ` +${Math.round(Number(q.surcharge_pct) * 100)}%` : ""}</span>}</p>
+              <p className="text-xs text-muted-foreground">{kinds[i]?.effect}</p>
+              <p className="readout text-xs text-muted-foreground">{q.available ? (q.fbo_bay ? `FBO bay discount · was ${formatCr(q.base_cost)}` : `Available here · Airport level ${q.airport_level}`) : `Requires level ${q.required_level} (here ${q.airport_level})`}</p>
+            </div>
+            <Button size="sm" disabled={busy || !q.available} onClick={() => run(q.kind)}>{formatCr(q.cost)}</Button>
           </div>
-          <Button size="sm" disabled={busy || !q.available} onClick={() => run(q.kind)}>{formatCr(q.cost)}</Button>
+          {(q.guest_bays ?? []).filter(g => g.quote.available).slice(0, 3).map(g => <div key={g.fob_id} className="mt-1.5 flex items-center justify-between gap-3 rounded border border-border px-2 py-1.5">
+            <p className="readout text-xs text-muted-foreground">Public bay · {g.company} · level {g.quote.airport_level}</p>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => run(q.kind, g.fob_id)}>{formatCr(g.quote.cost)}</Button>
+          </div>)}
         </div>)}
       </div>}
     </DialogContent></Dialog>

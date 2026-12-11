@@ -1,0 +1,1229 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 1b837e1..cd12a5c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -75,3 +75,4 @@ use the editor.
+ - Owner reads of flights / company_ledger / fleet_aircraft always add an explicit company_id filter (RLS is a row filter, not an index condition); indexes on flights or company_ledger are built in a separate CONCURRENTLY file run statement by statement (docs/sql/0135b).
+ - Flight numbers are not identifiers: they repeat across a company's history and are unique only among its active flights (flights_company_number_active_unique, docs/sql/0136b). Always identify flights by flights.id, never by flight_number.
+ - Maintenance check pricing has one formula: mx_quote_at (docs/sql/0137), used by maintenance_quote / perform_maintenance and maintenance_plan. Never re-implement check prices in the frontend; the Dashboard MRO tag only decides *which* aircraft are due from cached fleet + economy and prices on click.
++- Overdue MRO (docs/sql/0138, CR-54): zones OK/OVERDUE/GROUNDED are computed in SQL (`mx_overdue_state`) and mirrored read-only in `src/lib/maintenance.ts`; guest checks go through `perform_maintenance_guest` only, cross-company ledger posts need `act_as` (never `company_post` for another company without it). Re-run 0138 after replaying 0127/0137.
+diff --git a/docs/sql/0138_cr54_mro_overdue_guest_bay.sql b/docs/sql/0138_cr54_mro_overdue_guest_bay.sql
+new file mode 100644
+index 0000000..46d4782
+--- /dev/null
++++ b/docs/sql/0138_cr54_mro_overdue_guest_bay.sql
+@@ -0,0 +1,559 @@
++-- 0138 · CR-54: kara za przekroczony przegląd (A/C/D) + publiczny Maintenance Bay (przeglądy gości w cudzym FBO)
++-- Ręczna, powtarzalna migracja, jedna transakcja. Wymaga 0090, 0127, 0129, 0137 (uruchamiać w tej kolejności; po ewentualnym
++-- ponownym uruchomieniu 0127 albo 0137 uruchom 0138 jeszcze raz: przywraca nadpisane funkcje, nic nie dubluje).
++--
++-- Co robi (decyzje D1–D9 zatwierdzone przez Maćka 2026-12-11):
++--  A) Strefy na licznik A/C/D: OK → OVERDUE (do max(10 FH, 5 % interwału) po terminie, przegląd +25 %) → GROUNDED (dalej: tylko pusty
++--     ferry, przegląd +50 %). Dispatch blokuje trigger enforce_maintenance_dispatch (ta sama reguła co MAJOR_DEFECT). Amnestia:
++--     economy_config.mx_overdue_enforce_from (epoch, ustawiane na now()+7 dni przy pierwszym uruchomieniu), do tej chwili brak kar.
++--  B) Zwrot leasingu (manage_lease 'return', terminate_lease_early): lessor potrąca najwyższy zaległy przegląd po cenie katalogowej
++--     × (1 + lease_return_mx_admin_pct 0.5) jako LEASE_RETURN_CONDITION. Rezerwy pro rata: lease_return_mx_reserve_pct (domyślnie 0).
++--  C) Sprzedaż brokerowi (cr48_ownership_terms_for): potrącenie 'overdue_deduction' tak samo × (1 + broker_overdue_mx_pct 0.5).
++--  D) Publiczny bay: company_fobs.maintenance_level 1/2, upgrade_fob_module (140 000 SC), gość płaci cenę katalogową (bez rabatu baya,
++--     +1 poziom lotnisk), właściciel FBO dostaje 20 % jako FBO_GUEST_REVENUE (reszta to sink), tabela fbo_guest_revenue.
++--     Udział = 0 przy tym samym user_id, przeglądzie nienależnym (< mx_guest_min_due_pct interwału) i po limicie tygodniowym FBO/pary.
++--  E) perform_maintenance: deterministyczny klucz idempotencji (fleet_aircraft.mx_seq), odrzucenie przeglądu, który nic by nie zmienił.
++--
++-- Nie dotyka: flight_quote, settle_flight, apply_flight_maintenance, ACARS, rozliczonych lotów, zamrożonych wycen, istniejących wpisów ledgera.
++-- Uwaga SQL Editor: kotwice poniżej celowo nie zawierają frazy „I N T O” w literałach.
++
++BEGIN;
++
++DO $$ BEGIN
++  IF to_regprocedure('public.maintenance_plan(uuid)') IS NULL OR to_regprocedure('public.mx_quote_at(uuid,text,integer,text,text)') IS NULL THEN
++    RAISE EXCEPTION 'CR54: run 0137 first'; END IF;
++END $$;
++
++-- 0) economy_config (ON CONFLICT DO NOTHING: ręczne zmiany admina zostają) ----------------------------------------------------
++INSERT INTO public.economy_config(key, value, description) VALUES
++ ('mx_overdue_grace_hours',        '10',    'CR-54: overdue grace window after a check interval = max(this, pct × interval) FH'),
++ ('mx_overdue_grace_pct',          '0.05',  'CR-54: overdue grace window as a share of the check interval'),
++ ('mx_overdue_surcharge_pct',      '0.25',  'CR-54: check price surcharge while OVERDUE (inside the grace window)'),
++ ('mx_grounded_surcharge_pct',     '0.5',   'CR-54: check price surcharge while GROUNDED (past the grace window; ferry-only dispatch)'),
++ ('lease_return_mx_admin_pct',     '0.5',   'CR-54: lessor admin markup on the highest overdue check at lease return (catalogue price × (1 + pct))'),
++ ('lease_return_mx_reserve_pct',   '0',     'CR-54: optional pro-rata maintenance reserves charged at lease return (share of used C/D value; 0 = off)'),
++ ('broker_overdue_mx_pct',         '0.5',   'CR-54: broker buyback deduction for an overdue check = catalogue price × (1 + pct)'),
++ ('mx_guest_price_factor',         '1',     'CR-54: guest price in a public Maintenance Bay = catalogue price × this (no bay discount)'),
++ ('mx_guest_owner_share',          '0.2',   'CR-54: share of a guest check price paid to the FBO owner (the rest is a sink)'),
++ ('mx_guest_min_due_pct',          '0.5',   'CR-54: a guest check earns the owner a share only when the counter is at least this share of the interval'),
++ ('mx_guest_weekly_cap_per_fbo',   '150000','CR-54: max owner share per FBO over a rolling 7 days (SC)'),
++ ('mx_guest_weekly_cap_per_pair',  '60000', 'CR-54: max owner share per owner/guest player pair over a rolling 7 days (SC)'),
++ ('fob_maintenance_l2_setup',      '140000','CR-54/CR-45: one-off cost of upgrading a Maintenance Bay to L2 (public)')
++ON CONFLICT (key) DO NOTHING;
++INSERT INTO public.economy_config(key, value, description)
++VALUES ('mx_overdue_enforce_from', to_jsonb(floor(extract(epoch FROM now() + interval '7 days'))::bigint),
++        'CR-54: unix time from which overdue grounding, surcharges and lessor/broker deductions apply (amnesty)')
++ON CONFLICT (key) DO NOTHING;
++
++-- 1) Schemat ------------------------------------------------------------------------------------------------------------------
++ALTER TABLE public.fleet_aircraft ADD COLUMN IF NOT EXISTS mx_seq integer NOT NULL DEFAULT 0;
++ALTER TABLE public.company_fobs   ADD COLUMN IF NOT EXISTS maintenance_level smallint NOT NULL DEFAULT 1;
++DO $$ BEGIN
++  ALTER TABLE public.company_fobs ADD CONSTRAINT company_fobs_maintenance_level_chk CHECK (maintenance_level BETWEEN 1 AND 2);
++EXCEPTION WHEN duplicate_object THEN NULL; END $$;
++CREATE INDEX IF NOT EXISTS idx_company_fobs_cr54_public_bay ON public.company_fobs(airport_icao)
++  WHERE closed_at IS NULL AND has_maintenance_bay AND maintenance_level >= 2 AND decommission_requested_at IS NULL AND decommission_effective_at IS NULL;
++
++CREATE TABLE IF NOT EXISTS public.fbo_guest_revenue (
++  id bigserial PRIMARY KEY,
++  fob_id uuid NOT NULL, owner_company_id uuid NOT NULL, owner_user_id uuid NOT NULL,
++  guest_company_id uuid NOT NULL, guest_user_id uuid NOT NULL, aircraft_id uuid NOT NULL,
++  kind text NOT NULL DEFAULT 'MRO' CHECK (kind = 'MRO'),
++  check_kind text NOT NULL CHECK (check_kind IN ('A','C','D')),
++  base_amount numeric(14,2) NOT NULL, commission numeric(14,2) NOT NULL, sink_amount numeric(14,2) NOT NULL,
++  ref text NOT NULL UNIQUE,
++  created_at timestamptz NOT NULL DEFAULT now()
++);
++CREATE INDEX IF NOT EXISTS idx_fbo_guest_revenue_fob ON public.fbo_guest_revenue(fob_id, created_at DESC);
++CREATE INDEX IF NOT EXISTS idx_fbo_guest_revenue_pair ON public.fbo_guest_revenue(owner_user_id, guest_user_id, created_at DESC);
++ALTER TABLE public.fbo_guest_revenue ENABLE ROW LEVEL SECURITY;
++REVOKE ALL ON TABLE public.fbo_guest_revenue FROM PUBLIC, anon, authenticated;
++REVOKE ALL ON SEQUENCE public.fbo_guest_revenue_id_seq FROM PUBLIC, anon, authenticated;
++
++DO $$
++DECLARE d text; vals text[];
++BEGIN
++  SELECT pg_get_constraintdef(oid) INTO d FROM pg_constraint WHERE conname = 'company_ledger_entry_type_check';
++  IF d IS NULL THEN RAISE EXCEPTION 'CR54: company_ledger_entry_type_check not found'; END IF;
++  SELECT array_agg(DISTINCT m[1]) INTO vals
++    FROM regexp_matches(substr(d, position('ANY' IN d) + 3), '([A-Z][A-Z0-9_]+)', 'g') m WHERE m[1] <> 'ARRAY';
++  IF vals @> ARRAY['LEASE_RETURN_CONDITION','FBO_GUEST_REVENUE','FOB_MODULE_UPGRADE'] THEN RETURN; END IF;
++  vals := ARRAY(SELECT DISTINCT x FROM unnest(vals || ARRAY['LEASE_RETURN_CONDITION','FBO_GUEST_REVENUE','FOB_MODULE_UPGRADE']) x ORDER BY 1);
++  ALTER TABLE public.company_ledger DROP CONSTRAINT company_ledger_entry_type_check;
++  EXECUTE format('ALTER TABLE public.company_ledger ADD CONSTRAINT company_ledger_entry_type_check CHECK (entry_type = ANY (%L::text[]))',
++                 '{' || array_to_string(vals, ',') || '}');
++END $$;
++
++-- 2) Strefy przekroczenia (jedno źródło prawdy dla triggera, wyceny, zwrotu leasingu i brokera) -------------------------------
++CREATE OR REPLACE FUNCTION public.mx_overdue_active() RETURNS boolean LANGUAGE sql STABLE SET search_path = public AS $$
++  SELECT now() >= to_timestamp(mx_cfg('mx_overdue_enforce_from', 0)) $$;
++
++CREATE OR REPLACE FUNCTION public.mx_overdue_state(a fleet_aircraft) RETURNS jsonb
++LANGUAGE plpgsql STABLE SET search_path = public AS $$
++DECLARE k text; iv numeric; h numeric; gr numeric; ov numeric; z text; res jsonb := '{}'::jsonb;
++        req text; grd text; act boolean := mx_overdue_active(); any_over boolean := false; any_ground boolean := false;
++BEGIN
++  IF a.ownership = 'RENTAL' THEN
++    RETURN jsonb_build_object('active', act, 'overdue', false, 'grounded', false, 'required', NULL::text, 'grounded_kind', NULL::text);
++  END IF;
++  FOREACH k IN ARRAY ARRAY['A','C','D'] LOOP
++    iv := mx_cfg('maintenance_' || lower(k) || '_check_interval_hours', CASE k WHEN 'A' THEN 100 WHEN 'C' THEN 600 ELSE 2400 END);
++    h  := CASE k WHEN 'A' THEN a.hours_since_a_check WHEN 'C' THEN a.hours_since_c_check ELSE a.hours_since_d_check END;
++    gr := greatest(mx_cfg('mx_overdue_grace_hours', 10), iv * mx_cfg('mx_overdue_grace_pct', 0.05));
++    ov := h - iv;
++    z  := CASE WHEN ov <= 0 THEN 'OK' WHEN ov <= gr THEN 'OVERDUE' ELSE 'GROUNDED' END;
++    res := res || jsonb_build_object(k, jsonb_build_object('over', round(greatest(ov, 0), 1), 'grace', gr, 'zone', z));
++    IF z <> 'OK' THEN any_over := true; req := k; END IF;       -- kolejność A, C, D: ostatni niezerowy = najwyższy rangą
++    IF z = 'GROUNDED' THEN any_ground := true; grd := k; END IF;
++  END LOOP;
++  RETURN res || jsonb_build_object('active', act, 'overdue', any_over, 'grounded', act AND any_ground,
++                                   'required', req, 'grounded_kind', CASE WHEN act THEN grd END);
++END $$;
++
++-- dopłata za wykonanie przeglądu danego rodzaju: wg strefy jego WŁASNEGO licznika (0 przed końcem amnestii)
++CREATE OR REPLACE FUNCTION public.mx_overdue_surcharge(a fleet_aircraft, p_kind text) RETURNS numeric
++LANGUAGE plpgsql STABLE SET search_path = public AS $$
++DECLARE z text;
++BEGIN
++  IF p_kind NOT IN ('A','C','D') OR a.ownership = 'RENTAL' OR NOT mx_overdue_active() THEN RETURN 0; END IF;
++  z := mx_overdue_state(a) -> p_kind ->> 'zone';
++  RETURN CASE z WHEN 'OVERDUE' THEN mx_cfg('mx_overdue_surcharge_pct', 0.25) WHEN 'GROUNDED' THEN mx_cfg('mx_grounded_surcharge_pct', 0.5) ELSE 0 END;
++END $$;
++
++-- 3) Publiczny bay ------------------------------------------------------------------------------------------------------------
++CREATE OR REPLACE FUNCTION public.mx_bay_is_public(b company_fobs) RETURNS boolean
++LANGUAGE sql STABLE SET search_path = public AS $$
++  SELECT b.closed_at IS NULL AND b.has_maintenance_bay AND b.maintenance_level >= 2
++     AND b.decommission_requested_at IS NULL AND b.decommission_effective_at IS NULL
++     AND NOT EXISTS (SELECT 1 FROM companies c WHERE c.id = b.company_id
++                      AND c.vacation_starts_at IS NOT NULL AND coalesce(c.vacation_ends_at, 'infinity'::timestamptz) > now()) $$;
++
++CREATE OR REPLACE FUNCTION public.mx_public_bays(p_icao text, p_guest uuid)
++RETURNS TABLE(fob_id uuid, company_id uuid, company_name text)
++LANGUAGE sql STABLE SET search_path = public AS $$
++  SELECT b.id, b.company_id, c.name
++    FROM company_fobs b JOIN companies c ON c.id = b.company_id
++   WHERE b.airport_icao = p_icao AND b.company_id <> p_guest AND b.closed_at IS NULL AND b.has_maintenance_bay
++     AND mx_bay_is_public(b)
++   ORDER BY b.created_at, b.id LIMIT 5 $$;
++
++-- 4) Jedna formuła wyceny (rozszerzenie mx_quote_at z 0137 o dopłatę i bay gościa) --------------------------------------------
++CREATE OR REPLACE FUNCTION public.mx_quote_ex(p_company uuid, p_ownership text, p_tier int, p_kind text, p_icao text,
++                                              p_surcharge numeric DEFAULT 0, p_host_fob uuid DEFAULT NULL)
++RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
++DECLARE bay boolean; guest boolean := p_host_fob IS NOT NULL; host company_fobs%ROWTYPE; lvl int; need int; base numeric; cost numeric; sur numeric := greatest(coalesce(p_surcharge, 0), 0);
++BEGIN
++  IF guest THEN
++    IF p_kind NOT IN ('A','C','D') THEN RAISE EXCEPTION 'A public bay services A, C and D checks only'; END IF;
++    SELECT * INTO host FROM company_fobs WHERE id = p_host_fob;
++    IF NOT FOUND OR host.airport_icao IS DISTINCT FROM p_icao OR host.company_id = p_company OR NOT mx_bay_is_public(host) THEN
++      RAISE EXCEPTION 'Public Maintenance Bay not available here'; END IF;
++    bay := true;
++  ELSE
++    bay := EXISTS(SELECT 1 FROM company_fobs WHERE company_id = p_company AND airport_icao = p_icao AND closed_at IS NULL
++                    AND (decommission_effective_at IS NULL OR decommission_effective_at > now()) AND has_maintenance_bay);
++  END IF;
++  lvl := least(7, coalesce((SELECT size FROM airports WHERE icao = p_icao), 1) + CASE WHEN bay THEN 1 ELSE 0 END);
++  need := CASE p_kind WHEN 'A' THEN 2 WHEN 'C' THEN 4 WHEN 'D' THEN 6 ELSE 1 END;
++  base := CASE p_kind WHEN 'C' THEN mx_tier_cost('maintenance_c_check_by_tier', p_tier)
++                      WHEN 'D' THEN mx_tier_cost('maintenance_d_check_by_tier', p_tier)
++                      ELSE mx_tier_cost('maintenance_a_check_by_tier', p_tier) END;
++  IF p_kind = 'MECHANIC' THEN base := base * mx_cfg('maintenance_fly_in_mechanic_multiplier', 2); END IF;
++  cost := round(base
++          * CASE WHEN bay AND NOT guest THEN 1 - CASE WHEN p_ownership = 'OWNED'
++                   THEN mx_cfg('maintenance_fbo_bay_discount_owned', mx_cfg('maintenance_fbo_bay_discount', 0.35))
++                   ELSE mx_cfg('maintenance_fbo_bay_discount_leased', 0.15) END ELSE 1 END
++          * (1 + sur)
++          * CASE WHEN guest THEN mx_cfg('mx_guest_price_factor', 1) ELSE 1 END, 2);
++  RETURN jsonb_build_object('kind', p_kind, 'airport_level', lvl, 'required_level', need, 'available', lvl >= need,
++                            'fbo_bay', bay AND NOT guest, 'base_cost', base, 'cost', cost,
++                            'surcharge_pct', sur, 'guest_bay', guest, 'host_fob', p_host_fob);
++END $$;
++REVOKE ALL ON FUNCTION public.mx_quote_ex(uuid, text, int, text, text, numeric, uuid) FROM PUBLIC, anon, authenticated;
++GRANT EXECUTE ON FUNCTION public.mx_quote_ex(uuid, text, int, text, text, numeric, uuid) TO service_role;
++
++-- mx_quote_at (0137) zostaje jako cienki wrapper: brak dopłaty, własny bay
++CREATE OR REPLACE FUNCTION public.mx_quote_at(p_company uuid, p_ownership text, p_tier int, p_kind text, p_icao text)
++RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
++  SELECT mx_quote_ex(p_company, p_ownership, p_tier, p_kind, p_icao, 0, NULL) $$;
++REVOKE ALL ON FUNCTION public.mx_quote_at(uuid, text, int, text, text) FROM PUBLIC, anon, authenticated;
++GRANT EXECUTE ON FUNCTION public.mx_quote_at(uuid, text, int, text, text) TO service_role;
++
++CREATE OR REPLACE FUNCTION public.mx_aircraft_quote(a fleet_aircraft, p_kind text, p_host uuid DEFAULT NULL) RETURNS jsonb
++LANGUAGE plpgsql STABLE SET search_path = public AS $$
++DECLARE tier int; sur numeric; q jsonb;
++BEGIN
++  SELECT t.tier INTO tier FROM aircraft_types t WHERE t.id = a.aircraft_type_id;
++  sur := mx_overdue_surcharge(a, p_kind);
++  q := mx_quote_ex(a.company_id, a.ownership, tier, p_kind, a.location_icao, sur, p_host);
++  RETURN q || jsonb_build_object('zone', CASE WHEN p_kind IN ('A','C','D') THEN mx_overdue_state(a) -> p_kind ->> 'zone' END);
++END $$;
++REVOKE ALL ON FUNCTION public.mx_aircraft_quote(fleet_aircraft, text, uuid) FROM PUBLIC, anon, authenticated;
++GRANT EXECUTE ON FUNCTION public.mx_aircraft_quote(fleet_aircraft, text, uuid) TO service_role;
++
++-- maintenance_quote: te same klucze co dotąd (+ surcharge_pct, zone, guest_bay, guest_bays). Znaczniki CR46/CR48/CR53 zostają.
++CREATE OR REPLACE FUNCTION public.maintenance_quote(p_aircraft uuid, p_kind text) RETURNS jsonb
++LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
++DECLARE a fleet_aircraft%ROWTYPE; q jsonb; bays jsonb;
++BEGIN
++ SELECT f.* INTO a FROM fleet_aircraft f JOIN companies c ON c.id = f.company_id WHERE f.id = p_aircraft AND c.user_id = auth.uid() AND f.returned_at IS NULL;
++ IF NOT FOUND THEN RAISE EXCEPTION 'Aircraft not found'; END IF;
++ IF a.ownership = 'RENTAL' THEN RAISE EXCEPTION 'Spot Rental aircraft are maintained by the rental operator'; END IF;
++ IF p_kind NOT IN ('A','C','D','MECHANIC') THEN RAISE EXCEPTION 'Unknown maintenance kind'; END IF;
++ /*CR46:bay*/ /*CR48:bay*/ -- formula: mx_quote_ex (0137/0138)
++ q := mx_aircraft_quote(a, p_kind, NULL);/*CR53:quote*//*CR54:quote*/
++ IF p_kind IN ('A','C','D') THEN
++   SELECT coalesce(jsonb_agg(jsonb_build_object('fob_id', pb.fob_id, 'company', pb.company_name,
++            'quote', mx_aircraft_quote(a, p_kind, pb.fob_id)) ORDER BY pb.company_name), '[]'::jsonb)
++     FROM mx_public_bays(a.location_icao, a.company_id) pb INTO bays;
++   q := q || jsonb_build_object('guest_bays', bays);
++ END IF;
++ RETURN q;
++END $$;
++REVOKE ALL ON FUNCTION public.maintenance_quote(uuid, text) FROM PUBLIC, anon;
++GRANT EXECUTE ON FUNCTION public.maintenance_quote(uuid, text) TO authenticated, service_role;
++
++-- 5) Wykonanie przeglądu: własne lotnisko / własny bay (p_host NULL) albo publiczny bay gościa --------------------------------
++CREATE OR REPLACE FUNCTION public.mx_perform(p_aircraft uuid, p_kind text, p_host uuid) RETURNS jsonb
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
++DECLARE a fleet_aircraft%ROWTYPE; host company_fobs%ROWTYPE; oc companies%ROWTYPE; gc companies%ROWTYPE;
++        q jsonb; cost numeric; label text; h numeric; iv numeric; k text; share numeric := 0; used_fob numeric; used_pair numeric; desc_ text; old_claims text;
++BEGIN
++ SELECT f.* INTO a FROM fleet_aircraft f JOIN companies co ON co.id = f.company_id
++  WHERE f.id = p_aircraft AND co.user_id = auth.uid() AND f.returned_at IS NULL;
++ IF NOT FOUND THEN RAISE EXCEPTION 'Aircraft not found'; END IF;
++ IF a.ownership = 'RENTAL' THEN RAISE EXCEPTION 'Spot Rental aircraft are maintained by the rental operator'; END IF;
++ IF p_kind NOT IN ('A','C','D','MECHANIC') THEN RAISE EXCEPTION 'Unknown maintenance kind'; END IF;
++ IF p_host IS NOT NULL THEN
++   IF p_kind NOT IN ('A','C','D') THEN RAISE EXCEPTION 'A public bay services A, C and D checks only'; END IF;
++   SELECT * INTO host FROM company_fobs WHERE id = p_host;
++   IF NOT FOUND THEN RAISE EXCEPTION 'Public Maintenance Bay not available here'; END IF;
++   -- kolejność blokad: obie firmy rosnąco po id (brak deadlocka przy wzajemnych przeglądach), potem samolot, potem FBO gospodarza
++   PERFORM 1 FROM companies WHERE id IN (a.company_id, host.company_id) ORDER BY id FOR UPDATE;
++   SELECT * INTO host FROM company_fobs WHERE id = p_host FOR SHARE;
++   SELECT * INTO oc FROM companies WHERE id = host.company_id;
++ ELSE
++   PERFORM 1 FROM companies WHERE id = a.company_id FOR UPDATE;
++ END IF;
++ SELECT * INTO a FROM fleet_aircraft WHERE id = p_aircraft FOR UPDATE;
++ SELECT * INTO gc FROM companies WHERE id = a.company_id;
++ IF a.status <> 'AVAILABLE' THEN RAISE EXCEPTION 'Aircraft must be on the ground and idle'; END IF;
++
++ h := CASE p_kind WHEN 'A' THEN a.hours_since_a_check WHEN 'C' THEN a.hours_since_c_check WHEN 'D' THEN a.hours_since_d_check END;
++ IF p_kind = 'MECHANIC' THEN
++   IF a.maintenance_status = 'OPERATIONAL' THEN RAISE EXCEPTION 'No open defect to repair'; END IF;
++ ELSIF h = 0 AND a.maintenance_status = 'OPERATIONAL' THEN
++   RAISE EXCEPTION '%-Check was just completed: fly some hours before the next one', p_kind;
++ END IF;
++
++ q := mx_aircraft_quote(a, p_kind, p_host);
++ IF NOT (q->>'available')::boolean THEN RAISE EXCEPTION '%-Check needs airport level % (here %)', p_kind, q->>'required_level', q->>'airport_level'; END IF;
++ cost := (q->>'cost')::numeric;
++ IF company_balance(a.company_id) < cost THEN RAISE EXCEPTION 'Insufficient Smooth Coins'; END IF;
++ label := CASE p_kind WHEN 'MECHANIC' THEN 'Fly-in Mechanic repair' ELSE p_kind || '-Check' END;
++ desc_ := label || ' – ' || a.registration || ' at ' || a.location_icao
++          || CASE WHEN p_host IS NOT NULL THEN ' (guest bay · ' || oc.name || ')' WHEN (q->>'fbo_bay')::boolean THEN ' (FBO Maintenance Bay)' ELSE '' END
++          || CASE WHEN (q->>'surcharge_pct')::numeric > 0 THEN ' · overdue +' || round((q->>'surcharge_pct')::numeric * 100) || '%' ELSE '' END;
++ IF cost > 0 THEN
++   PERFORM company_post(a.company_id, 'MAINTENANCE', 'MAINTENANCE_EXPENSE', 'COMPANY_CASH', -cost, desc_, a.registration,
++                        'mx:' || a.id || ':' || p_kind || ':' || a.mx_seq);
++ END IF;
++
++ IF p_host IS NOT NULL THEN
++   k := lower(p_kind);
++   iv := mx_cfg('maintenance_' || k || '_check_interval_hours', CASE p_kind WHEN 'A' THEN 100 WHEN 'C' THEN 600 ELSE 2400 END);
++   IF oc.user_id <> gc.user_id AND h >= mx_cfg('mx_guest_min_due_pct', 0.5) * iv THEN
++     share := round(cost * mx_cfg('mx_guest_owner_share', 0.2), 2);
++     SELECT coalesce(sum(commission), 0) INTO used_fob  FROM fbo_guest_revenue WHERE fob_id = host.id AND created_at > now() - interval '7 days';
++     SELECT coalesce(sum(commission), 0) INTO used_pair FROM fbo_guest_revenue
++      WHERE owner_user_id = oc.user_id AND guest_user_id = gc.user_id AND created_at > now() - interval '7 days';
++     share := greatest(0, least(share, mx_cfg('mx_guest_weekly_cap_per_fbo', 150000) - used_fob, mx_cfg('mx_guest_weekly_cap_per_pair', 60000) - used_pair));
++   END IF;
++   INSERT INTO fbo_guest_revenue(fob_id, owner_company_id, owner_user_id, guest_company_id, guest_user_id, aircraft_id, check_kind,
++                                 base_amount, commission, sink_amount, ref)
++   VALUES (host.id, oc.id, oc.user_id, gc.id, gc.user_id, a.id, p_kind, cost, share, cost - share, 'mx_guest:' || a.id || ':' || p_kind || ':' || a.mx_seq);
++   IF share > 0 THEN
++     -- company_balance() only sees the caller's own company, so the host is posted as its owner (same pattern as coop_post, CR-32)
++     old_claims := act_as(oc.user_id);
++     PERFORM company_post(oc.id, 'FBO_GUEST_REVENUE', 'COMPANY_CASH', 'FBO_REVENUE', share,
++                          'Guest ' || label || ' – ' || a.registration || ' at ' || host.airport_icao, a.registration,
++                          'mx_guest:' || a.id || ':' || p_kind || ':' || a.mx_seq);
++     PERFORM set_config('request.jwt.claims', old_claims, true);
++   END IF;
++ END IF;
++
++ UPDATE fleet_aircraft SET maintenance_status = 'OPERATIONAL', defect_hours = 0, mx_seq = mx_seq + 1,
++  reliability_pct = CASE p_kind WHEN 'A' THEN least(100, reliability_pct + 10) WHEN 'C' THEN greatest(reliability_pct, 95) WHEN 'D' THEN 100 ELSE greatest(reliability_pct, 50) END,
++  hours_since_a_check = CASE WHEN p_kind IN ('A','C','D') THEN 0 ELSE hours_since_a_check END,
++  hours_since_c_check = CASE WHEN p_kind IN ('C','D') THEN 0 ELSE hours_since_c_check END,
++  hours_since_d_check = CASE WHEN p_kind = 'D' THEN 0 ELSE hours_since_d_check END
++ WHERE id = a.id;
++ RETURN q || jsonb_build_object('owner_share', share);
++END $$;
++REVOKE ALL ON FUNCTION public.mx_perform(uuid, text, uuid) FROM PUBLIC, anon, authenticated;
++GRANT EXECUTE ON FUNCTION public.mx_perform(uuid, text, uuid) TO service_role;
++
++CREATE OR REPLACE FUNCTION public.perform_maintenance(p_aircraft uuid, p_kind text) RETURNS jsonb
++LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$ SELECT mx_perform(p_aircraft, p_kind, NULL) $$;
++REVOKE ALL ON FUNCTION public.perform_maintenance(uuid, text) FROM PUBLIC, anon;
++GRANT EXECUTE ON FUNCTION public.perform_maintenance(uuid, text) TO authenticated, service_role;
++
++CREATE OR REPLACE FUNCTION public.perform_maintenance_guest(p_aircraft uuid, p_kind text, p_host_fob uuid) RETURNS jsonb
++LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
++  SELECT CASE WHEN p_host_fob IS NULL THEN NULL ELSE mx_perform(p_aircraft, p_kind, p_host_fob) END $$;
++REVOKE ALL ON FUNCTION public.perform_maintenance_guest(uuid, text, uuid) FROM PUBLIC, anon;
++GRANT EXECUTE ON FUNCTION public.perform_maintenance_guest(uuid, text, uuid) TO authenticated, service_role;
++
++-- 6) Dispatch: GROUNDED = tylko pusty ferry (reguła MAJOR_DEFECT z 0090 bez zmian) ----------------------------------------------
++CREATE OR REPLACE FUNCTION public.enforce_maintenance_dispatch() RETURNS trigger
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
++DECLARE a fleet_aircraft%ROWTYPE; o jsonb; payload boolean;
++BEGIN
++ SELECT * INTO a FROM fleet_aircraft WHERE id = NEW.aircraft_id;
++ IF NOT FOUND THEN RETURN NEW; END IF;
++ IF a.maintenance_status = 'AOG' THEN RAISE EXCEPTION 'Aircraft is AOG — repair it (local check or Fly-in Mechanic) before dispatch'; END IF;
++ payload := coalesce(NEW.passengers, 0) > 0 OR coalesce((NEW.estimate->>'cargo_kg')::numeric, 0) > 0;
++ IF a.maintenance_status = 'MAJOR_DEFECT' AND payload THEN
++  RAISE EXCEPTION 'Major defect — only an empty ferry flight to a maintenance airport is allowed'; END IF;
++ IF payload AND a.ownership <> 'RENTAL' THEN   /*CR54:grounded*/
++  o := mx_overdue_state(a);
++  IF (o->>'grounded')::boolean THEN
++   RAISE EXCEPTION '%-Check overdue by % FH — ferry permit only (empty flight to a maintenance airport)', o->>'grounded_kind', o->(o->>'grounded_kind')->>'over'; END IF;
++ END IF;
++ RETURN NEW;
++END $$;
++REVOKE ALL ON FUNCTION public.enforce_maintenance_dispatch() FROM PUBLIC, anon, authenticated;
++GRANT EXECUTE ON FUNCTION public.enforce_maintenance_dispatch() TO service_role;
++
++-- 7) Zwrot leasingu i sprzedaż brokerowi ------------------------------------------------------------------------------------------
++CREATE OR REPLACE FUNCTION public.mx_overdue_catalog_cost(a fleet_aircraft, p_kind text) RETURNS numeric
++LANGUAGE sql STABLE SET search_path = public AS $$
++  SELECT CASE p_kind WHEN 'A' THEN mx_tier_cost('maintenance_a_check_by_tier', t.tier)
++                     WHEN 'C' THEN mx_tier_cost('maintenance_c_check_by_tier', t.tier)
++                     WHEN 'D' THEN mx_tier_cost('maintenance_d_check_by_tier', t.tier) END
++    FROM aircraft_types t WHERE t.id = a.aircraft_type_id $$;
++
++CREATE OR REPLACE FUNCTION public.lease_return_charge(f fleet_aircraft) RETURNS jsonb
++LANGUAGE plpgsql STABLE SET search_path = public AS $$
++DECLARE o jsonb; kind text; overdue numeric := 0; reserve numeric := 0; ic numeric; id_ numeric; rp numeric := mx_cfg('lease_return_mx_reserve_pct', 0);
++BEGIN
++  IF f.ownership <> 'LEASED' OR NOT mx_overdue_active() THEN
++    RETURN jsonb_build_object('amount', 0, 'overdue_kind', NULL::text, 'overdue_amount', 0, 'reserve_amount', 0);
++  END IF;
++  o := mx_overdue_state(f);
++  IF (o->>'overdue')::boolean THEN
++    kind := o->>'required';
++    overdue := round(mx_overdue_catalog_cost(f, kind) * (1 + mx_cfg('lease_return_mx_admin_pct', 0.5)), 2);
++  END IF;
++  IF rp > 0 THEN
++    ic := mx_cfg('maintenance_c_check_interval_hours', 600); id_ := mx_cfg('maintenance_d_check_interval_hours', 2400);
++    reserve := round(rp * (least(1, f.hours_since_c_check / ic) * mx_overdue_catalog_cost(f, 'C')
++                         + least(1, f.hours_since_d_check / id_) * mx_overdue_catalog_cost(f, 'D')), 2);
++  END IF;
++  RETURN jsonb_build_object('amount', overdue + reserve, 'overdue_kind', kind, 'overdue_amount', overdue, 'reserve_amount', reserve);
++END $$;
++REVOKE ALL ON FUNCTION public.lease_return_charge(fleet_aircraft) FROM PUBLIC, anon, authenticated;
++GRANT EXECUTE ON FUNCTION public.lease_return_charge(fleet_aircraft) TO service_role;
++
++CREATE OR REPLACE FUNCTION pg_temp.cr54_patch(p_fn text, p_marker text, p_old text, p_new text) RETURNS void
++LANGUAGE plpgsql AS $$
++DECLARE d text;
++BEGIN
++  d := pg_get_functiondef(p_fn::regprocedure);
++  IF position('/*CR54:' || p_marker || '*/' IN d) > 0 THEN RETURN; END IF;
++  IF position(p_old IN d) = 0 THEN RAISE EXCEPTION 'CR54: anchor % not found in %', p_marker, p_fn; END IF;
++  IF position(p_old IN substr(d, position(p_old IN d) + length(p_old))) > 0 THEN RAISE EXCEPTION 'CR54: anchor % is not unique in %', p_marker, p_fn; END IF;
++  EXECUTE replace(d, p_old, p_new || '/*CR54:' || p_marker || '*/');
++END $$;
++
++-- 7a) Zwrot po wygaśnięciu umowy
++SELECT pg_temp.cr54_patch('public.manage_lease(uuid,text,integer)', 'return',
++  $a$    UPDATE fleet_aircraft SET returned_at = now(), status = 'RETURNED' WHERE id = f.id;$a$,
++  $a$    IF (lease_return_charge(f)->>'amount')::numeric > 0 THEN
++      PERFORM company_post(c.id, 'LEASE_RETURN_CONDITION', 'LESSOR_REVENUE', 'COMPANY_CASH', -(lease_return_charge(f)->>'amount')::numeric,
++        'Lessor return condition – ' || f.registration || ' (' || coalesce(lease_return_charge(f)->>'overdue_kind', 'reserves') || ')', f.registration, 'lease_return_mx:' || f.id);
++    END IF;
++    UPDATE fleet_aircraft SET returned_at = now(), status = 'RETURNED' WHERE id = f.id;$a$);
++-- 7b) Wcześniejsze zakończenie: wykonanie i wycena
++SELECT pg_temp.cr54_patch('public.terminate_lease_early(uuid)', 'terminate',
++  $a$ IF rent > 0 THEN$a$,
++  $a$ IF (lease_return_charge(f)->>'amount')::numeric > 0 THEN
++   PERFORM company_post(c,'LEASE_RETURN_CONDITION','LESSOR_REVENUE','COMPANY_CASH',-(lease_return_charge(f)->>'amount')::numeric,
++     'Lessor return condition – '||f.registration||' ('||coalesce(lease_return_charge(f)->>'overdue_kind','reserves')||')',f.registration,'lease_return_mx:'||f.id);
++ END IF;
++ IF rent > 0 THEN$a$);
++SELECT pg_temp.cr54_patch('public.lease_termination_quote(uuid)', 'quote',
++  $a$'net_refund',f.lease_deposit-fee+rent_refund,'balance_before',bal,'balance_after',bal+f.lease_deposit-fee+rent_refund);$a$,
++  $a$'return_condition',(lease_return_charge(f)->>'amount')::numeric,'return_condition_detail',lease_return_charge(f),
++   'net_refund',f.lease_deposit-fee+rent_refund-(lease_return_charge(f)->>'amount')::numeric,'balance_before',bal,
++   'balance_after',bal+f.lease_deposit-fee+rent_refund-(lease_return_charge(f)->>'amount')::numeric);$a$);
++
++-- 7c) Broker (OWNED): potrącenie za zaległy przegląd; LEASED: informacja 'return_condition' dla panelu własności
++CREATE OR REPLACE FUNCTION public.cr48_ownership_terms_for(f fleet_aircraft) RETURNS jsonb
++LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
++DECLARE t aircraft_types%ROWTYPE; market numeric; book numeric; factor numeric; c_ok boolean; d_ok boolean;
++        eligible timestamptz; blocked text; offer numeric; ded numeric := 0; dkind text; o jsonb;
++BEGIN
++  SELECT * INTO t FROM aircraft_types WHERE id = f.aircraft_type_id;
++  IF f.ownership <> 'OWNED' THEN
++    RETURN jsonb_build_object('ownership', f.ownership,
++      'lease_hull_insurance_pct', CASE WHEN f.ownership = 'LEASED' THEN economy_number_or('lease_hull_insurance_pct', 0.04) ELSE 0 END,
++      'bay_discount', CASE WHEN f.ownership = 'LEASED' THEN economy_number_or('maintenance_fbo_bay_discount_leased', 0.15) ELSE 0 END,
++      'return_condition', CASE WHEN f.ownership = 'LEASED' THEN lease_return_charge(f) END);
++  END IF;
++  market := depreciated_value(t.purchase_price, f.airframe_hours);
++  book := aircraft_book_value(f.purchase_price, t.purchase_price, f.airframe_hours, f.acquired_hours);
++  c_ok := f.hours_since_c_check < economy_number_or('maintenance_c_check_interval_hours', 600);
++  d_ok := f.hours_since_d_check < economy_number_or('maintenance_d_check_interval_hours', 2400);
++  factor := least(economy_number_or('owned_broker_buyback_max_pct', 0.95),
++                  economy_number_or('owned_broker_buyback_pct', 0.90)
++                  + CASE WHEN c_ok THEN economy_number_or('owned_broker_buyback_c_check_bonus', 0.03) ELSE 0 END
++                  + CASE WHEN d_ok THEN economy_number_or('owned_broker_buyback_d_check_bonus', 0.02) ELSE 0 END);
++  eligible := coalesce(f.acquired_at, f.leased_at, now())
++              + make_interval(days => economy_number_or('owned_broker_buyback_cooldown_days', 14)::int);
++  offer := round(least(market, book) * factor, 2);
++  IF mx_overdue_active() THEN   /*CR54:broker*/
++    o := mx_overdue_state(f);
++    IF (o->>'overdue')::boolean THEN
++      dkind := o->>'required';
++      ded := round(mx_overdue_catalog_cost(f, dkind) * (1 + mx_cfg('broker_overdue_mx_pct', 0.5)), 2);
++    END IF;
++  END IF;
++  blocked := CASE
++    WHEN f.returned_at IS NOT NULL THEN 'Aircraft is no longer in the fleet'
++    WHEN (SELECT is_personal FROM companies WHERE id = f.company_id) THEN 'Personal aircraft are sold on the Used Market'
++    WHEN now() < eligible THEN 'Broker buyback opens ' || to_char(eligible AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC'
++    WHEN f.status <> 'AVAILABLE' THEN 'Aircraft must be available (not flying, diverted or listed for sale)'
++    WHEN f.maintenance_status IN ('AOG', 'MAJOR_DEFECT') THEN 'Repair the aircraft before selling it'
++    WHEN f.reserved_until IS NOT NULL AND f.reserved_until > now() THEN 'Aircraft is reserved by a pilot'
++    WHEN EXISTS (SELECT 1 FROM flights WHERE aircraft_id = f.id AND status IN ('DISPATCHED', 'EN_ROUTE', 'DIVERTED')) THEN 'Complete or cancel the active flight first'
++    WHEN ded > 0 AND offer - ded <= 0 THEN 'The overdue ' || dkind || '-check deduction exceeds the offer: service the aircraft first'
++  END;
++  RETURN jsonb_build_object('ownership', 'OWNED',
++    'market_value', market, 'book_value', book, 'acquired_at', f.acquired_at,
++    'buyback_factor', factor, 'c_check_current', c_ok, 'd_check_current', d_ok,
++    'buyback_payout', greatest(0, offer - ded), 'buyback_offer_before_deductions', offer,
++    'overdue_deduction', ded, 'overdue_kind', dkind,
++    'buyback_eligible_at', eligible, 'buyback_blocked', blocked,
++    'retrofit_at', f.retrofit_at, 'retrofit_cost', aircraft_retrofit_cost(t.id),
++    'retrofit_fuel_discount', economy_number_or('owned_retrofit_fuel_discount', 0.04),
++    'bay_discount', economy_number_or('maintenance_fbo_bay_discount_owned', economy_number_or('maintenance_fbo_bay_discount', 0.35)),
++    'nickname', f.nickname);
++END $$;
++
++-- 8) Upgrade baya do L2 (publiczny) + przychód od gości ---------------------------------------------------------------------------
++CREATE OR REPLACE FUNCTION public.upgrade_fob_module(p_base uuid, p_module text) RETURNS jsonb
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
++DECLARE c companies%ROWTYPE; b company_fobs%ROWTYPE; cost numeric := mx_cfg('fob_maintenance_l2_setup', 140000); bal numeric;
++BEGIN
++  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
++  SELECT * INTO c FROM companies WHERE user_id = auth.uid() AND NOT is_personal FOR UPDATE;
++  IF NOT FOUND THEN RAISE EXCEPTION 'No company'; END IF;
++  PERFORM process_due_obligations(); PERFORM assert_company_investment();
++  IF p_module IS DISTINCT FROM 'maintenance' THEN RAISE EXCEPTION 'Only the Maintenance Bay has an L2 upgrade'; END IF;
++  SELECT * INTO b FROM company_fobs WHERE id = p_base AND company_id = c.id AND closed_at IS NULL FOR UPDATE;
++  IF NOT FOUND THEN RAISE EXCEPTION 'Base not found'; END IF;
++  IF b.decommission_requested_at IS NOT NULL THEN RAISE EXCEPTION 'This base is being decommissioned'; END IF;
++  IF NOT b.has_maintenance_bay THEN RAISE EXCEPTION 'Install the Maintenance Bay first'; END IF;
++  IF b.maintenance_level >= 2 THEN RAISE EXCEPTION 'Maintenance Bay is already L2'; END IF;
++  IF company_balance(c.id) < cost THEN RAISE EXCEPTION 'Insufficient Smooth Coins'; END IF;
++  bal := company_post(c.id, 'FOB_MODULE_UPGRADE', 'FOB_EXPENSE', 'COMPANY_CASH', -cost,
++                      'Maintenance Bay L2 (public) · ' || b.airport_icao, b.id::text, 'fob_upgrade:' || b.id || ':maintenance:2');
++  UPDATE company_fobs SET maintenance_level = 2 WHERE id = b.id;
++  RETURN jsonb_build_object('fob_id', b.id, 'level', 2, 'cost', cost, 'balance_after', bal);
++END $$;
++REVOKE ALL ON FUNCTION public.upgrade_fob_module(uuid, text) FROM PUBLIC, anon;
++GRANT EXECUTE ON FUNCTION public.upgrade_fob_module(uuid, text) TO authenticated, service_role;
++
++CREATE OR REPLACE FUNCTION public.fbo_guest_revenue_summary(p_base uuid) RETURNS jsonb
++LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
++DECLARE b company_fobs%ROWTYPE;
++BEGIN
++  SELECT f.* INTO b FROM company_fobs f JOIN companies c ON c.id = f.company_id WHERE f.id = p_base AND c.user_id = auth.uid();
++  IF NOT FOUND THEN RAISE EXCEPTION 'Base not found'; END IF;
++  RETURN jsonb_build_object('fob_id', b.id, 'level', b.maintenance_level, 'public', mx_bay_is_public(b),
++    'share_pct', mx_cfg('mx_guest_owner_share', 0.2), 'weekly_cap', mx_cfg('mx_guest_weekly_cap_per_fbo', 150000),
++    'd7',  (SELECT jsonb_build_object('checks', count(*), 'commission', coalesce(sum(commission), 0)) FROM fbo_guest_revenue WHERE fob_id = b.id AND created_at > now() - interval '7 days'),
++    'd30', (SELECT jsonb_build_object('checks', count(*), 'commission', coalesce(sum(commission), 0)) FROM fbo_guest_revenue WHERE fob_id = b.id AND created_at > now() - interval '30 days'));
++END $$;
++REVOKE ALL ON FUNCTION public.fbo_guest_revenue_summary(uuid) FROM PUBLIC, anon;
++GRANT EXECUTE ON FUNCTION public.fbo_guest_revenue_summary(uuid) TO authenticated, service_role;
++
++-- 9) maintenance_plan (0137) + strefy przekroczenia i publiczne baye gości przy HERE / NEXT ---------------------------------------
++CREATE OR REPLACE FUNCTION public.maintenance_plan(p_aircraft uuid)
++RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
++DECLARE
++  a fleet_aircraft%ROWTYPE; t aircraft_types%ROWTYPE; c companies%ROWTYPE; nf flights%ROWTYPE;
++  ia numeric := mx_cfg('maintenance_a_check_interval_hours', 100);
++  ic numeric := mx_cfg('maintenance_c_check_interval_hours', 600);
++  id_ numeric := mx_cfg('maintenance_d_check_interval_hours', 2400);
++  wh numeric := mx_cfg('maintenance_due_warn_hours', 5);
++  wp numeric := mx_cfg('maintenance_due_warn_pct', 0.05);
++  ra numeric; rc numeric; rd numeric; wa numeric; wc numeric; wd numeric;
++  kind text; rem numeric; leg numeric := 0; places jsonb := '[]'::jsonb; r record; sur numeric := 0; gb jsonb;
++BEGIN
++  SELECT f.* INTO a FROM fleet_aircraft f JOIN companies co ON co.id = f.company_id
++   WHERE f.id = p_aircraft AND co.user_id = auth.uid() AND f.returned_at IS NULL;
++  IF NOT FOUND THEN RAISE EXCEPTION 'Aircraft not found'; END IF;
++  IF a.ownership = 'RENTAL' THEN RAISE EXCEPTION 'Spot Rental aircraft are maintained by the rental operator'; END IF;
++  SELECT * INTO t FROM aircraft_types WHERE id = a.aircraft_type_id;
++  SELECT * INTO c FROM companies WHERE id = a.company_id;
++  SELECT * INTO nf FROM flights WHERE aircraft_id = a.id AND status IN ('DISPATCHED', 'EN_ROUTE')
++   ORDER BY created_at DESC LIMIT 1;
++  IF FOUND THEN leg := greatest(0, coalesce(nf.estimated_minutes, 0) / 60.0); END IF;
++
++  ra := ia - a.hours_since_a_check; rc := ic - a.hours_since_c_check; rd := id_ - a.hours_since_d_check;
++  wa := greatest(wh, ia * wp); wc := greatest(wh, ic * wp); wd := greatest(wh, id_ * wp);
++  kind := CASE WHEN rd - leg <= wd THEN 'D' WHEN rc - leg <= wc THEN 'C' WHEN ra - leg <= wa THEN 'A'
++               WHEN a.maintenance_status <> 'OPERATIONAL' THEN 'A' END;
++  rem := CASE kind WHEN 'D' THEN rd WHEN 'C' THEN rc WHEN 'A' THEN ra END;
++  IF kind IS NOT NULL THEN sur := mx_overdue_surcharge(a, kind); END IF;
++
++  FOR r IN
++    WITH p(icao, role, ord) AS (
++      SELECT a.location_icao, 'HERE', 1
++      UNION ALL SELECT nf.destination_icao, 'NEXT', 2 WHERE nf.id IS NOT NULL AND nf.destination_icao IS DISTINCT FROM a.location_icao
++      UNION ALL SELECT c.home_base_icao, 'HQ', 3 WHERE c.home_base_icao IS NOT NULL
++      UNION ALL SELECT * FROM (SELECT b.airport_icao, 'FBO', 4 FROM company_fobs b
++                 WHERE b.company_id = a.company_id AND b.closed_at IS NULL
++                   AND (b.decommission_effective_at IS NULL OR b.decommission_effective_at > now())
++                 ORDER BY b.has_maintenance_bay DESC, b.created_at LIMIT 10) f)
++    SELECT p.icao, array_agg(p.role ORDER BY p.ord) AS roles, min(p.ord) AS ord, ap.name
++      FROM p LEFT JOIN airports ap ON ap.icao = p.icao
++     WHERE p.icao IS NOT NULL GROUP BY p.icao, ap.name ORDER BY min(p.ord), p.icao
++  LOOP
++    gb := NULL;
++    IF kind IS NOT NULL AND (r.roles && ARRAY['HERE', 'NEXT']) THEN
++      SELECT jsonb_agg(jsonb_build_object('fob_id', pb.fob_id, 'company', pb.company_name,
++               'quote', mx_quote_ex(a.company_id, a.ownership, t.tier, kind, r.icao, sur, pb.fob_id)) ORDER BY pb.company_name)
++        FROM mx_public_bays(r.icao, a.company_id) pb INTO gb;
++    END IF;
++    places := places || jsonb_build_array(jsonb_build_object('icao', r.icao, 'name', r.name, 'roles', to_jsonb(r.roles),
++      'quote', CASE WHEN kind IS NULL THEN NULL ELSE mx_quote_ex(a.company_id, a.ownership, t.tier, kind, r.icao, sur, NULL) END,
++      'mechanic', CASE WHEN a.maintenance_status <> 'OPERATIONAL' AND 'HERE' = ANY(r.roles)
++                       THEN mx_quote_ex(a.company_id, a.ownership, t.tier, 'MECHANIC', r.icao, 0, NULL) END,
++      'guest_bays', gb));
++  END LOOP;
++
++  RETURN jsonb_build_object(
++    'aircraft_id', a.id, 'registration', a.registration, 'type', t.id, 'tier', t.tier, 'ownership', a.ownership,
++    'status', a.status, 'maintenance_status', a.maintenance_status, 'location_icao', a.location_icao,
++    'next_icao', nf.destination_icao, 'leg_hours', round(leg, 1),
++    'remaining', jsonb_build_object('A', round(ra, 1), 'C', round(rc, 1), 'D', round(rd, 1)),
++    'warn', jsonb_build_object('A', round(wa, 1), 'C', round(wc, 1), 'D', round(wd, 1)),
++    'due_kind', kind, 'due_remaining', round(rem, 1),
++    'due_remaining_after_leg', CASE WHEN rem IS NULL THEN NULL ELSE round(rem - leg, 1) END,
++    'overdue', mx_overdue_state(a), 'enforce_from', to_timestamp(mx_cfg('mx_overdue_enforce_from', 0)),
++    'places', places);
++END $$;
++REVOKE ALL ON FUNCTION public.maintenance_plan(uuid) FROM PUBLIC, anon;
++GRANT EXECUTE ON FUNCTION public.maintenance_plan(uuid) TO authenticated, service_role;
++
++COMMIT;
++
++-- Post-check (tylko odczyt). Oczekiwane: patched = 3 (manage_lease, terminate_lease_early, lease_termination_quote), two_arg_ok = true,
++-- helpers_private = true, enforce_from w przyszłości tylko do końca amnestii.
++-- SELECT (SELECT count(*) FROM pg_proc WHERE pg_get_functiondef(oid) LIKE '%/*CR54:%' AND proname IN ('manage_lease','terminate_lease_early','lease_termination_quote')) AS patched,
++--        has_function_privilege('authenticated','public.perform_maintenance(uuid,text)','execute') AS two_arg_ok,
++--        NOT has_function_privilege('authenticated','public.mx_perform(uuid,text,uuid)','execute') AS helpers_private,
++--        to_timestamp((SELECT (value#>>'{}')::numeric FROM economy_config WHERE key='mx_overdue_enforce_from')) AS enforce_from;
+diff --git a/roadmap.md b/roadmap.md
+index 5324e7e..73c01b4 100644
+--- a/roadmap.md
++++ b/roadmap.md
+@@ -507,3 +507,12 @@
+ - [x] MaintenancePanel text: bay discount 35 % owned / 15 % leased (was a flat 35 %).
+ - [x] Local PostgreSQL 16 with all migrations to 0136: 39/39 (3× replay, maintenance_quote identical before/after on 7 aircraft × 4 kinds and 8 airports, discount paths, replay of 0127/0129 after 0137, plan rules C>A / D window / defect → A + mechanic / overdue / leg projection / places and roles, RENTAL and foreign aircraft refused, permissions, read-only, perform_maintenance charges the quote). `tsc --noEmit` clean, Vitest 901/901 (6 new), `vite build` OK, headless-Chrome render of the tag, popover and lamp with seeded caches.
+ - [ ] 0137 on PROD + signed-in visual check.
++
++## CR-54 — Overdue MRO penalty (A/C/D) + paid checks for guests at public Maintenance Bays
++- [x] Decisions (Maciek, 2026-12-11): D1 GROUNDED = empty ferry only (C and D alike); D2 grace = max(10 FH, 5 % of the interval) → A 10 / C 30 / D 120 FH; D3 pro-rata lease-return reserves OFF, overdue return penalty ON (highest overdue × 1.5); D4 surcharge +25 % OVERDUE / +50 % GROUNDED, lessor return and broker deduction × 1.5; D5 bay owner share 20 % (80 % sink); D6 paid L2 upgrade 140 000 SC (public bay); D7 no guest discount (benefit = +1 airport level); D8 7-day amnesty; D9 one migration. FH are per airframe and persistent (renew / buyout keep the row); `sign_lease` always creates a new airframe (0 FH). Tiny tester group → every threshold is an `economy_config` slider.
++- [x] `docs/sql/0138_cr54_mro_overdue_guest_bay.sql` (manual, replayable; requires 0137): zones OK → OVERDUE → GROUNDED per counter; `enforce_maintenance_dispatch` refuses PAX/cargo when GROUNDED (ferry, AOG/MAJOR_DEFECT rules intact); gate `mx_overdue_enforce_from` = first apply + 7 d; surcharge by the zone of the performed check's own counter (MECHANIC none); `perform_maintenance_guest(aircraft, kind, host_fob)`; host bay must be public (L2, bay installed, open, host not on vacation/decommission, host ≠ guest company); owner share via `act_as` (coop_post pattern) only when owner user ≠ guest user, hours ≥ 50 % of interval and within weekly caps (absolute 150 000 per FBO, 60 000 per player pair, rolling 7 d); table `fbo_guest_revenue` (RLS, no grants); idempotency `fleet_aircraft.mx_seq` + ledger key `mx:<aircraft>:<kind>:<seq>`; `upgrade_fob_module(base,'maintenance')`; `fbo_guest_revenue_summary`; lease return / early termination / broker buyback deductions; `maintenance_plan` extended (overdue, guest_bays).
++- [x] Behaviour change: an immediately repeated check on a 0-hour counter is rejected ("just completed") and MECHANIC on a healthy aircraft is rejected — repeated A-checks no longer pump reliability.
++- [x] Frontend: zone badge + surcharge in MaintenancePanel / MaintenanceTag, dispatch blocked unless ferry, `MaintenanceBayL2.tsx` on /bases (lazy guest revenue summary, staleTime 5 min, no polling), lease return / termination dialogs and OwnershipPanel show the return condition; `getBases` tolerates a missing `maintenance_level` column (level 1) until 0138 runs.
++- [x] Local PostgreSQL 16 with all migrations to 0137: 106/106 (replay, quote parity during amnesty, zone boundaries, guest flow, caps, 24 crossing guest services without deadlock, 4 parallel clicks = 1 service, ledger chain intact, replay of 0127/0129/0137 then 0138). Vitest maintenance tests 16/16, tsc clean (except pre-existing test-lib typing), vite build OK. Found and fixed: cross-company posting needs `act_as`, otherwise the host's `balance_after` resets.
++- [ ] 0138 on PROD + visual check; replaying 0127 or 0137 requires re-running 0138.
++- [ ] Deferred: CR-35 registry `mx` flag semantics; C/D status on used-market listings.
+diff --git a/src/components/game/AircraftDetails.tsx b/src/components/game/AircraftDetails.tsx
+index 6de4fb6..6a4c9c9 100644
+--- a/src/components/game/AircraftDetails.tsx
++++ b/src/components/game/AircraftDetails.tsx
+@@ -99,7 +99,7 @@ export function AircraftDetails({ aircraft, registration, renewalDiscount, baseR
+             <div className="flex justify-between font-semibold"><span>Cash due</span><span className="text-primary">{formatCr(Number(buyout.cash_due))}</span></div>
+             {confirmBuyout ? <div className="flex gap-2 pt-2"><Button disabled={busy} onClick={() => manage('buyout')}>Confirm buyout</Button><Button variant="outline" onClick={() => setConfirmBuyout(false)}>Cancel</Button></div> : <Button variant="outline" disabled={busy} onClick={() => setConfirmBuyout(true)} className="mt-2 w-full border-amber/60 text-amber">Buy out aircraft</Button>}
+           </div>}
+-          {confirmReturn ? <div className="space-y-2"><p className="text-sm">Return this aircraft and release {formatCr(Number(f.deposit))}?</p><div className="flex gap-2"><Button variant="destructive" disabled={busy} onClick={() => manage('return')}>Confirm return</Button><Button variant="outline" onClick={() => setConfirmReturn(false)}>Keep aircraft</Button></div></div> : <Button variant="outline" disabled={busy} onClick={() => setConfirmReturn(true)} className="w-full">Return aircraft & recover deposit</Button>}
++          {confirmReturn ? <div className="space-y-2"><p className="text-sm">Return this aircraft and release {formatCr(Number(f.deposit))}?</p>{Number(f.ownership_terms?.return_condition?.amount ?? 0) > 0 && <p className="text-xs text-destructive">Lessor return condition: overdue {f.ownership_terms?.return_condition?.overdue_kind}-check — {formatCr(Number(f.ownership_terms?.return_condition?.amount))} will be deducted.</p>}<div className="flex gap-2"><Button variant="destructive" disabled={busy} onClick={() => manage('return')}>Confirm return</Button><Button variant="outline" onClick={() => setConfirmReturn(false)}>Keep aircraft</Button></div></div> : <Button variant="outline" disabled={busy} onClick={() => setConfirmReturn(true)} className="w-full">Return aircraft & recover deposit</Button>}
+         </div> : <div className="space-y-3 border-t border-border pt-4"><p className="text-xs text-muted-foreground">Weekly rate: {formatCr(Number(f.weekly_rate))} · Full deposit return or renewal available at expiry</p>{f.ownership_terms && <p className="text-xs text-muted-foreground">Lessor terms: hull insurance {Math.round(Number(f.ownership_terms.lease_hull_insurance_pct ?? 0) * 100)}% of flight revenue · Maintenance Bay discount {Math.round(Number(f.ownership_terms.bay_discount) * 100)}% (owned aircraft get more)</p>}<Button variant="outline" className="w-full" disabled={busy} onClick={() => void prepareTermination()}>Terminate Lease Early</Button></div>}
+       </>}
+     </DialogContent> :
+@@ -111,6 +111,7 @@ export function AircraftDetails({ aircraft, registration, renewalDiscount, baseR
+           <div className="flex justify-between gap-4"><dt>Termination fee ({(termination.penalty_rate * 100).toFixed(0)}%)</dt><dd className="shrink-0 text-destructive">−{formatCr(termination.penalty)}</dd></div>
+           <div className="flex justify-between gap-4"><dt>Deposit refund</dt><dd className="shrink-0 text-primary">+{formatCr(termination.refund)}</dd></div>
+           {Number(termination.rent_refund ?? 0) > 0 && <div className="flex justify-between gap-4"><dt>Unused rent refund ({termination.remaining_days} {termination.remaining_days === 1 ? 'day' : 'days'} of 7)</dt><dd className="shrink-0 text-primary">+{formatCr(Number(termination.rent_refund))}</dd></div>}
++          {Number(termination.return_condition ?? 0) > 0 && <div className="flex justify-between gap-4"><dt>Lessor return condition (overdue MRO)</dt><dd className="shrink-0 text-destructive">−{formatCr(Number(termination.return_condition))}</dd></div>}
+           <div className="flex justify-between gap-4"><dt>Current balance</dt><dd className="shrink-0">{formatCr(termination.balance_before)}</dd></div>
+           <div className="flex justify-between gap-4 border-t border-border pt-3 font-semibold"><dt>Balance after termination</dt><dd className="shrink-0 text-primary">{formatCr(termination.balance_after)}</dd></div>
+         </dl><p className="text-xs text-muted-foreground">Due obligations are included. Final balance reflects any new obligations due at confirmation.</p></>}
+diff --git a/src/components/game/MaintenanceBayL2.tsx b/src/components/game/MaintenanceBayL2.tsx
+new file mode 100644
+index 0000000..a7900df
+--- /dev/null
++++ b/src/components/game/MaintenanceBayL2.tsx
+@@ -0,0 +1,43 @@
++import { useState } from "react";
++import { useQuery, useQueryClient } from "@tanstack/react-query";
++import { useServerFn } from "@tanstack/react-start";
++import { toast } from "sonner";
++import { Users } from "lucide-react";
++import { Button } from "@/components/ui/button";
++import { upgradeFobModule } from "@/lib/fleet.functions";
++import { fboGuestSummaryQuery } from "@/lib/fleet";
++import { displayTerminology } from "@/lib/display-terminology";
++import { formatCr } from "@/lib/rules";
++
++/**
++ * CR-54: Maintenance Bay L1 (own fleet only) → L2 (public: other companies may service A/C/D checks here, the owner earns a share).
++ * No query on the list: the level arrives with the bases the page already loads; revenue is fetched only when "Guest MRO" is opened
++ * (staleTime 5 min, no polling).
++ */
++export function MaintenanceBayL2({ base, level, cost, sharePct, balance, blocked }: { base: string; level: number; cost: number; sharePct: number; balance: number; blocked: boolean }) {
++  const qc = useQueryClient();
++  const upgrade = useServerFn(upgradeFobModule);
++  const [confirm, setConfirm] = useState(false);
++  const [busy, setBusy] = useState(false);
++  const [open, setOpen] = useState(false);
++  const summary = useQuery(fboGuestSummaryQuery(base, open && level >= 2));
++  async function run() {
++    setBusy(true);
++    try { await upgrade({ data: { base } }); toast.success(`Maintenance Bay is now public (L2) · ${formatCr(cost)}`); setConfirm(false); await qc.invalidateQueries(); }
++    catch (e) { toast.error(displayTerminology(e instanceof Error ? e.message : "Upgrade failed")); }
++    finally { setBusy(false); }
++  }
++  if (level >= 2) return <div className="mt-2 text-xs">
++    <p className="readout text-primary">L2 · Public bay: other companies can service checks here · you earn {Math.round(sharePct * 100)}% of each guest check</p>
++    <button type="button" className="mt-1 inline-flex items-center gap-1 text-muted-foreground underline-offset-2 hover:underline" aria-expanded={open} onClick={() => setOpen(o => !o)}><Users className="h-3 w-3" aria-hidden />Guest MRO revenue</button>
++    {open && (summary.isPending ? <p className="mt-1 text-muted-foreground">Loading…</p> : summary.error ? <p className="mt-1 text-destructive">{summary.error.message}</p> : summary.data && <p className="readout mt-1 text-muted-foreground">
++      7 days: {summary.data.d7.checks} checks · {formatCr(summary.data.d7.commission)} · 30 days: {summary.data.d30.checks} checks · {formatCr(summary.data.d30.commission)} · weekly cap {formatCr(summary.data.weekly_cap)}{summary.data.public ? "" : " · not public right now (vacation or closing)"}
++    </p>)}
++  </div>;
++  return <div className="mt-2 text-xs">
++    <p className="readout text-muted-foreground">L1 · Own fleet only. L2 opens the bay to other companies (catalogue price, +1 airport level for them) and pays you {Math.round(sharePct * 100)}% of every check that was due.</p>
++    {confirm
++      ? <div className="mt-2 flex gap-2"><Button size="sm" disabled={busy || blocked || balance < cost} onClick={() => void run()}>Confirm {formatCr(cost)}</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button></div>
++      : <Button size="sm" variant="outline" className="mt-2" disabled={busy || blocked || balance < cost} onClick={() => setConfirm(true)}>Upgrade to L2 · Public bay · {formatCr(cost)}</Button>}
++  </div>;
++}
+diff --git a/src/components/game/MaintenancePanel.tsx b/src/components/game/MaintenancePanel.tsx
+index 83347e4..b2548ca 100644
+--- a/src/components/game/MaintenancePanel.tsx
++++ b/src/components/game/MaintenancePanel.tsx
+@@ -28,9 +28,9 @@ export function MaintenancePanel({ aircraft, state, idle }: { aircraft: string;
+     setOpen(true); setQuotes(null);
+     try { setQuotes(await Promise.all(kinds.map(k => quote({ data: { aircraft, kind: k.kind } })))); } catch (e) { toast.error(e instanceof Error ? e.message : "Quote failed"); }
+   };
+-  const run = async (kind: MaintenanceKind) => {
++  const run = async (kind: MaintenanceKind, hostFob?: string) => {
+     setBusy(true);
+-    try { await perform({ data: { aircraft, kind } }); toast.success("Maintenance completed"); setOpen(false); await qc.invalidateQueries(); }
++    try { await perform({ data: { aircraft, kind, ...(hostFob ? { hostFob } : {}) } }); toast.success(hostFob ? "Maintenance completed in the public bay" : "Maintenance completed"); setOpen(false); await qc.invalidateQueries(); }
+     catch (e) { toast.error(e instanceof Error ? e.message : "Maintenance failed"); } finally { setBusy(false); }
+   };
+   return <div className="mt-3 border-t border-border pt-3">
+@@ -43,15 +43,21 @@ export function MaintenancePanel({ aircraft, state, idle }: { aircraft: string;
+     <Button size="sm" variant="outline" className="mt-2 w-full" disabled={!idle} onClick={show}><Wrench className="h-4 w-4" />Maintenance</Button>
+     <Dialog open={open} onOpenChange={o => !busy && setOpen(o)}><DialogContent>
+       <DialogTitle>Maintenance & MRO</DialogTitle>
+-      <DialogDescription>Check availability depends on airport size. Your FBO Maintenance Bay adds +1 facility level and a discount (35% for owned aircraft, 15% for leased).</DialogDescription>
++      <DialogDescription>Check availability depends on airport size. Your FBO Maintenance Bay adds +1 facility level and a discount (35% for owned aircraft, 15% for leased). A public Maintenance Bay of another company adds +1 level at the catalogue price. Checks past their interval cost +25% (overdue) or +50% (grounded).</DialogDescription>
+       {!quotes ? <p className="text-sm text-muted-foreground">Loading quotes…</p> : <div className="divide-y divide-border">
+-        {quotes.map((q, i) => <div key={q.kind} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+-          <div className="space-y-0.5">
+-            <p className="font-medium">{kinds[i]?.label}</p>
+-            <p className="text-xs text-muted-foreground">{kinds[i]?.effect}</p>
+-            <p className="readout text-xs text-muted-foreground">{q.available ? (q.fbo_bay ? `FBO bay discount · was ${formatCr(q.base_cost)}` : `Available here · Airport level ${q.airport_level}`) : `Requires level ${q.required_level} (here ${q.airport_level})`}</p>
++        {quotes.map((q, i) => <div key={q.kind} className="py-2.5 text-sm">
++          <div className="flex items-center justify-between gap-3">
++            <div className="space-y-0.5">
++              <p className="font-medium">{kinds[i]?.label}{q.zone && q.zone !== "OK" && <span className={`readout ml-2 rounded-sm px-1.5 py-0.5 text-[10px] ${q.zone === "GROUNDED" ? "bg-destructive/20 text-destructive" : "bg-amber/20 text-amber"}`}>{q.zone === "GROUNDED" ? "GROUNDED" : "OVERDUE"}{Number(q.surcharge_pct ?? 0) > 0 ? ` +${Math.round(Number(q.surcharge_pct) * 100)}%` : ""}</span>}</p>
++              <p className="text-xs text-muted-foreground">{kinds[i]?.effect}</p>
++              <p className="readout text-xs text-muted-foreground">{q.available ? (q.fbo_bay ? `FBO bay discount · was ${formatCr(q.base_cost)}` : `Available here · Airport level ${q.airport_level}`) : `Requires level ${q.required_level} (here ${q.airport_level})`}</p>
++            </div>
++            <Button size="sm" disabled={busy || !q.available} onClick={() => run(q.kind)}>{formatCr(q.cost)}</Button>
+           </div>
+-          <Button size="sm" disabled={busy || !q.available} onClick={() => run(q.kind)}>{formatCr(q.cost)}</Button>
++          {(q.guest_bays ?? []).filter(g => g.quote.available).slice(0, 3).map(g => <div key={g.fob_id} className="mt-1.5 flex items-center justify-between gap-3 rounded border border-border px-2 py-1.5">
++            <p className="readout text-xs text-muted-foreground">Public bay · {g.company} · level {g.quote.airport_level}</p>
++            <Button size="sm" variant="outline" disabled={busy} onClick={() => run(q.kind, g.fob_id)}>{formatCr(g.quote.cost)}</Button>
++          </div>)}
+         </div>)}
+       </div>}
+     </DialogContent></Dialog>
+diff --git a/src/components/game/MaintenanceTag.tsx b/src/components/game/MaintenanceTag.tsx
+index ddd3f5d..ae8875d 100644
+--- a/src/components/game/MaintenanceTag.tsx
++++ b/src/components/game/MaintenanceTag.tsx
+@@ -49,12 +49,16 @@ function TelescopicArm() {
+ function PlanDetails({ due, plan, isPending, error, onShowInFleet }: { due: MaintenanceDueAircraft; plan: MaintenancePlan | undefined; isPending: boolean; error: Error | null; onShowInFleet: (id: string) => void }) {
+   const best = bestPlace(plan);
+   const here = plan?.places.find((p) => p.roles.includes("HERE"));
+-  const ferry = best && !best.roles.includes("HERE") && due.status === "AVAILABLE" && (!here?.quote?.available || Number(best.quote!.cost) < Number(here.quote.cost)) ? best : null;
++  const hereViaPublicBay = !here?.quote?.available && !!here?.guest_bays?.some((g) => g.quote.available);
++  const ferry = best && !hereViaPublicBay && !best.roles.includes("HERE") && due.status === "AVAILABLE" && (!here?.quote?.available || Number(best.quote!.cost) < Number(here.quote.cost)) ? best : null;
+   const mechanic = here?.mechanic;
+   return (
+     <div>
+       <p className="readout text-[11px] text-[#7c2d12]">{due.registration} · {due.typeLabel} · {due.ownership === "OWNED" ? "OWNED" : "LEASED"}</p>
+       <p className="mt-0.5 text-base font-semibold leading-tight">{dueLabel(due)}</p>
++      {due.grounded && <p className="mt-1 rounded bg-[#991b1b] px-2 py-1 text-xs font-semibold text-[#fff7ed]">GROUNDED · empty ferry flights only until the {due.grounded.kind}-check is done (+{Math.round(due.surchargePct * 100)}% on the price while grounded).</p>}
++      {!due.grounded && due.zone === "OVERDUE" && <p className="mt-1 rounded bg-[#fdba74] px-2 py-1 text-xs font-semibold text-[#7c2d12]">OVERDUE by {due.over} FH · +{Math.round(due.surchargePct * 100)}% on the price, grounded after the grace window.</p>}
++      {plan?.enforce_from && new Date(plan.enforce_from).getTime() > Date.now() && due.zone !== "OK" && <p className="mt-1 text-xs text-[#7c4a24]">Overdue penalties start {new Date(plan.enforce_from).toLocaleDateString("en-US")}.</p>}
+       <p className="mt-0.5 text-xs text-[#5f3a1c]">
+         {due.nextIcao ? `In flight to ${due.nextIcao} · this leg ${due.legHours} FH` : `On the ground at ${due.location_icao}`}
+         {due.kind === "C" ? " · also resets the A-check" : due.kind === "D" ? " · resets A and C" : ""}
+@@ -62,26 +66,33 @@ function PlanDetails({ due, plan, isPending, error, onShowInFleet }: { due: Main
+       {isPending ? <p className="mt-3 text-xs">Pricing the check…</p> : error ? <p className="mt-3 text-xs text-[#991b1b]">{error.message}</p> : plan && (
+         <table className="mt-2.5 w-full text-xs">
+           <tbody>
+-            {plan.places.map((p) => {
++            {plan.places.flatMap((p) => {
+               const q = p.quote;
+-              return (
++              const rows = [
+                 <tr key={p.icao} className={`border-t border-[#fdba74] ${best?.icao === p.icao ? "font-semibold" : ""}`}>
+                   <td className="py-1 pr-2"><span className="readout">{p.icao}</span> <span className="text-[#7c4a24]">{p.roles.map((r) => ROLE[r]).join(" · ")}</span></td>
+                   <td className={`readout py-1 pr-2 text-right ${q && !q.available ? "text-[#a8896b] line-through" : ""}`}>{q ? formatCr(q.cost) : "—"}</td>
+                   <td className="py-1 text-right">
+                     {!q ? "" : q.available
+-                      ? <span className="text-[#166534]">✓{q.fbo_bay ? ` bay −${Math.round((1 - Number(q.cost) / Number(q.base_cost)) * 100)}%` : ""}</span>
++                      ? <span className="text-[#166534]">✓{q.fbo_bay ? ` bay −${Math.round((1 - Number(q.cost) / Number(q.base_cost) / (1 + Number(q.surcharge_pct ?? 0))) * 100)}%` : ""}{Number(q.surcharge_pct ?? 0) > 0 ? <span className="text-[#991b1b]"> +{Math.round(Number(q.surcharge_pct) * 100)}%</span> : ""}</span>
+                       : <span className="text-[#991b1b]">✗ needs level {q.required_level} (here {q.airport_level})</span>}
+                   </td>
+-                </tr>
+-              );
++                </tr>,
++              ];
++              for (const g of p.guest_bays ?? []) rows.push(
++                <tr key={`${p.icao}-${g.fob_id}`} className="border-t border-dotted border-[#fdba74] text-[#5f3a1c]">
++                  <td className="py-1 pr-2 pl-3"><span className="readout">{p.icao}</span> Public bay · {g.company}</td>
++                  <td className={`readout py-1 pr-2 text-right ${g.quote.available ? "" : "text-[#a8896b] line-through"}`}>{formatCr(g.quote.cost)}</td>
++                  <td className="py-1 text-right">{g.quote.available ? <span className="text-[#166534]">✓ level {g.quote.airport_level}</span> : <span className="text-[#991b1b]">✗ level {g.quote.required_level}</span>}</td>
++                </tr>);
++              return rows;
+             })}
+           </tbody>
+         </table>
+       )}
+       {mechanic && <p className="mt-1.5 text-xs text-[#5f3a1c]">Fly-in Mechanic at {here?.icao}: {formatCr(mechanic.cost)} (clears the defect, keeps the timers)</p>}
+       {plan && !best && <p className="mt-1.5 text-xs text-[#991b1b]">None of your bases can host this check. Ferry to a larger airport.</p>}
+-      <p className="mt-1.5 text-[11px] text-[#7c4a24]">Same price at every airport; only your FBO Maintenance Bay is cheaper. Airport size limits which checks are possible.</p>
++      <p className="mt-1.5 text-[11px] text-[#7c4a24]">Same price at every airport; only your own FBO Maintenance Bay is cheaper. A public bay of another company adds +1 airport level at the catalogue price. Airport size limits which checks are possible.</p>
+       <div className="mt-2.5 flex gap-2">
+         <button type="button" onClick={() => onShowInFleet(due.id)} className="flex-1 rounded bg-[#13221b] px-3 py-2 text-center text-sm font-semibold text-[#f0c060] hover:bg-[#1b2e25]">
+           Show in Fleet
+@@ -125,6 +136,7 @@ function TagPopover({ due, onShowInFleet, children }: { due: MaintenanceDueAircr
+ function faceLine(d: MaintenanceDueAircraft) {
+   if (d.defect === "AOG") return "AOG · grounded";
+   if (d.defect === "MAJOR_DEFECT") return "Major defect · ferry only";
++  if (d.grounded) return `${d.grounded.kind}-check +${d.grounded.over.toLocaleString("en-US")} FH · ferry only`;
+   const h = d.remainingAfterLeg;
+   return h <= 0 ? `Overdue ${Math.abs(h).toLocaleString("en-US")} FH` : `${h.toLocaleString("en-US")} FH left${d.legHours > 0 ? " after landing" : ""}`;
+ }
+@@ -135,7 +147,7 @@ function TagFace({ due }: { due: MaintenanceDueAircraft[] }) {
+   return (
+     <>
+       <span className="flex items-center justify-between px-2.5 py-0.5 text-[10px] font-bold tracking-[0.08em] text-[#fff7ed]" style={{ background: BAND[red ? "red" : "amber"] }}>
+-        <span>{red ? "MRO · OVERDUE / AOG" : "MRO · CHECK DUE"}</span>
++        <span>{due.some((d) => d.grounded) ? "MRO · GROUNDED / AOG" : red ? "MRO · OVERDUE / AOG" : "MRO · CHECK DUE"}</span>
+         {due.length > 1 && <span className="readout">1 / {due.length}</span>}
+       </span>
+       <span className="block px-2.5 pb-2 pt-1.5">
+diff --git a/src/components/game/OwnershipPanel.tsx b/src/components/game/OwnershipPanel.tsx
+index 0e69613..d7be9e7 100644
+--- a/src/components/game/OwnershipPanel.tsx
++++ b/src/components/game/OwnershipPanel.tsx
+@@ -60,6 +60,7 @@ export function OwnershipPanel({ aircraft, registration, terms, onSold }: { airc
+       <p className="text-sm text-amber">Sell to SmoothSky Aircraft Brokers</p>
+       <div className="flex justify-between"><span>Offer rate</span><span>{pct(terms.buyback_factor)} of value</span></div>
+       <div className="flex justify-between"><span>C-check {terms.c_check_current ? 'current' : 'overdue'} · D-check {terms.d_check_current ? 'current' : 'overdue'}</span><span>{terms.c_check_current || terms.d_check_current ? 'bonus included' : 'no bonus'}</span></div>
++      {Number(terms.overdue_deduction ?? 0) > 0 && <div className="flex justify-between text-destructive"><span>Overdue {terms.overdue_kind}-check deduction</span><span>−{formatCr(Number(terms.overdue_deduction))}</span></div>}
+       <div className="flex justify-between font-semibold"><span>Instant payout</span><span className="text-primary">{formatCr(Number(terms.buyback_payout ?? 0))}</span></div>
+       {terms.buyback_blocked ? <p className="pt-1 text-muted-foreground">{terms.buyback_blocked}</p>
+         : confirmSale ? <div className="flex gap-2 pt-2"><Button variant="destructive" disabled={busy} onClick={() => void run(() => sell({ data: { aircraft } }), () => `${registration} sold to broker`, 'all').then((r) => { if (r) onSold(); })}>Confirm sale</Button><Button variant="outline" onClick={() => setConfirmSale(false)}>Keep aircraft</Button></div>
+diff --git a/src/integrations/supabase/types.ts b/src/integrations/supabase/types.ts
+index 788470c..8b15113 100644
+--- a/src/integrations/supabase/types.ts
++++ b/src/integrations/supabase/types.ts
+@@ -415,6 +415,7 @@ export type Database = {
+           has_handling_desk: boolean
+           has_maintenance_bay: boolean
+           id: string
++          maintenance_level: number
+           next_payment_due: string
+         }
+         ComputedFields: never
+@@ -430,6 +431,7 @@ export type Database = {
+           has_handling_desk?: boolean
+           has_maintenance_bay?: boolean
+           id?: string
++          maintenance_level?: number
+           next_payment_due?: string
+         }
+         Update: {
+@@ -444,6 +446,7 @@ export type Database = {
+           has_handling_desk?: boolean
+           has_maintenance_bay?: boolean
+           id?: string
++          maintenance_level?: number
+           next_payment_due?: string
+         }
+         Relationships: [
+diff --git a/src/lib/bases.functions.ts b/src/lib/bases.functions.ts
+index 7305734..a459574 100644
+--- a/src/lib/bases.functions.ts
++++ b/src/lib/bases.functions.ts
+@@ -6,7 +6,13 @@ export const getBases = createServerFn({ method: "POST" }).middleware([requireSu
+   const db = context.supabase;
+   const sync = await db.rpc("process_due_obligations");
+   if (sync.error) throw new Error(sync.error.message);
+-  const [bases, health] = await Promise.all([db.from("company_fobs").select("id, airport_icao, base_type, has_fuel_contract, has_handling_desk, has_maintenance_bay, created_at, next_payment_due, decommission_requested_at, decommission_effective_at, airport:airports(icao, name, size, elevation_ft, longest_runway_ft, longest_paved_ft, longest_unpaved_ft, runway_surface, has_water)").is("closed_at", null).order("created_at").limit(10), db.rpc("company_financial_health")]);
++  const cols = "id, airport_icao, base_type, has_fuel_contract, has_handling_desk, has_maintenance_bay, created_at, next_payment_due, decommission_requested_at, decommission_effective_at, airport:airports(icao, name, size, elevation_ft, longest_runway_ft, longest_paved_ft, longest_unpaved_ft, runway_surface, has_water)" as const;
++  const load = (withLevel: boolean) => db.from("company_fobs").select((withLevel ? `${cols}, maintenance_level` : cols) as typeof cols).is("closed_at", null).order("created_at").limit(10);
++  const [first, health] = await Promise.all([load(true), db.rpc("company_financial_health")]);
++  // CR-54 (docs/sql/0138) adds company_fobs.maintenance_level; before the manual SQL runs the page keeps working with level 1.
++  const bases = first.error && /maintenance_level/.test(first.error.message)
++    ? await load(false).then((r) => ({ ...r, data: (r.data ?? []).map((b) => ({ ...b, maintenance_level: 1 as number })) }))
++    : first;
+   if (bases.error) throw new Error(bases.error.message);
+   if (health.error) throw new Error(health.error.message);
+   return { bases: bases.data, health: health.data as unknown as FinancialHealth | null };
+diff --git a/src/lib/finances.ts b/src/lib/finances.ts
+index e1f4902..cc4ba4f 100644
+--- a/src/lib/finances.ts
++++ b/src/lib/finances.ts
+@@ -12,7 +12,7 @@ export const jsonNumber = (value: Json | undefined): number | null => typeof val
+ export const ratio = (n: number, d: number) => d > 0 ? n / d * 100 : null;
+ export function fuelRatioTone(value: number | null) { return value === null ? 'text-muted-foreground' : value < 45 ? 'text-primary' : value <= 65 ? 'text-amber' : 'text-destructive'; }
+ export function periodStart(period: Period, now: Date) { return period === 'ALL' ? null : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - (period === '7D' ? 6 : 29) * 86400000).toISOString(); }
+-const costTypes: Record<string, string> = { FUEL_EXPENSE: 'Fuel', FUEL_REFUND: 'Fuel', LEASE_PAYMENT: 'Leasing & rentals', LEASE_PAYMENT_REFUND: 'Leasing & rentals', SPOT_RENTAL: 'Leasing & rentals', LEASE_TERMINATION_FEE: 'Leasing & rentals', LEASE_INSURANCE: 'Leasing & rentals', AIRCRAFT_RETROFIT: 'Maintenance & repairs', MAINTENANCE_RESERVE: 'Maintenance & repairs', MAINTENANCE: 'Maintenance & repairs', RENTAL_DAMAGE: 'Maintenance & repairs', AIRPORT_FEES: 'Airport & handling', HANDLING_FEES: 'Airport & handling', FOB_UPKEEP: 'FBO upkeep', HQ_RELOCATION: 'HQ relocation', PILOT_COMMISSION: 'Crew', TYPE_RATING: 'Training' };
++const costTypes: Record<string, string> = { FUEL_EXPENSE: 'Fuel', FUEL_REFUND: 'Fuel', LEASE_PAYMENT: 'Leasing & rentals', LEASE_PAYMENT_REFUND: 'Leasing & rentals', SPOT_RENTAL: 'Leasing & rentals', LEASE_TERMINATION_FEE: 'Leasing & rentals', LEASE_RETURN_CONDITION: 'Leasing & rentals', FOB_MODULE_UPGRADE: 'FBO upkeep', LEASE_INSURANCE: 'Leasing & rentals', AIRCRAFT_RETROFIT: 'Maintenance & repairs', MAINTENANCE_RESERVE: 'Maintenance & repairs', MAINTENANCE: 'Maintenance & repairs', RENTAL_DAMAGE: 'Maintenance & repairs', AIRPORT_FEES: 'Airport & handling', HANDLING_FEES: 'Airport & handling', FOB_UPKEEP: 'FBO upkeep', HQ_RELOCATION: 'HQ relocation', PILOT_COMMISSION: 'Crew', TYPE_RATING: 'Training' };
+ const row = (id: string, label: string, model = '', ownership = 'UNATTRIBUTED', tier: number | null = null): PerformanceRow => ({ id, label, model, ownership, tier, flights: 0, hours: 0, revenue: 0, expenses: 0, fuel: 0, leaseMro: 0, net: 0, perHour: null, passengers: 0, seats: 0, lf: null });
+ function finish(r: PerformanceRow) { r.net = r.revenue - r.expenses; r.perHour = r.hours > 0 ? r.net / r.hours : null; r.lf = ratio(r.passengers, r.seats); return r; }
+ export function buildFinancialReport(input: { period: Period; now: string; ledger: LedgerEntry[]; fleet: ReportAircraft[]; flights: ReportFlight[]; bases: ReportBase[]; missionFlights: string[]; openingBalance: number }) {
+@@ -88,6 +88,9 @@ export function buildFinancialReport(input: { period: Period; now: string; ledge
+       if (group === 'Fuel') r.fuel += cost;
+       if (group === 'Leasing & rentals' || group === 'Maintenance & repairs') r.leaseMro += cost;
+       if (e.entry_type === 'FOB_UPKEEP') { const hub = hubs.find(b => b.id === e.reference); if (hub) hub.upkeep += cost; }
++    } else if (e.entry_type === 'FBO_GUEST_REVENUE') {
++      // CR-54: share of guest checks in this company's public Maintenance Bay (reference = the guest's aircraft, so it stays unattributed overhead).
++      const value = e.company_delta; revenue += value; common.revenue += value; if (point) point.revenue += value; mix.set('FBO guest MRO', (mix.get('FBO guest MRO') ?? 0) + value);
+     } else if (e.entry_type === 'TICKET_REVENUE' || e.entry_type === 'PASSENGER_TIP') {
+       const value = e.company_delta; revenue += value; r.revenue += value; if (route) route.revenue += value; if (point) point.revenue += value;
+       if (e.entry_type === 'PASSENGER_TIP') mix.set('Landing tips', (mix.get('Landing tips') ?? 0) + value);
+diff --git a/src/lib/fleet.functions.ts b/src/lib/fleet.functions.ts
+index 53e23dc..f63e629 100644
+--- a/src/lib/fleet.functions.ts
++++ b/src/lib/fleet.functions.ts
+@@ -67,6 +67,9 @@ export type OwnershipTerms = {
+   market_value?: number; book_value?: number; acquired_at?: string | null; buyback_factor?: number; c_check_current?: boolean; d_check_current?: boolean;
+   buyback_payout?: number; buyback_eligible_at?: string; buyback_blocked?: string | null;
+   retrofit_at?: string | null; retrofit_cost?: number; retrofit_fuel_discount?: number; nickname?: string | null;
++  /** CR-54 (docs/sql/0138): broker deduction for an overdue check (OWNED) and lessor return condition (LEASED). */
++  buyback_offer_before_deductions?: number; overdue_deduction?: number; overdue_kind?: 'A' | 'C' | 'D' | null;
++  return_condition?: { amount: number; overdue_kind: 'A' | 'C' | 'D' | null; overdue_amount: number; reserve_amount: number } | null;
+ };
+ // CR-48 RPCs are not in generated types yet: call them through an untyped rpc handle.
+ type UntypedRpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+@@ -105,7 +108,7 @@ export const quoteLeaseBuyout = createServerFn({ method: "POST" })
+     if (result.error) throw new Error(result.error.message);
+     return result.data as LeaseBuyoutQuote;
+   });
+-export type LeaseTerminationQuote = { deposit: number; penalty_rate: number; penalty: number; refund: number; balance_before: number; balance_after: number;
++export type LeaseTerminationQuote = { return_condition?: number; deposit: number; penalty_rate: number; penalty: number; refund: number; balance_before: number; balance_after: number;
+   /** CR-39: optional so the UI also works before docs/sql/0125 is applied. */
+   rent_refund?: number; remaining_days?: number; weekly_rate?: number; net_refund?: number };
+ export const quoteLeaseTermination = createServerFn({ method: "POST" })
+@@ -167,8 +170,14 @@ export const getSpotDeliveryOptions = createServerFn({ method: "POST" })
+   });
+ 
+ export type MaintenanceKind = "A" | "C" | "D" | "MECHANIC";
+-export type MaintenanceQuote = { kind: MaintenanceKind; airport_level: number; required_level: number; available: boolean; fbo_bay: boolean; base_cost: number; cost: number };
++export type MaintenanceQuote = {
++  kind: MaintenanceKind; airport_level: number; required_level: number; available: boolean; fbo_bay: boolean; base_cost: number; cost: number;
++  /** CR-54 (docs/sql/0138): overdue surcharge (0.25 / 0.5), zone of this check's counter, public-bay quotes at the aircraft's airport. */
++  surcharge_pct?: number; zone?: "OK" | "OVERDUE" | "GROUNDED" | null; guest_bay?: boolean; host_fob?: string | null;
++  guest_bays?: { fob_id: string; company: string; quote: MaintenanceQuote }[]; owner_share?: number;
++};
+ const maintenanceInput = z.object({ aircraft: z.string().uuid(), kind: z.enum(["A", "C", "D", "MECHANIC"]) });
++const performInput = maintenanceInput.extend({ hostFob: z.string().uuid().optional() });
+ export const quoteMaintenance = createServerFn({ method: "POST" })
+   .middleware([requireSupabaseAuth])
+   .inputValidator(maintenanceInput)
+@@ -181,21 +190,32 @@ export const quoteMaintenance = createServerFn({ method: "POST" })
+   });
+ export const performMaintenance = createServerFn({ method: "POST" })
+   .middleware([requireSupabaseAuth])
+-  .inputValidator(maintenanceInput)
++  .inputValidator(performInput)
+   .handler(async ({ data, context }) => {
+     const rpc = context.supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+-    const result = await rpc.call(context.supabase, "perform_maintenance", { p_aircraft: data.aircraft, p_kind: data.kind });
++    // CR-54: a public bay of another company is serviced through perform_maintenance_guest (docs/sql/0138).
++    const result = data.hostFob
++      ? await rpc.call(context.supabase, "perform_maintenance_guest", { p_aircraft: data.aircraft, p_kind: data.kind, p_host_fob: data.hostFob })
++      : await rpc.call(context.supabase, "perform_maintenance", { p_aircraft: data.aircraft, p_kind: data.kind });
+     if (result.error) throw new Error(result.error.message);
+     return result.data as MaintenanceQuote;
+   });
+ 
+ // CR-53: read-only plan for the Dashboard MRO tag (docs/sql/0137). Called only when the tag is opened.
+-export type MaintenancePlanPlace = { icao: string; name: string | null; roles: ("HERE" | "NEXT" | "HQ" | "FBO")[]; quote: MaintenanceQuote | null; mechanic: MaintenanceQuote | null };
++export type MaintenancePlanPlace = {
++  icao: string; name: string | null; roles: ("HERE" | "NEXT" | "HQ" | "FBO")[]; quote: MaintenanceQuote | null; mechanic: MaintenanceQuote | null;
++  /** CR-54: public Maintenance Bays of other companies at HERE / NEXT with the price for the due check (null otherwise). */
++  guest_bays?: { fob_id: string; company: string; quote: MaintenanceQuote }[] | null;
++};
+ export type MaintenancePlan = {
+   aircraft_id: string; registration: string; type: string; tier: number; ownership: string; status: string; maintenance_status: string;
+   location_icao: string; next_icao: string | null; leg_hours: number;
+   remaining: Record<"A" | "C" | "D", number>; warn: Record<"A" | "C" | "D", number>;
+   due_kind: "A" | "C" | "D" | null; due_remaining: number | null; due_remaining_after_leg: number | null; places: MaintenancePlanPlace[];
++  /** CR-54: zones per check, grounding flag and the end of the amnesty. */
++  overdue?: { active: boolean; overdue: boolean; grounded: boolean; required: "A" | "C" | "D" | null; grounded_kind: "A" | "C" | "D" | null;
++    A?: { over: number; grace: number; zone: string }; C?: { over: number; grace: number; zone: string }; D?: { over: number; grace: number; zone: string } };
++  enforce_from?: string;
+ };
+ export const getMaintenancePlan = createServerFn({ method: "POST" })
+   .middleware([requireSupabaseAuth])
+@@ -206,3 +226,24 @@ export const getMaintenancePlan = createServerFn({ method: "POST" })
+     if (result.error) throw new Error(result.error.message);
+     return result.data as MaintenancePlan;
+   });
++
++
++// CR-54 (docs/sql/0138): Maintenance Bay L2 (public) upgrade and the owner's guest-revenue summary (lazy, details only).
++export type FboGuestSummary = { fob_id: string; level: number; public: boolean; share_pct: number; weekly_cap: number;
++  d7: { checks: number; commission: number }; d30: { checks: number; commission: number } };
++export const upgradeFobModule = createServerFn({ method: "POST" })
++  .middleware([requireSupabaseAuth])
++  .inputValidator(z.object({ base: z.string().uuid() }))
++  .handler(async ({ data, context }) => {
++    const result = await (context.supabase.rpc as unknown as UntypedRpc).call(context.supabase, "upgrade_fob_module", { p_base: data.base, p_module: "maintenance" });
++    if (result.error) throw new Error(result.error.message);
++    return result.data as { fob_id: string; level: number; cost: number; balance_after: number };
++  });
++export const getFboGuestSummary = createServerFn({ method: "POST" })
++  .middleware([requireSupabaseAuth])
++  .inputValidator(z.object({ base: z.string().uuid() }))
++  .handler(async ({ data, context }) => {
++    const result = await (context.supabase.rpc as unknown as UntypedRpc).call(context.supabase, "fbo_guest_revenue_summary", { p_base: data.base });
++    if (result.error) throw new Error(result.error.message);
++    return result.data as FboGuestSummary;
++  });
+diff --git a/src/lib/fleet.ts b/src/lib/fleet.ts
+index 79c3516..8443854 100644
+--- a/src/lib/fleet.ts
++++ b/src/lib/fleet.ts
+@@ -1,8 +1,10 @@
+ import { queryOptions } from "@tanstack/react-query";
+-import { getFleetOverview, getAircraftFinance, getCompanyResults, getRegistrationRules, getMaintenancePlan } from "./fleet.functions";
++import { getFleetOverview, getAircraftFinance, getCompanyResults, getRegistrationRules, getMaintenancePlan, getFboGuestSummary } from "./fleet.functions";
+ export const fleetOverviewQuery = queryOptions({ queryKey: ["fleet-overview"], queryFn: () => getFleetOverview(), staleTime: 5 * 60_000, refetchInterval: false });
+ export const aircraftFinanceQuery = (aircraft: string) => queryOptions({ queryKey: ["aircraft-finance", aircraft], queryFn: () => getAircraftFinance({ data: { aircraft } }), enabled: !!aircraft, staleTime: 5 * 60_000, refetchOnWindowFocus: false, refetchInterval: false });
+ export const companyResultsQuery = queryOptions({ queryKey: ["company-results"], queryFn: () => getCompanyResults(), staleTime: 10 * 60_000, refetchInterval: false });
+ export const registrationRulesQuery = queryOptions({ queryKey: ["registration-rules"], queryFn: () => getRegistrationRules() });
+ // CR-53: maintenance_plan only while the Dashboard MRO tag is open; no polling, no focus/reconnect refetch.
+ export const maintenancePlanQuery = (aircraft: string, enabled = true) => queryOptions({ queryKey: ["maintenance-plan", aircraft], queryFn: () => getMaintenancePlan({ data: { aircraft } }), enabled: enabled && !!aircraft, staleTime: 10 * 60_000, refetchOnWindowFocus: false, refetchOnReconnect: false, refetchInterval: false, retry: false });
++// CR-54: guest MRO revenue of one FBO, only after the owner opens its details (staleTime 5 min, no polling).
++export const fboGuestSummaryQuery = (base: string, enabled = true) => queryOptions({ queryKey: ["fbo-guest-summary", base], queryFn: () => getFboGuestSummary({ data: { base } }), enabled: enabled && !!base, staleTime: 5 * 60_000, refetchOnWindowFocus: false, refetchOnReconnect: false, refetchInterval: false, retry: false });
+diff --git a/src/lib/ledger-format.ts b/src/lib/ledger-format.ts
+index a5814bc..85bef5b 100644
+--- a/src/lib/ledger-format.ts
++++ b/src/lib/ledger-format.ts
+@@ -4,13 +4,13 @@ export const ENTRY_TYPE_LABELS: Record<string, string> = {
+   AIRPORT_FEES: "Airport fees", HANDLING_FEES: "Handling fees", MAINTENANCE_RESERVE: "Maintenance reserve", MAINTENANCE: "Aircraft maintenance",
+   LEASE_DEPOSIT: "Lease deposit", LEASE_DEPOSIT_REFUND: "Lease deposit refund", LEASE_PAYMENT: "Lease payment", LEASE_PAYMENT_REFUND: "Unused lease rent refund", LEASE_TERMINATION_FEE: "Lease termination fee",
+   SPOT_RENTAL: "Single-flight rental", LEASE_INSURANCE: "Lessor hull insurance", AIRCRAFT_RETROFIT: "Winglets / avionics retrofit", RENTAL_DAMAGE: "Rental landing penalty", AIRCRAFT_PURCHASE: "Aircraft purchase", USED_AIRCRAFT_SALE: "Aircraft sale",
+-  FOB_SETUP: "FBO base setup", FOB_MODULE: "FBO module installation", FOB_UPKEEP: "FBO upkeep", HQ_RELOCATION: "HQ relocation", FOB_SALVAGE: "FBO decommission salvage", AIRLIFT_BONUS: "Airlift bonus", TYPE_RATING: "Type rating",
++  FOB_SETUP: "FBO base setup", FOB_MODULE: "FBO module installation", FOB_UPKEEP: "FBO upkeep", HQ_RELOCATION: "HQ relocation", FOB_SALVAGE: "FBO decommission salvage", FOB_MODULE_UPGRADE: "FBO module upgrade (L2)", FBO_GUEST_REVENUE: "Guest MRO revenue", LEASE_RETURN_CONDITION: "Lessor return condition", AIRLIFT_BONUS: "Airlift bonus", TYPE_RATING: "Type rating",
+   PILOT_COMMISSION: "Pilot commission", PERSONAL_PAYOUT: "Personal flight payout", PILOT_FUNDING: "Pilot funding", PILOT_FUNDING_REFUND: "Pilot funding refund",
+   STAKE_SALE: "Stake sale", STAKE_BUYBACK: "Stake buyback", DIVIDEND: "Dividend payout", INITIAL_GRANT: "Initial capital grant",
+   RESTRUCTURE_ASSETS: "Restructuring asset recovery", RESTRUCTURE_GRANT: "Restructuring restart grant",
+ };
+ export const ACCOUNT_LABELS: Record<string, string> = {
+-  COMPANY_CASH: "Company Cash", PASSENGER_REVENUE: "Passenger Revenue", AIRLIFT_REVENUE: "Airlift Bonus", FUEL_EXPENSE: "Fuel Expense", AIRPORT_EXPENSE: "Airport Fees",
++  COMPANY_CASH: "Company Cash", FBO_REVENUE: "FBO Revenue", PASSENGER_REVENUE: "Passenger Revenue", AIRLIFT_REVENUE: "Airlift Bonus", FUEL_EXPENSE: "Fuel Expense", AIRPORT_EXPENSE: "Airport Fees",
+   HANDLING_EXPENSE: "Handling Fees", MAINTENANCE_EXPENSE: "Maintenance", FOB_EXPENSE: "FBO Upkeep", FOB_ASSET: "FBO Assets",
+   RENTAL_EXPENSE: "Aircraft Rental", RENTAL_DEPOSIT_ASSET: "Rental Deposits", LESSOR_DEPOSITS: "Lessor Deposits", LESSOR_REVENUE: "Lessor Revenue",
+   AIRCRAFT_ASSET: "Aircraft Assets", AIRCRAFT_ASSETS: "Aircraft Assets", TRAINING_EXPENSE: "Flight Training", CREW_EXPENSE: "Crew Payroll",
+diff --git a/src/lib/maintenance-due.test.ts b/src/lib/maintenance-due.test.ts
+index 2969dfb..86c97b9 100644
+--- a/src/lib/maintenance-due.test.ts
++++ b/src/lib/maintenance-due.test.ts
+@@ -49,7 +49,7 @@ describe("CR-53 maintenanceDue", () => {
+       row("minor", 10, 0, 0, { maintenance_status: "MINOR_DEFECT" }),
+     ], "co", cfg);
+     expect(due.map((d) => [d.id, d.tone])).toEqual([["over", "red"], ["aog", "red"], ["amber", "amber"], ["minor", "amber"]]);
+-    expect(dueLabel(due[0]!)).toBe("A-check overdue 30 FH");
++    expect(dueLabel(due[0]!)).toBe("A-check overdue 30 FH · ferry only");
+     expect(dueLabel(due[1]!)).toBe("AOG · A-check");
+   });
+ });
+diff --git a/src/lib/maintenance-overdue.test.ts b/src/lib/maintenance-overdue.test.ts
+new file mode 100644
+index 0000000..c500437
+--- /dev/null
++++ b/src/lib/maintenance-overdue.test.ts
+@@ -0,0 +1,41 @@
++import { describe, expect, it } from "vitest";
++import { dispatchMaintenanceBlock, dueLabel, graceWindow, groundedInfo, maintenanceDue, maintenanceDueConfig, overdueEnforced, overdueZone } from "./maintenance";
++
++const on = { mx_overdue_enforce_from: 1000 };
++const cfg = maintenanceDueConfig({ maintenance_a_check_interval_hours: 100, maintenance_c_check_interval_hours: 600, maintenance_d_check_interval_hours: 2400, ...on });
++const NOW = 2_000_000; // ms, after enforce_from (1000 s)
++const ac = (a: number, c = 0, d = 0, extra: Record<string, unknown> = {}) => ({ hours_since_a_check: a, hours_since_c_check: c, hours_since_d_check: d, ownership: "LEASED", ...extra });
++
++describe("CR-54 overdue zones", () => {
++  it("grace = max(10 FH, 5 %) → A 10 / C 30 / D 120", () => {
++    expect([graceWindow(cfg, "A"), graceWindow(cfg, "C"), graceWindow(cfg, "D")]).toEqual([10, 30, 120]);
++  });
++  it("zone boundaries", () => {
++    expect(overdueZone(cfg, "A", 0)).toBe("OK");
++    expect(overdueZone(cfg, "A", 0.1)).toBe("OVERDUE");
++    expect(overdueZone(cfg, "A", 10)).toBe("OVERDUE");
++    expect(overdueZone(cfg, "A", 10.1)).toBe("GROUNDED");
++  });
++  it("amnesty: nothing is enforced before mx_overdue_enforce_from", () => {
++    expect(overdueEnforced(cfg, 500)).toBe(false);
++    expect(groundedInfo(ac(500), cfg, 500)).toBeNull();
++    expect(groundedInfo(ac(500), cfg, NOW)).toEqual({ kind: "A", over: 400 });
++  });
++  it("highest grounded check wins; rental is exempt; within grace is not grounded", () => {
++    expect(groundedInfo(ac(105, 700), cfg, NOW)?.kind).toBe("C");
++    expect(groundedInfo(ac(110.1, 0, 2600), cfg, NOW)?.kind).toBe("D");
++    expect(groundedInfo(ac(105), cfg, NOW)).toBeNull();
++    expect(groundedInfo(ac(500, 0, 0, { ownership: "RENTAL" }), cfg, NOW)).toBeNull();
++  });
++  it("dispatch block text", () => {
++    expect(dispatchMaintenanceBlock("AOG")).toMatch(/AOG/);
++    expect(dispatchMaintenanceBlock("OPERATIONAL", { kind: "C", over: 40 })).toMatch(/C-check overdue by 40 FH/);
++    expect(dispatchMaintenanceBlock("OPERATIONAL", null)).toBeNull();
++  });
++  it("maintenanceDue marks overdue / grounded rows red", () => {
++    const row = (id: string, a: number) => ({ id, company_id: "co", registration: id, ownership: "OWNED", status: "AVAILABLE", location_icao: "EPKT", hours_since_a_check: a, hours_since_c_check: 0, hours_since_d_check: 0, maintenance_status: "OPERATIONAL", type: { id: "B738", model: "737-800" } });
++    const due = maintenanceDue([row("o", 105), row("g", 120)], "co", cfg, [], NOW);
++    expect(due.map((d) => [d.id, d.zone, d.tone])).toEqual([["g", "GROUNDED", "red"], ["o", "OVERDUE", "red"]]);
++    expect(dueLabel(due[0]!)).toMatch(/ferry only/);
++  });
++});
+diff --git a/src/lib/maintenance.ts b/src/lib/maintenance.ts
+index 6145727..37c69b6 100644
+--- a/src/lib/maintenance.ts
++++ b/src/lib/maintenance.ts
+@@ -3,9 +3,10 @@ export function reliabilityBand(pct: number) {
+   return pct >= 90 ? "Optimal" : pct >= 70 ? "Good" : pct >= 50 ? "Worn" : "Critical";
+ }
+ export const maintenanceStatusLabel: Record<string, string> = { OPERATIONAL: "Operational", MINOR_DEFECT: "Minor defect", MAJOR_DEFECT: "Major defect · ferry only", AOG: "AOG · grounded" };
+-export function dispatchMaintenanceBlock(status: string | null | undefined) {
++export function dispatchMaintenanceBlock(status: string | null | undefined, grounded?: GroundedInfo | null) {
+   if (status === "AOG") return "Aircraft is AOG — repair it with a check or a Fly-in Mechanic before dispatch.";
+   if (status === "MAJOR_DEFECT") return "Major defect — only an empty ferry flight to a maintenance airport is allowed.";
++  if (grounded) return `${grounded.kind}-check overdue by ${grounded.over.toLocaleString("en-US")} FH — only an empty ferry flight to a maintenance airport is allowed until it is done.`;
+   return null;
+ }
+ export function landingMaintenanceNote(fpm: number, rental: boolean) {
+@@ -18,11 +19,19 @@ export function landingMaintenanceNote(fpm: number, rental: boolean) {
+ // ["economy"], ["operational-board", company]); the same rules as public.maintenance_plan (docs/sql/0137), which prices
+ // the check only when the tag is opened.
+ export type CheckKind = "A" | "C" | "D";
+-export type MaintenanceDueConfig = { interval: Record<CheckKind, number>; warnHours: number; warnPct: number };
++export type MaintenanceDueConfig = {
++  interval: Record<CheckKind, number>; warnHours: number; warnPct: number;
++  /** CR-54: grace window after the interval, surcharges and the amnesty end (unix seconds). */
++  graceHours: number; gracePct: number; enforceFrom: number; surchargeOverdue: number; surchargeGrounded: number;
++};
++export type OverdueZone = "OK" | "OVERDUE" | "GROUNDED";
++export type GroundedInfo = { kind: CheckKind; over: number };
+ export type MaintenanceDueAircraft = {
+   id: string; registration: string; typeLabel: string; ownership: string; status: string; location_icao: string;
+   nextIcao: string | null; kind: CheckKind; remaining: number; remainingAfterLeg: number; legHours: number;
+   defect: string | null; tone: "amber" | "red";
++  /** CR-54: zone of the shown check by the current counters, FH past the interval, the aircraft's grounding (any check) and the price surcharge. */
++  zone: OverdueZone; over: number; grounded: GroundedInfo | null; surchargePct: number;
+ };
+ type DueRow = MaintenanceState & {
+   id: string; company_id: string; registration: string; ownership: string; status: string; location_icao: string;
+@@ -38,9 +47,37 @@ export function maintenanceDueConfig(economy: Record<string, unknown> | undefine
+     interval: { A: num(e["maintenance_a_check_interval_hours"], 100), C: num(e["maintenance_c_check_interval_hours"], 600), D: num(e["maintenance_d_check_interval_hours"], 2400) },
+     warnHours: num(e["maintenance_due_warn_hours"], 5),
+     warnPct: num(e["maintenance_due_warn_pct"], 0.05),
++    graceHours: num(e["mx_overdue_grace_hours"], 10),
++    gracePct: num(e["mx_overdue_grace_pct"], 0.05),
++    enforceFrom: num(e["mx_overdue_enforce_from"], 0),
++    surchargeOverdue: num(e["mx_overdue_surcharge_pct"], 0.25),
++    surchargeGrounded: num(e["mx_grounded_surcharge_pct"], 0.5),
+   };
+ }
+ 
++/** CR-54 grace window after a check interval: max(10 FH, 5 % of the interval) → A 10 / C 30 / D 120 FH (docs/sql/0138). */
++export function graceWindow(cfg: MaintenanceDueConfig, kind: CheckKind) {
++  return Math.max(cfg.graceHours, cfg.interval[kind] * cfg.gracePct);
++}
++/** Penalties (grounding, surcharges) start at mx_overdue_enforce_from; before that only warnings are shown. */
++export function overdueEnforced(cfg: MaintenanceDueConfig, nowMs = Date.now()) {
++  return nowMs >= cfg.enforceFrom * 1000;
++}
++/** `over` = FH past the interval (≤ 0 means within the interval). */
++export function overdueZone(cfg: MaintenanceDueConfig, kind: CheckKind, over: number): OverdueZone {
++  return over <= 0 ? "OK" : over <= graceWindow(cfg, kind) ? "OVERDUE" : "GROUNDED";
++}
++const hoursOf = (f: MaintenanceState, k: CheckKind) => Number((k === "A" ? f.hours_since_a_check : k === "C" ? f.hours_since_c_check : f.hours_since_d_check) ?? 0);
++/** Same rule as public.enforce_maintenance_dispatch (0138): the highest check past its grace window grounds the aircraft for payloads. */
++export function groundedInfo(f: MaintenanceState & { ownership?: string | null }, cfg: MaintenanceDueConfig, nowMs = Date.now()): GroundedInfo | null {
++  if (f.ownership === "RENTAL" || !overdueEnforced(cfg, nowMs)) return null;
++  for (const k of ["D", "C", "A"] as const) {
++    const over = hoursOf(f, k) - cfg.interval[k];
++    if (overdueZone(cfg, k, over) === "GROUNDED") return { kind: k, over: Math.round(over * 10) / 10 };
++  }
++  return null;
++}
++
+ /** Warning window per check: max(warnHours, warnPct × interval) → A 5 / C 30 / D 120 FH with the defaults. */
+ export function warnWindow(cfg: MaintenanceDueConfig, kind: CheckKind) {
+   return Math.max(cfg.warnHours, cfg.interval[kind] * cfg.warnPct);
+@@ -53,7 +90,7 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
+  * counted after the leg in progress (counters only grow at settlement), plus any aircraft with an open defect / AOG.
+  * The highest check wins (D resets C and A, C resets A). Red = overdue, AOG or major defect; sorted most urgent first.
+  */
+-export function maintenanceDue(fleet: DueRow[], companyId: string | null | undefined, cfg: MaintenanceDueConfig, legs: Leg[] = []): MaintenanceDueAircraft[] {
++export function maintenanceDue(fleet: DueRow[], companyId: string | null | undefined, cfg: MaintenanceDueConfig, legs: Leg[] = [], nowMs = Date.now()): MaintenanceDueAircraft[] {
+   if (!companyId) return [];
+   const active = new Map<string, Leg>();
+   for (const l of legs) if ((l.status === "DISPATCHED" || l.status === "EN_ROUTE") && !active.has(l.aircraft_id)) active.set(l.aircraft_id, l);
+@@ -72,11 +109,16 @@ export function maintenanceDue(fleet: DueRow[], companyId: string | null | undef
+     if (!kind) continue;
+     const after = rem[kind] - legHours;
+     const defect = status !== "OPERATIONAL" ? status : null;
++    const over = Math.max(0, -rem[kind]);
++    const zone = overdueZone(cfg, kind, over);
++    const grounded = groundedInfo(f, cfg, nowMs);
++    const surchargePct = !overdueEnforced(cfg, nowMs) ? 0 : zone === "OVERDUE" ? cfg.surchargeOverdue : zone === "GROUNDED" ? cfg.surchargeGrounded : 0;
+     out.push({
+       id: f.id, registration: f.registration, typeLabel: f.type?.id ?? f.type?.model ?? "", ownership: f.ownership, status: f.status,
+       location_icao: f.location_icao, nextIcao: leg?.destination_icao ?? null, kind, remaining: round1(rem[kind]),
+       remainingAfterLeg: round1(after), legHours: round1(legHours), defect,
+-      tone: after <= 0 || defect === "AOG" || defect === "MAJOR_DEFECT" ? "red" : "amber",
++      tone: after <= 0 || zone !== "OK" || grounded !== null || defect === "AOG" || defect === "MAJOR_DEFECT" ? "red" : "amber",
++      zone, over: round1(over), grounded, surchargePct,
+     });
+   }
+   return out.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "red" ? -1 : 1) || a.remainingAfterLeg - b.remainingAfterLeg);
+@@ -85,6 +127,7 @@ export function maintenanceDue(fleet: DueRow[], companyId: string | null | undef
+ /** Short line for the tag and the fleet card: "C-check in 3.2 FH", "A-check overdue 4 FH", "AOG · A-check". */
+ export function dueLabel(d: MaintenanceDueAircraft) {
+   if (d.defect === "AOG" || d.defect === "MAJOR_DEFECT") return `${d.defect === "AOG" ? "AOG" : "Major defect"} · ${d.kind}-check`;
++  if (d.grounded) return `${d.grounded.kind}-check overdue ${d.grounded.over.toLocaleString("en-US")} FH · ferry only`;
+   const h = d.remainingAfterLeg;
+   return h <= 0 ? `${d.kind}-check overdue ${Math.abs(h).toLocaleString("en-US")} FH` : `${d.kind}-check in ${h.toLocaleString("en-US")} FH${d.legHours > 0 ? " after landing" : ""}`;
+ }
+diff --git a/src/routes/_authenticated/bases.tsx b/src/routes/_authenticated/bases.tsx
+index d7e89a4..5f882b1 100644
+--- a/src/routes/_authenticated/bases.tsx
++++ b/src/routes/_authenticated/bases.tsx
+@@ -20,6 +20,7 @@ import { formatCr } from "@/lib/rules";
+ import { useVisibleTiers } from "@/lib/airport-tiers";
+ import { TierPills } from "@/components/game/TierPills";
+ import { AirportPanel } from "@/components/game/AirportPanel";
++import { MaintenanceBayL2 } from "@/components/game/MaintenanceBayL2";
+ 
+ export const Route = createFileRoute("/_authenticated/bases")({
+   loader: async ({ context }) => { const company = await context.queryClient.ensureQueryData(companyQuery); if (!company) throw redirect({ to: "/onboarding" }); await Promise.all([context.queryClient.ensureQueryData(basesQuery), context.queryClient.ensureQueryData(economyQuery)]); },
+@@ -76,7 +77,7 @@ function Bases() {
+       {data.bases.map(b => { const weekly = number(`fob_${b.base_type.toLowerCase()}_upkeep`) + modules.reduce((sum, m) => sum + (b[m.flag] ? number(`fob_${m.key}_upkeep`) : 0), 0); return <article key={b.id} className={`instrument p-5 ${selected?.id === b.id ? "ring-1 ring-primary/60" : ""}`}>
+         <button type="button" aria-pressed={selected?.id === b.id} aria-label={`Show airport ${b.airport_icao}`} onClick={() => setSelectedId(b.id)} className="block w-full text-left"><div className="flex items-center gap-3"><Landmark className="h-6 w-6 text-amber" /><div><p className="text-xs uppercase text-muted-foreground">{b.base_type} FBO</p><h2 className="readout text-xl text-primary">{b.airport_icao}</h2></div>{b.airport_icao === company?.home_base_icao && <span className="readout ml-auto rounded border border-primary px-2 py-0.5 text-xs text-primary">HQ</span>}</div><p className="mt-2 min-h-10 text-sm text-muted-foreground">{b.airport?.name}</p></button>
+         <p className="mt-3 flex items-start gap-2 text-xs text-primary"><Check className="h-4 w-4 shrink-0" />Free ground handling (0 SC) at this airport</p>
+-        <div className="mt-4 space-y-4">{modules.map(m => <div key={m.key} className="border-t border-border pt-3"><div className="flex items-center justify-between gap-2"><span className="flex items-center gap-2 text-sm"><m.icon className="h-4 w-4" />{m.label}</span>{b[m.flag] ? <Check aria-label="Installed" className="h-4 w-4 text-success" /> : <Button size="sm" variant="outline" disabled={busy || !invest || Boolean(b.decommission_requested_at) || (data.health?.balance ?? 0) < number(`fob_${m.key}_setup`)} onClick={() => setConfirmation({ action: "module", base: b.id, module: m.key })}><Plus className="h-3 w-3" />Install</Button>}</div><p className="mt-1 text-xs text-muted-foreground">{(number(`fob_${m.key}_discount`) * 100).toFixed(0)}% discount · {formatCr(number(`fob_${m.key}_upkeep`))}/week{!b[m.flag] && ` · ${formatCr(number(`fob_${m.key}_setup`))} setup`}</p></div>)}</div>
++        <div className="mt-4 space-y-4">{modules.map(m => <div key={m.key} className="border-t border-border pt-3"><div className="flex items-center justify-between gap-2"><span className="flex items-center gap-2 text-sm"><m.icon className="h-4 w-4" />{m.label}</span>{b[m.flag] ? <Check aria-label="Installed" className="h-4 w-4 text-success" /> : <Button size="sm" variant="outline" disabled={busy || !invest || Boolean(b.decommission_requested_at) || (data.health?.balance ?? 0) < number(`fob_${m.key}_setup`)} onClick={() => setConfirmation({ action: "module", base: b.id, module: m.key })}><Plus className="h-3 w-3" />Install</Button>}</div><p className="mt-1 text-xs text-muted-foreground">{(number(`fob_${m.key}_discount`) * 100).toFixed(0)}% discount · {formatCr(number(`fob_${m.key}_upkeep`))}/week{!b[m.flag] && ` · ${formatCr(number(`fob_${m.key}_setup`))} setup`}</p>{m.key === "maintenance" && b.has_maintenance_bay && <MaintenanceBayL2 base={b.id} level={Number((b as { maintenance_level?: number }).maintenance_level ?? 1)} cost={Number(rules["fob_maintenance_l2_setup"] ?? 140000)} sharePct={Number(rules["mx_guest_owner_share"] ?? 0.2)} balance={data.health?.balance ?? 0} blocked={!invest || Boolean(b.decommission_requested_at)} />}</div>)}</div>
+         <p className="readout mt-5 border-t border-border pt-3 text-sm">{formatCr(weekly)} / week</p><p className="mt-1 text-xs text-muted-foreground">Next payment · {new Date(b.next_payment_due).toLocaleDateString("en-US")}</p>
+         {b.decommission_effective_at && <p role="status" className="mt-3 text-xs text-amber">Closing in {formatCountdown(decommissionMsLeft(b.decommission_effective_at, now) ?? 0)} · operating and paying upkeep until then</p>}
+         <div className="mt-4 flex flex-wrap gap-2">
+diff --git a/src/routes/_authenticated/dispatch.tsx b/src/routes/_authenticated/dispatch.tsx
+index e054225..b1be092 100644
+--- a/src/routes/_authenticated/dispatch.tsx
++++ b/src/routes/_authenticated/dispatch.tsx
+@@ -60,7 +60,8 @@ const DISPATCH_GUIDE_STEPS = [
+     body: "Adjust PAX, cargo and fuel sliders (updates only this specific flight), then dispatch.",
+   },
+ ] as const;
+-import { dispatchMaintenanceBlock } from '@/lib/maintenance';
++import { dispatchMaintenanceBlock, groundedInfo, maintenanceDueConfig } from '@/lib/maintenance';
++import { economyQuery } from '@/lib/game';
+ import { canDispatchPayload, commercialRangeError, flightModePayload, flightModeRange, normalizeFlightMode, type FlightMode } from '@/lib/flight-mode';
+ import { activeFlightDetailsQuery } from '@/lib/flight-details';
+ import { vacationQuery } from '@/lib/vacation-query';
+@@ -285,7 +286,10 @@ function Dispatch() {
+   const usableRangePct = 1;
+   const ferry = flightMode === "ferry";
+   const mxStatus = (selected as { maintenance_status?: string | null } | undefined)?.maintenance_status ?? null;
+-  const mxBlock = mxStatus === "MAJOR_DEFECT" && ferry ? null : dispatchMaintenanceBlock(mxStatus);
++  // CR-54: a check past its grace window grounds the aircraft for payloads (server: enforce_maintenance_dispatch, docs/sql/0138); economy is cached (15 min).
++  const { data: economyCfg } = useQuery(economyQuery);
++  const mxGrounded = selected ? groundedInfo(selected as Parameters<typeof groundedInfo>[0], maintenanceDueConfig(economyCfg)) : null;
++  const mxBlock = mxStatus === "MAJOR_DEFECT" && ferry ? null : dispatchMaintenanceBlock(mxStatus, ferry ? null : mxGrounded);
+   // CR-43: the PAX All-Cargo seat removal is retired; dedicated freighters fly their catalogue capacity (no bonus).
+   const isFreighter = selected?.type?.is_freighter === true;
+   const cargoCapacity = Math.floor(selected?.type?.cargo_kg ?? 0);
+@@ -835,7 +839,7 @@ function Dispatch() {
+                   <Button
+                     className="mt-5 w-full"
+                     disabled={
+-                      !!myActiveFlight || (mxStatus === "AOG" || (mxStatus === "MAJOR_DEFECT" && !ferry)) || busy || payloadPending || rangeError || !canDispatchPayload(flightMode, quote.passengers, quote.cargo_kg ?? 0) || !numberValid || numberTaken
++                      !!myActiveFlight || (mxStatus === "AOG" || (mxStatus === "MAJOR_DEFECT" && !ferry) || (mxGrounded !== null && !ferry)) || busy || payloadPending || rangeError || !canDispatchPayload(flightMode, quote.passengers, quote.cargo_kg ?? 0) || !numberValid || numberTaken
+ 
+                     }
+                     title={myActiveFlight ? "You already have an active flight — finish it first" : undefined}

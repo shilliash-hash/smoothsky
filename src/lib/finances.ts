@@ -12,7 +12,7 @@ export const jsonNumber = (value: Json | undefined): number | null => typeof val
 export const ratio = (n: number, d: number) => d > 0 ? n / d * 100 : null;
 export function fuelRatioTone(value: number | null) { return value === null ? 'text-muted-foreground' : value < 45 ? 'text-primary' : value <= 65 ? 'text-amber' : 'text-destructive'; }
 export function periodStart(period: Period, now: Date) { return period === 'ALL' ? null : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - (period === '7D' ? 6 : 29) * 86400000).toISOString(); }
-const costTypes: Record<string, string> = { FUEL_EXPENSE: 'Fuel', FUEL_REFUND: 'Fuel', LEASE_PAYMENT: 'Leasing & rentals', LEASE_PAYMENT_REFUND: 'Leasing & rentals', SPOT_RENTAL: 'Leasing & rentals', LEASE_TERMINATION_FEE: 'Leasing & rentals', LEASE_INSURANCE: 'Leasing & rentals', AIRCRAFT_RETROFIT: 'Maintenance & repairs', MAINTENANCE_RESERVE: 'Maintenance & repairs', MAINTENANCE: 'Maintenance & repairs', RENTAL_DAMAGE: 'Maintenance & repairs', AIRPORT_FEES: 'Airport & handling', HANDLING_FEES: 'Airport & handling', FOB_UPKEEP: 'FBO upkeep', HQ_RELOCATION: 'HQ relocation', PILOT_COMMISSION: 'Crew', TYPE_RATING: 'Training' };
+const costTypes: Record<string, string> = { FUEL_EXPENSE: 'Fuel', FUEL_REFUND: 'Fuel', LEASE_PAYMENT: 'Leasing & rentals', LEASE_PAYMENT_REFUND: 'Leasing & rentals', SPOT_RENTAL: 'Leasing & rentals', LEASE_TERMINATION_FEE: 'Leasing & rentals', LEASE_RETURN_CONDITION: 'Leasing & rentals', FOB_MODULE_UPGRADE: 'FBO upkeep', LEASE_INSURANCE: 'Leasing & rentals', AIRCRAFT_RETROFIT: 'Maintenance & repairs', MAINTENANCE_RESERVE: 'Maintenance & repairs', MAINTENANCE: 'Maintenance & repairs', RENTAL_DAMAGE: 'Maintenance & repairs', AIRPORT_FEES: 'Airport & handling', HANDLING_FEES: 'Airport & handling', FOB_UPKEEP: 'FBO upkeep', HQ_RELOCATION: 'HQ relocation', PILOT_COMMISSION: 'Crew', TYPE_RATING: 'Training' };
 const row = (id: string, label: string, model = '', ownership = 'UNATTRIBUTED', tier: number | null = null): PerformanceRow => ({ id, label, model, ownership, tier, flights: 0, hours: 0, revenue: 0, expenses: 0, fuel: 0, leaseMro: 0, net: 0, perHour: null, passengers: 0, seats: 0, lf: null });
 function finish(r: PerformanceRow) { r.net = r.revenue - r.expenses; r.perHour = r.hours > 0 ? r.net / r.hours : null; r.lf = ratio(r.passengers, r.seats); return r; }
 export function buildFinancialReport(input: { period: Period; now: string; ledger: LedgerEntry[]; fleet: ReportAircraft[]; flights: ReportFlight[]; bases: ReportBase[]; missionFlights: string[]; openingBalance: number }) {
@@ -88,6 +88,9 @@ export function buildFinancialReport(input: { period: Period; now: string; ledge
       if (group === 'Fuel') r.fuel += cost;
       if (group === 'Leasing & rentals' || group === 'Maintenance & repairs') r.leaseMro += cost;
       if (e.entry_type === 'FOB_UPKEEP') { const hub = hubs.find(b => b.id === e.reference); if (hub) hub.upkeep += cost; }
+    } else if (e.entry_type === 'FBO_GUEST_REVENUE') {
+      // CR-54: share of guest checks in this company's public Maintenance Bay (reference = the guest's aircraft, so it stays unattributed overhead).
+      const value = e.company_delta; revenue += value; common.revenue += value; if (point) point.revenue += value; mix.set('FBO guest MRO', (mix.get('FBO guest MRO') ?? 0) + value);
     } else if (e.entry_type === 'TICKET_REVENUE' || e.entry_type === 'PASSENGER_TIP') {
       const value = e.company_delta; revenue += value; r.revenue += value; if (route) route.revenue += value; if (point) point.revenue += value;
       if (e.entry_type === 'PASSENGER_TIP') mix.set('Landing tips', (mix.get('Landing tips') ?? 0) + value);
