@@ -15,7 +15,8 @@ import { adminAccessQuery, adminDataQuery } from "@/lib/admin";
 import { saveAdminData, resetAirports, resetAdminCompany, deleteAdminAccount } from "@/lib/admin.functions";
 import { companyQuery } from "@/lib/game";
 import { formatCr } from "@/lib/rules";
-import { routeSaturationFields, specialMissionFields, isMaintenanceKey, maintenanceFields, freightMarketFields, isReputationKey, reputationFields, reputationSwitches, type AircraftEdit } from "@/lib/admin-rules";
+import { routeSaturationFields, specialMissionFields, isMaintenanceKey, maintenanceFields, freightMarketFields, isReputationKey, reputationFields, reputationSwitches, isSupplyKey, supplyFields, supplySwitches, type AircraftEdit } from "@/lib/admin-rules";
+import { SupplyWaveForecast, CrisisKindsEditor, CrisisImpactEvents } from "@/components/game/SupplyAdminPanel";
 import { recruitmentSettings } from "@/lib/recruitment-rules";
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { saveOperatingRules } from "@/lib/fleet.functions";
@@ -136,6 +137,7 @@ function Admin() {
           <TabsTrigger value="fleet">Fleet & leasing</TabsTrigger>
           <TabsTrigger value="maintenance">Maintenance &amp; MRO</TabsTrigger>
           <TabsTrigger value="reputation">Reputation</TabsTrigger>
+          <TabsTrigger value="supply">Demand wave</TabsTrigger>
           <TabsTrigger value="users">Users & companies</TabsTrigger>
         </TabsList>
         <TabsContent value="economy" className="mt-6">
@@ -160,7 +162,7 @@ function Admin() {
             />)}
           </div>
           <div className="divide-y divide-border">
-            {data.economy.filter(row => !routeSaturationFields[row.key] && !freightMarketFields[row.key] && !isMaintenanceKey(row.key) && !isReputationKey(row.key)).map((row) => (
+            {data.economy.filter(row => !routeSaturationFields[row.key] && !freightMarketFields[row.key] && !isMaintenanceKey(row.key) && !isReputationKey(row.key) && !isSupplyKey(row.key)).map((row) => (
               row.key === "recruitment_commissions" ? <RecruitmentEditor key={JSON.stringify(row.value)} value={row.value} busy={busy} onSave={value => persist({ data: { kind: "economy", key: row.key, value } })} /> : <EconomyRow
                 key={`${row.key}:${JSON.stringify(row.value)}`}
                 row={row}
@@ -210,6 +212,26 @@ function Admin() {
             />)}
           </div>
           {!data.economy.some(row => isReputationKey(row.key)) && <p className="mt-4 text-sm text-amber">Reputation settings appear after migration 0139 is deployed.</p>}
+        </TabsContent>
+        <TabsContent value="supply" className="mt-6">
+          <h2 className="border-b border-border pb-3 text-xl font-semibold">Global demand wave &amp; crisis zones (CR-56)</h2>
+          <p className="mt-2 text-sm text-muted-foreground">Multiplies the load factor of new quotes (passengers via local demand, cargo via the corridor factor; freighters included). Airport pools, refill and burnout are unchanged. Airlift zone flights and missions are never penalised. Quotes freeze at dispatch.</p>
+          <SupplyWaveForecast rules={Object.fromEntries(data.economy.map(row => [row.key, row.value]))} />
+          <div className="divide-y divide-border">
+            {data.economy.filter(row => row.key in supplyFields || row.key in supplySwitches).sort((a, b) => Number(b.key in supplySwitches) - Number(a.key in supplySwitches)).map(row => <EconomyRow
+              key={`${row.key}:${JSON.stringify(row.value)}`}
+              row={row}
+              busy={busy}
+              onSave={value => persist({ data: { kind: "economy", key: row.key, value } })}
+            />)}
+          </div>
+          {data.economy.some(row => row.key === "crisis_impact_kinds") ? <>
+            <h3 className="mt-8 border-b border-border pb-2 text-lg font-semibold">Crisis zones per event type</h3>
+            <CrisisKindsEditor key={JSON.stringify(data.economy.find(row => row.key === "crisis_impact_kinds")?.value)} value={data.economy.find(row => row.key === "crisis_impact_kinds")?.value} busy={busy}
+              onSave={value => persist({ data: { kind: "economy", key: "crisis_impact_kinds", value } })} />
+            <h3 className="mt-8 border-b border-border pb-2 text-lg font-semibold">Impact per event (last 14 days)</h3>
+            <CrisisImpactEvents />
+          </> : <p className="mt-4 text-sm text-amber">Demand wave settings appear after migration 0141 is deployed.</p>}
         </TabsContent>
         <TabsContent value="maintenance" className="mt-6">
           <h2 className="border-b border-border pb-3 text-xl font-semibold">Maintenance, reliability &amp; Spot Rental landings</h2>
@@ -519,7 +541,7 @@ function EconomyRow({
   onSave: (value: unknown) => Promise<boolean>;
 }) {
   const [value, setValue] = useState(JSON.stringify(row.value));
-  const saturationField = (row.key in reputationSwitches ? { label: reputationSwitches[row.key]!, min: 0, max: 1, step: 1 } : undefined) ?? reputationFields[row.key] ?? routeSaturationFields[row.key] ?? specialMissionFields[row.key] ?? maintenanceFields[row.key] ?? freightMarketFields[row.key] ?? (row.key === 'spot_rental_deposit_ratio' ? { label: 'Spot Rental Refundable Deposit (base fee fraction)', min: 0, max: 5, step: 0.01 } : row.key === 'secondary_hub_rental_warmup_hours' ? { label: 'Satellite Rental Warmup (hours)', min: 0, max: 168, step: 1 } : undefined);
+  const saturationField = (row.key in reputationSwitches ? { label: reputationSwitches[row.key]!, min: 0, max: 1, step: 1 } : row.key in supplySwitches ? { label: supplySwitches[row.key]!, min: 0, max: 1, step: 1 } : undefined) ?? reputationFields[row.key] ?? supplyFields[row.key] ?? routeSaturationFields[row.key] ?? specialMissionFields[row.key] ?? maintenanceFields[row.key] ?? freightMarketFields[row.key] ?? (row.key === 'spot_rental_deposit_ratio' ? { label: 'Spot Rental Refundable Deposit (base fee fraction)', min: 0, max: 5, step: 0.01 } : row.key === 'secondary_hub_rental_warmup_hours' ? { label: 'Satellite Rental Warmup (hours)', min: 0, max: 168, step: 1 } : undefined);
   const isArray = Array.isArray(row.value),
     isBool = typeof row.value === "boolean";
   return (

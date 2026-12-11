@@ -18,9 +18,11 @@ export const radarWorldQuery = queryOptions({
       if ((result.data?.length ?? 0) < 1000) return rows;
     }
   },
-  staleTime: 60_000,
-  refetchInterval: 60_000,
-  refetchIntervalInBackground: false,
+  // CR-56 D10: 7-day aggregates do not need a 60 s poll; refreshed on radar entry at most every 10 min.
+  staleTime: 10 * 60_000,
+  refetchInterval: false,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
 });
 
 export function radarTierQuery(tiers: readonly number[]) {

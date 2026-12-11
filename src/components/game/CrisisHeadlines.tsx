@@ -4,16 +4,20 @@ import { HandHeart, Siren } from "lucide-react";
 import { crisisHeadlinesQuery, crisisKindLabel } from "@/lib/crisis";
 import { airliftBoardQuery, airliftProgress, airliftUnits } from "@/lib/airlift";
 import { AirliftProgressBar } from "@/components/game/AirliftPanel";
+import { supplyZonesQuery, zoneImpactLabel } from "@/lib/supply";
 
 /**
  * CR-47 dashboard news strip: active real-world events with open crisis missions.
  * One RPC (≤ 3 rows), cached 30 min, no polling; renders nothing when there is no active event.
  * CR-49: an ACTIVE Airlift adds one line with its progress bar (cached board, 5 min, refreshed by own arrivals).
+ * CR-56: each event shows its demand impact (one small cached RPC, 30 min, no polling).
  */
 export function CrisisHeadlines() {
   const { data = [] } = useQuery(crisisHeadlinesQuery);
   const { data: airlift } = useQuery(airliftBoardQuery);
-  const items = data.filter((h) => h.open_missions + h.open_relay > 0);
+  const { data: supply } = useQuery(supplyZonesQuery);
+  const impact = new Map((supply?.zones ?? []).map((z) => [z.id, zoneImpactLabel(z)] as const));
+  const items = data.filter((h) => h.open_missions + h.open_relay > 0 || !!impact.get(h.id));
   const lift = airlift && airlift.status === "ACTIVE" ? airlift : null;
   if (items.length === 0 && !lift) return null;
   return (
@@ -46,7 +50,10 @@ export function CrisisHeadlines() {
             {h.headline && (
               <span className="readout text-xs text-muted-foreground">{h.headline}</span>
             )}
-            <Link
+            {impact.get(h.id) && (
+              <span className="readout text-xs text-amber">Traffic: {impact.get(h.id)}</span>
+            )}
+            {h.open_missions + h.open_relay > 0 && <Link
               to="/missions"
               className="readout text-xs text-amber underline-offset-2 hover:underline"
             >
@@ -58,7 +65,7 @@ export function CrisisHeadlines() {
                 ? `${h.open_relay} relay tranche${h.open_relay === 1 ? "" : "s"}`
                 : ""}{" "}
               →
-            </Link>
+            </Link>}
           </li>
         ))}
       </ul>

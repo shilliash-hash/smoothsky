@@ -54,6 +54,8 @@ export type Quote = {
   saturation?: CorridorSaturation;
   /** CR-55: rating multipliers frozen into this quote (docs/sql/0139). */
   reputation?: import("@/lib/reputation").QuoteReputation;
+  /** CR-56: demand wave + crisis zones frozen into this quote (docs/sql/0141). */
+  supply?: import("@/lib/supply").QuoteSupply;
   runway_unpaved?: boolean;
   /** CR-38: frozen Remote Booster (ISOLATED destination). */
   remote_boost?: boolean;

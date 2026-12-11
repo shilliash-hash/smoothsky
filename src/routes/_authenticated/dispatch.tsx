@@ -38,6 +38,7 @@ import { FuelTankPanel } from "@/components/game/FuelTankPanel";
 import { WeightBalancePanel } from "@/components/game/WeightBalancePanel";
 import { AirliftDispatchHint } from "@/components/game/AirliftDispatchHint";
 import { InfoHint } from "@/components/game/InfoHint";
+import { QuoteSupplyBadge, SupplyZoneWarning } from "@/components/game/SupplyNotice";
 import { CorridorSaturationBadge } from "@/components/game/CorridorSaturationBadge";
 import { QuoteReputationBadge } from "@/components/game/ReputationBadge";
 import { FlightModeSelector } from '@/components/game/FlightModeSelector';
@@ -782,7 +783,9 @@ function Dispatch() {
                     </p>
                     {quote.saturation && <CorridorSaturationBadge saturation={quote.saturation} />}
                     {quote.reputation && <QuoteReputationBadge reputation={quote.reputation} />}
+                    {quote.supply && <QuoteSupplyBadge supply={quote.supply} rules={quote.rules as unknown as Record<string, unknown>} />}
                   </div>
+                  {quote.supply && <SupplyZoneWarning supply={quote.supply} />}
                   {quote.demand && !quote.all_cargo && quote.demand.factor < 1 && <p className="mt-1 text-xs text-amber">Passengers: {quote.passengers}/{quote.demand.raw_passengers} (-{Math.round((1 - quote.demand.factor) * 100)}% local demand to Size {quote.demand.destination_size})</p>}
                   {quote.tank && <FuelTankPanel tank={quote.tank} value={targetFuel ?? quote.tank.target_fuel_gal} onChange={setTargetFuel} kgPerLitre={fuelDensity} market={quote.fuel_market} {...(quote.weight_budget ? { reserveGal: quote.weight_budget.reserve_fuel_gal } : {})} />}
                   {quote.weight_budget && <WeightBalancePanel {...(selected?.location_icao ? { originIcao: selected.location_icao } : {})} freighter={isFreighter} budget={quote.weight_budget} passengers={quote.passengers} cargoKg={quote.cargo_kg ?? 0} freightLoad={quote.freight_load} canAutoLoad={!ferry && planning !== null} onAutoLoad={() => {

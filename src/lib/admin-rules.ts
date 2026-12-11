@@ -143,7 +143,43 @@ export const reputationFields: Record<string, { label: string; min: number; max:
   reputation_leaderboard_min_flights: { label: "Rated flights to appear in the reputation ranking", min: 1, max: 100, step: 1, integer: true },
 };
 export const isReputationKey = (key: string) => key in reputationFields || key in reputationSwitches;
+// CR-56 (docs/sql/0141): ranges mirror SQL supply_config_ok(); the database CHECK is authoritative.
+export const supplySwitches: Record<string, string> = {
+  supply_enabled: "Global demand wave on new quotes",
+  crisis_impact_enabled: "Crisis zones (CR-47 events) lower demand on new quotes",
+};
+export const supplyFields: Record<string, { label: string; min: number; max: number; step: number }> = {
+  supply_base: { label: "Wave centre (mean load multiplier)", min: 0.1, max: 1, step: 0.01 },
+  supply_amp_week: { label: "Weekly sine amplitude (fraction of centre)", min: 0, max: 0.3, step: 0.01 },
+  supply_period_week_days: { label: "Short sine period (days)", min: 1, max: 365, step: 1 },
+  supply_amp_season: { label: "Seasonal sine amplitude (fraction of centre)", min: 0, max: 0.3, step: 0.01 },
+  supply_period_season_days: { label: "Long sine period (days)", min: 1, max: 365, step: 1 },
+  supply_min: { label: "Wave lower clamp", min: 0.1, max: 1, step: 0.01 },
+  supply_max: { label: "Wave upper clamp", min: 0.1, max: 1, step: 0.01 },
+  supply_cargo_weight: { label: "Cargo / freighter sensitivity to the wave", min: 0, max: 1, step: 0.05 },
+  crisis_impact_global_cap: { label: "Maximum network-wide crisis penalty", min: 0, max: 0.3, step: 0.005 },
+  crisis_impact_ramp_in_hours: { label: "Hours to full strength after an event appears", min: 0, max: 336, step: 1 },
+  crisis_impact_recovery_hours: { label: "Recovery hours after an event ends", min: 0, max: 336, step: 1 },
+  crisis_impact_core_pct: { label: "Core radius (fraction of zone radius)", min: 0, max: 1, step: 0.05 },
+  crisis_impact_ash_route_factor: { label: "Demand on routes across a volcanic ash core", min: 0, max: 1, step: 0.05 },
+  crisis_impact_floor: { label: "Lowest local demand factor", min: 0.01, max: 1, step: 0.01 },
+};
+export const crisisImpactKinds = ["VOLCANO", "EARTHQUAKE", "STORM", "WILDFIRE", "FLOOD"] as const;
+const tierTriple = (max: number) => z.array(z.number().finite().min(0).max(max)).length(3);
+const crisisImpactKindSchema = z.object({
+  radius: tierTriple(1500), out: tierTriple(1), in: tierTriple(1), cargo: tierTriple(1), global: tierTriple(0.2), ash: z.boolean(),
+});
+export const crisisImpactKindsSchema = z.object({
+  VOLCANO: crisisImpactKindSchema, EARTHQUAKE: crisisImpactKindSchema, STORM: crisisImpactKindSchema,
+  WILDFIRE: crisisImpactKindSchema, FLOOD: crisisImpactKindSchema,
+});
+export type CrisisImpactKinds = z.infer<typeof crisisImpactKindsSchema>;
+export const isSupplyKey = (key: string) => key in supplyFields || key in supplySwitches || key === "crisis_impact_kinds";
 export function validateEconomyValue(key: string, value: unknown) {
+  if (key in supplySwitches) return z.boolean().parse(value);
+  const supply = supplyFields[key];
+  if (supply) return z.number().finite().min(supply.min).max(supply.max).parse(value);
+  if (key === "crisis_impact_kinds") return crisisImpactKindsSchema.parse(value);
   if (key in reputationSwitches) return z.boolean().parse(value);
   const reputation = reputationFields[key];
   if (reputation) {
