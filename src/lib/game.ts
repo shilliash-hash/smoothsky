@@ -58,6 +58,32 @@ export const transactionHistoryQuery = (companyId: string, aircraftId: string | 
     getNextPageParam: (lastPage) => lastPage.next,
   });
 
+/**
+ * One keyset page of the ledger (transaction_history_page, docs/sql/0113): the Dashboard preview reads a few rows,
+ * the history modal walks pages of TRANSACTION_MODAL_PAGE_SIZE with a cursor stack (no offset, no polling).
+ * Key stays under ["transaction-history", companyId] so the arrival sync invalidation still covers it.
+ */
+export const TRANSACTION_PREVIEW_SIZE = 8;
+export const TRANSACTION_MODAL_PAGE_SIZE = 25;
+export const transactionPageQuery = (companyId: string, aircraftId: string | null, beforeId: number | null, limit: number) =>
+  queryOptions({
+    queryKey: ["transaction-history", companyId, aircraftId, "page", limit, beforeId],
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("transaction_history_page" as never, {
+        p_company: companyId,
+        p_limit: limit + 1,
+        ...(aircraftId ? { p_aircraft: aircraftId } : {}),
+        ...(beforeId !== null ? { p_before_id: beforeId } : {}),
+      } as never);
+      if (error) throw error;
+      const rows = ((data ?? []) as TransactionHistoryRow[]);
+      const page = rows.slice(0, limit);
+      return { rows: page, next: rows.length > limit ? page[page.length - 1]?.id ?? null : null };
+    },
+  });
+
 export const ledgerAircraftQuery = (companyId: string) =>
   queryOptions({
     queryKey: ["ledger-aircraft", companyId],

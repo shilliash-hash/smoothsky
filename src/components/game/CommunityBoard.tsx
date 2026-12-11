@@ -42,6 +42,11 @@ function near(m: Mission) {
   return m.near_nm !== null && m.near_registration ? `${Math.round(m.near_nm)} NM from ${m.near_registration}` : "No airline aircraft yet";
 }
 
+/** Within NEAR_NM of an own aircraft: amber; farther offers (nearest anywhere) are greyed so "far" never reads as "near". */
+function isNear(m: Mission) {
+  return m.near_nm !== null && m.near_nm <= NEAR_NM;
+}
+
 function Rivet({ className }: { className: string }) {
   return <span aria-hidden="true" className={`absolute h-1.5 w-1.5 rounded-full bg-[#5f7a6d] shadow-[inset_-1px_-1px_0_#1b2a23] ${className}`} />;
 }
@@ -52,7 +57,7 @@ function PropellerBlade() {
     <svg
       aria-hidden="true"
       viewBox="0 0 240 60"
-      className="pointer-events-none absolute -top-11 right-3 z-20 hidden h-[52px] w-[208px] -rotate-[14deg] drop-shadow-[0_6px_6px_rgba(0,0,0,0.55)] md:block"
+      className="pointer-events-none absolute -top-14 right-2 z-20 hidden h-[64px] w-[256px] -rotate-[14deg] drop-shadow-[0_6px_6px_rgba(0,0,0,0.55)] md:block lg:-right-10"
     >
       <defs>
         <linearGradient id="cr50-blade" x1="0" y1="0" x2="0" y2="1">
@@ -83,7 +88,7 @@ function PropellerBlade() {
 export function CommunityBoard() {
   const { data, isPending, isError } = useQuery(missionsQuery);
   const notes = useMemo(() => communityBoardNotes(data?.missions ?? []), [data]);
-  const closeCount = notes.filter((m) => m.near_nm !== null && m.near_nm <= NEAR_NM).length;
+  const closeCount = notes.filter(isNear).length;
   const subtitle = isPending
     ? "Reading the board…"
     : isError
@@ -95,7 +100,7 @@ export function CommunityBoard() {
           : "Nothing close — nearest jobs anywhere";
 
   return (
-    <section aria-labelledby="community-board-title" className="relative mt-6 rounded-md border-[3px] border-[#22332b] px-3.5 pb-2.5 pt-3" style={corkStyle}>
+    <section aria-labelledby="community-board-title" className="relative rounded-md border-[3px] border-[#22332b] px-3.5 pb-2.5 pt-3" style={corkStyle}>
       <PropellerBlade />
       <Rivet className="left-1 top-1" />
       <Rivet className="right-1 top-1" />
@@ -129,7 +134,7 @@ export function CommunityBoard() {
                   <span className="readout block text-[10px] tracking-wide text-[#5c4a14]">{kindLabel(m)}</span>
                   <span className="mt-1 line-clamp-2 text-sm font-semibold leading-tight">{noteTitle(m)}</span>
                   <span className="readout mt-1.5 block text-[11px]">{m.origin_icao} → {m.destination_icao}</span>
-                  <span className="mt-0.5 block text-[11px] font-semibold text-[#6b3d00]">{near(m)}</span>
+                  <span className={`mt-0.5 block text-[11px] font-semibold ${isNear(m) ? "text-[#6b3d00]" : "text-[#5f584b]"}`}>{near(m)}</span>
                 </button>
               </PopoverTrigger>
               <PopoverContent align="center" className="w-[min(340px,calc(100vw-2rem))] border-[#8a7440] bg-[#fff7d6] p-4 text-[#2b2410]">
@@ -137,7 +142,7 @@ export function CommunityBoard() {
                 <p className="mt-1 text-lg font-semibold leading-tight">{noteTitle(m)}</p>
                 <p className="readout mt-1 text-xs">{m.origin_icao} → {m.destination_icao} · {Math.round(Number(m.distance_nm))} NM</p>
                 {m.local_story && <p className="mt-2 text-sm leading-snug">{m.local_story}</p>}
-                <p className="mt-2 text-xs text-[#6b3d00]">{near(m)} · load {load(m)} · payout {formatCr(Number(m.payout))}</p>
+                <p className={`mt-2 text-xs ${isNear(m) ? "text-[#6b3d00]" : "text-[#5f584b]"}`}>{near(m)} · load {load(m)} · payout {formatCr(Number(m.payout))}</p>
                 <Link
                   to="/missions"
                   search={{ mission: m.id }}

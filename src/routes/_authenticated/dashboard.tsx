@@ -1,9 +1,8 @@
-import { accountLabel, cleanLedgerDescription, entryTypeLabel } from "@/lib/ledger-format";
 import { displayTerminology } from "@/lib/display-terminology";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
-import { keepPreviousData, useInfiniteQuery, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { MapPin } from "lucide-react";
-import { companyQuery, fleetQuery, ledgerQuery, ledgerAircraftQuery, transactionHistoryQuery } from "@/lib/game";
+import { companyQuery, fleetQuery, ledgerQuery } from "@/lib/game";
 import { economyQuery } from "@/lib/game";
 import { formatCr } from "@/lib/rules";
 import { Button } from "@/components/ui/button";
@@ -15,8 +14,6 @@ import { fleetOverviewQuery, companyResultsQuery } from "@/lib/fleet";
 import { FleetCarousel } from "@/components/game/FleetCarousel";
 import { CompanyResults } from "@/components/game/CompanyResults";
 import { AircraftDetails } from "@/components/game/AircraftDetails";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { flightTransactionContext } from "@/lib/transaction-history";
 import { basesQuery } from "@/lib/bases";
 import { baseAction } from "@/lib/bases.functions";
 import { healthTone } from "@/lib/bases-rules";
@@ -31,6 +28,7 @@ import { DashboardAtmosphere } from "@/components/game/DashboardAtmosphere";
 import { DashboardFlightSync } from "@/components/game/DashboardFlightSync";
 import { CrisisHeadlines } from "@/components/game/CrisisHeadlines";
 import { CommunityBoard } from "@/components/game/CommunityBoard";
+import { TransactionHistoryPanel } from "@/components/game/TransactionHistoryPanel";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   beforeLoad: async ({ context }) => {
@@ -52,15 +50,11 @@ function Dashboard() {
   const [recovering, setRecovering] = useState(false);
   const { data: overview } = useSuspenseQuery(fleetOverviewQuery);
   const [selected, setSelected] = useState<string | null>(null);
-  const [ledgerAircraft, setLedgerAircraft] = useState<string | null>(null);
   const { data: company } = useSuspenseQuery(companyQuery);
   const { data: economy } = useQuery(economyQuery);
   const c = company;
   const { data: ledger = [] } = useQuery(ledgerQuery(c?.id ?? ""));
   const { data: fleet = [] } = useQuery(fleetQuery(c?.id ?? ""));
-  const { data: historyAircraft = [] } = useQuery(ledgerAircraftQuery(c?.id ?? ""));
-  const { data: history, isPending: historyPending, error: historyError, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({ ...transactionHistoryQuery(c?.id ?? "", ledgerAircraft), enabled: !!c?.id, placeholderData: keepPreviousData });
-  const transactions = history?.pages.flatMap(p => p.rows) ?? [];
   const balance = bases.health?.balance ?? ledger[0]?.balance_after ?? 0;
   if (!c) return null;
   const hb = c.home_base;
@@ -95,9 +89,13 @@ function Dashboard() {
       </div>
       </section>
 
-      <CommunityBoard />
+      {/* CR-50 UI: notice board (2/3) beside Operational flights (1/3); Fleet (1/3) beside Transaction history (2/3). */}
+      <div className="mt-6 grid items-start gap-8 lg:grid-cols-3">
+        <div className="min-w-0 lg:col-span-2"><CommunityBoard /></div>
+        <OperationalFlightsBoard companyId={c.id} />
+      </div>
 
-      <div className="mt-8 grid gap-8 lg:grid-cols-2">
+      <div className="mt-8 grid items-start gap-8 lg:grid-cols-3">
       <section className="min-w-0">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Fleet <span className="block text-xs font-normal text-muted-foreground">{fleet.filter(f=>f.ownership === "LEASED").length} / {Number(economy?.["max_active_leases"] ?? 3)} leased · {fleet.filter(f=>f.ownership === "OWNED").length} owned · {fleet.filter(f=>f.ownership === "RENTAL").length} rentals</span></h2>
@@ -112,53 +110,9 @@ function Dashboard() {
           <FleetCarousel compact companyId={c.id} fleet={fleet} contractEnd={id => overview.contracts.find(k => k.aircraft_id === id)?.ends_at} onSelect={setSelected} />
         )}
       </section>
-      <OperationalFlightsBoard companyId={c.id} />
+      <div className="min-w-0 lg:col-span-2"><TransactionHistoryPanel companyId={c.id} /></div>
       </div>
 
-           <section className="mt-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">Transaction history</h2>
-          <Select
-            value={ledgerAircraft ?? "all"}
-            onValueChange={(value) => {
-              setLedgerAircraft(value === "all" ? null : value);
-            }}
-          >
-            <SelectTrigger aria-label="Filter transactions by aircraft" className="w-full sm:w-64"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All aircraft & company entries</SelectItem>
-              {historyAircraft.map((aircraft) => <SelectItem key={aircraft.id} value={aircraft.id}>{aircraft.registration}{aircraft.returned_at ? " · Returned" : ""}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="mt-3 overflow-x-auto border-y border-border">
-          <table className="w-full min-w-[760px] text-sm">
-            <thead className="bg-panel text-left text-xs uppercase text-muted-foreground">
-              <tr className="border-b border-border"><th className="p-3">Date</th><th className="p-3">Type</th><th className="p-3">Description</th><th className="p-3">Accounts (Dr / Cr)</th><th className="p-3 text-right">Amount</th><th className="p-3 text-right">Balance</th></tr>
-            </thead>
-            <tbody className="readout">
-              {(historyPending || historyError || transactions.length === 0) && <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">{historyPending ? "Loading transactions…" : historyError ? "Unable to load transactions." : "No transactions for this aircraft."}</td></tr>}
-              {transactions.map((e) => (
-                <tr key={e.id} className="border-b border-border/50 last:border-0">
-                  <td className="p-3 text-muted-foreground">{new Date(e.created_at).toLocaleString("en-US")}</td>
-                  <td className="p-3">{entryTypeLabel(e.entry_type)}</td>
-                  <td className="p-3 font-sans">{flightTransactionContext(e) ? <span className="readout text-primary">{flightTransactionContext(e)}</span> : displayTerminology(cleanLedgerDescription(e.description))}</td>
-                  <td className="p-3 text-xs text-muted-foreground">{accountLabel(e.debit_account)} / {accountLabel(e.credit_account)}</td>
-                  <td className={`p-3 text-right ${e.company_delta >= 0 ? "text-success" : "text-destructive"}`}>{e.company_delta >= 0 ? "+" : ""}{formatCr(e.company_delta)}</td>
-                  <td className="p-3 text-right">{formatCr(e.balance_after)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {hasNextPage && (
-          <div className="mt-3 flex justify-center">
-            <Button variant="outline" size="sm" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
-              {isFetchingNextPage ? "Loading…" : "Show more"}
-            </Button>
-          </div>
-        )}
-      </section>
       {selected && (() => { const f = overview.fleet.find(f => f.id === selected); return f ? <AircraftDetails aircraft={f.id} registration={f.registration} baseRate={Number(f.type?.weekly_rate ?? f.weekly_rate)} renewalDiscount={Number(overview.rules.renewal_discount)} onClose={() => setSelected(null)} /> : null; })()}
       <Dialog open={restructure} onOpenChange={open => { if (!recovering) setRestructure(open); }}><DialogContent><DialogTitle>Controlled company restructuring</DialogTitle><DialogDescription>All aircraft will be returned or liquidated at their recorded purchase value. All FBOs will close without refunds. Cash will restart at the current starting-capital setting; company identity and transaction history remain. Finish or cancel active flights first.</DialogDescription><label className="text-sm">Type RESTRUCTURE to confirm<Input aria-label="Restructuring confirmation" value={confirmation} onChange={e => setConfirmation(e.target.value)} className="mt-2" /></label><div className="flex justify-end gap-3"><Button variant="outline" disabled={recovering} onClick={() => setRestructure(false)}>Cancel</Button><Button variant="destructive" disabled={recovering || confirmation !== "RESTRUCTURE"} onClick={async () => { setRecovering(true); try { await recover({ data: { action: "restructure", confirmation: "RESTRUCTURE" } }); setRestructure(false); setConfirmation(""); await qc.invalidateQueries(); toast.success("Company restructured — history retained"); } catch (e) { toast.error(e instanceof Error ? displayTerminology(e.message) : "Restructuring failed"); } finally { setRecovering(false); } }}>Confirm restructuring</Button></div></DialogContent></Dialog>
     </AppShell>

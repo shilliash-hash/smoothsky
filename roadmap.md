@@ -445,7 +445,9 @@
 - [x] /missions: LOCAL OPS label, story and "NM from <registration>" on rows; `?mission=<id>` deep link highlights and opens the offer.
 - [x] Dashboard: `CommunityBoard.tsx` — "LOCAL DISPATCH · COMMUNITY BOARD", one row of 4 notes (nearest non-crisis offers, nearest anywhere when nothing is close) in a gunmetal frame between the KPI row and Fleet / Operational flights, popover details + "Open in Missions"; decorative propeller blade (pointer-events none, hidden below md). BREAKING strip, KPI cards, Fleet carousel and Operational flights unchanged.
 - [x] Local PostgreSQL 16 with migrations to 0131: 43/43 tests (3× replay + replay with data, hotspot rules, ring/runway/size, caps, cooldown, variety, refresh target, board privacy/sort/throttle/expiry, permissions, accept via unchanged RPC); `tsc --noEmit` clean, `vite build` OK.
-- [ ] Run 0132 on PROD (manual), then `SELECT public.local_ops_spawn();` once, then deploy the frontend. Manual signed-in visual check (desktop + mobile).
+- [x] 0132 run on PROD, frontend deployed (2026-12-11).
+- [x] UI follow-up (frontend only, no SQL): notice board 2/3 beside Operational flights 1/3, Fleet 1/3 beside Transaction history 2/3; offers farther than 150 NM greyed; larger propeller blade. Transaction history: compact `MM/DD HH:mm` stamps (full time in tooltip), Dashboard preview of 8 rows (one small keyset read instead of 20-row pages), "Show more" opens `TransactionHistoryPanel` modal with Newer/Older keyset pages of 25 (cursor stack on `transaction_history_page`, no offset, reads only while open; Accounts column in the modal).
+- [ ] Manual signed-in visual check of the UI follow-up (desktop + mobile).
 
 ## Post-1.0 backlog
 - [ ] CR-45 — Commercial FBO tiers & guest revenue (needs anti-laundering design between own companies / multi-accounts).
