@@ -74,3 +74,4 @@ use the editor.
 - CR-30 gates reads, quotes/reservations/dispatch per company; lazy SQL expiry, no cron.
 - Owner reads of flights / company_ledger / fleet_aircraft always add an explicit company_id filter (RLS is a row filter, not an index condition); indexes on flights or company_ledger are built in a separate CONCURRENTLY file run statement by statement (docs/sql/0135b).
 - Flight numbers are not identifiers: they repeat across a company's history and are unique only among its active flights (flights_company_number_active_unique, docs/sql/0136b). Always identify flights by flights.id, never by flight_number.
+- Maintenance check pricing has one formula: mx_quote_at (docs/sql/0137), used by maintenance_quote / perform_maintenance and maintenance_plan. Never re-implement check prices in the frontend; the Dashboard MRO tag only decides *which* aircraft are due from cached fleet + economy and prices on click.

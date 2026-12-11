@@ -129,7 +129,7 @@ export const operationalBoardQuery = (companyId: string) => queryOptions({
   // Active flights need timely status; an idle board only checks once a minute.
   refetchInterval: (q) => (q.state.data?.active.length ? 30_000 : false),
   queryFn: async () => {
-    const projection = "id, company_id, flight_number, aircraft_id, origin_icao, destination_icao, status, pilot_mode, passengers, created_at, completed_at, divert_state, aircraft:fleet_aircraft(registration)" as const;
+    const projection = "id, company_id, flight_number, aircraft_id, origin_icao, destination_icao, status, pilot_mode, passengers, estimated_minutes, created_at, completed_at, divert_state, aircraft:fleet_aircraft(registration)" as const;
     const [active, recent] = await Promise.all([
       supabase.from("flights").select(projection).eq("company_id", companyId).in("status", ACTIVE_OPERATION_STATUSES).order("created_at", { ascending: false }),
       supabase.from("flights").select(projection).eq("company_id", companyId).in("status", ["COMPLETED", "CANCELLED"]).order("completed_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).limit(8),

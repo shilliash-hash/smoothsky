@@ -2,13 +2,13 @@ import { displayTerminology } from "@/lib/display-terminology";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { MapPin } from "lucide-react";
-import { companyQuery, fleetQuery, ledgerQuery } from "@/lib/game";
+import { companyQuery, fleetQuery, ledgerQuery, operationalBoardQuery } from "@/lib/game";
 import { economyQuery } from "@/lib/game";
 import { formatCr } from "@/lib/rules";
 import { Button } from "@/components/ui/button";
 import { SmoothCoin } from "@/components/game/SmoothCoin";
 import { AppShell } from "@/components/game/AppShell";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { PublicDossierButton } from "@/components/game/CompanyDossier";
 import { fleetOverviewQuery, companyResultsQuery } from "@/lib/fleet";
 import { FleetCarousel } from "@/components/game/FleetCarousel";
@@ -28,6 +28,8 @@ import { DashboardAtmosphere } from "@/components/game/DashboardAtmosphere";
 import { DashboardFlightSync } from "@/components/game/DashboardFlightSync";
 import { CrisisHeadlines } from "@/components/game/CrisisHeadlines";
 import { CommunityBoard } from "@/components/game/CommunityBoard";
+import { MaintenanceStrip, MaintenanceTag } from "@/components/game/MaintenanceTag";
+import { dueLabel, maintenanceDue, maintenanceDueConfig } from "@/lib/maintenance";
 import { TransactionHistoryPanel } from "@/components/game/TransactionHistoryPanel";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
@@ -55,6 +57,14 @@ function Dashboard() {
   const c = company;
   const { data: ledger = [] } = useQuery(ledgerQuery(c?.id ?? ""));
   const { data: fleet = [] } = useQuery(fleetQuery(c?.id ?? ""));
+  // CR-53: aircraft due for a check, from caches the Dashboard already holds (no extra request; the operational board
+  // query is the same one OperationalFlightsBoard observes).
+  const { data: board } = useQuery({ ...operationalBoardQuery(c?.id ?? ""), enabled: !!c?.id });
+  const due = useMemo(() => maintenanceDue(overview.fleet, c?.id, maintenanceDueConfig(economy), board?.active ?? []), [overview, c?.id, economy, board]);
+  const dueFlags = useMemo(() => new Map(due.map((d) => [d.id, { label: dueLabel(d), tone: d.tone }] as const)), [due]);
+  const [fleetFocus, setFleetFocus] = useState<{ id: string; n: number } | null>(null);
+  const [dueHover, setDueHover] = useState<string | null>(null);
+  const showInFleet = (id: string) => setFleetFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }));
   const balance = bases.health?.balance ?? ledger[0]?.balance_after ?? 0;
   if (!c) return null;
   const hb = c.home_base;
@@ -91,12 +101,13 @@ function Dashboard() {
 
       {/* CR-50 UI: notice board (2/3) beside Operational flights (1/3); Fleet (1/3) beside Transaction history (2/3). */}
       <div className="mt-6 grid items-stretch gap-8 lg:grid-cols-3">
-        <div className="min-w-0 lg:col-span-2"><CommunityBoard /></div>
+        <div className="relative min-w-0 lg:col-span-2"><CommunityBoard /><MaintenanceTag due={due} onShowInFleet={showInFleet} onHover={setDueHover} /></div>
         <OperationalFlightsBoard companyId={c.id} />
       </div>
 
       <div className="mt-8 grid items-start gap-8 lg:grid-cols-3">
-      <section className="min-w-0">
+      <section className={`min-w-0 ${due.length > 0 ? "lg:pt-[92px]" : ""}`}>
+        <MaintenanceStrip due={due} onShowInFleet={showInFleet} />
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Fleet <span className="block text-xs font-normal text-muted-foreground">{fleet.filter(f=>f.ownership === "LEASED").length} / {Number(economy?.["max_active_leases"] ?? 3)} leased · {fleet.filter(f=>f.ownership === "OWNED").length} owned · {fleet.filter(f=>f.ownership === "RENTAL").length} rentals</span></h2>
           <Button asChild size="sm" variant="outline"><Link to="/market">Aircraft market</Link></Button>
@@ -107,7 +118,7 @@ function Dashboard() {
             <Button asChild className="mt-4"><Link to="/market">Lease your first aircraft</Link></Button>
           </div>
         ) : (
-          <FleetCarousel compact companyId={c.id} fleet={fleet} contractEnd={id => overview.contracts.find(k => k.aircraft_id === id)?.ends_at} onSelect={setSelected} />
+          <FleetCarousel compact companyId={c.id} fleet={fleet} contractEnd={id => overview.contracts.find(k => k.aircraft_id === id)?.ends_at} onSelect={setSelected} flags={dueFlags} focus={fleetFocus} hoverId={dueHover} />
         )}
       </section>
       <div className="min-w-0 lg:col-span-2"><TransactionHistoryPanel companyId={c.id} /></div>

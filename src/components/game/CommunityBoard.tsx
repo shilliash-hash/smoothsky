@@ -115,6 +115,65 @@ function PropellerBlade() {
   );
 }
 
+/**
+ * CR-53 · old dispatch-office picture light over the top frame: a long brushed dark-brass hood on two C-shaped arms that
+ * clip onto the frame. Pure decoration (pointer-events none, hidden below md), same metal as the MRO telescopic arm.
+ */
+function PictureLight() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 300 62"
+      className="pointer-events-none absolute -top-[46px] left-[34%] z-20 hidden h-[62px] w-[300px] -translate-x-1/2 drop-shadow-[0_5px_5px_rgba(0,0,0,0.5)] md:block"
+    >
+      <defs>
+        <linearGradient id="cr53-brass" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#c2a971" />
+          <stop offset="0.3" stopColor="#7a6a49" />
+          <stop offset="0.65" stopColor="#3f3729" />
+          <stop offset="1" stopColor="#1c1813" />
+        </linearGradient>
+        <linearGradient id="cr53-arm" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#8f7c55" />
+          <stop offset="0.5" stopColor="#4a4030" />
+          <stop offset="1" stopColor="#221d15" />
+        </linearGradient>
+        <linearGradient id="cr53-slot" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffe2b0" stopOpacity="0.55" />
+          <stop offset="1" stopColor="#ffc878" stopOpacity="0" />
+        </linearGradient>
+        <pattern id="cr53-brush" width="7" height="2" patternUnits="userSpaceOnUse">
+          <rect width="5" height="0.6" fill="#ffffff" opacity="0.07" />
+        </pattern>
+      </defs>
+      {/* two C-shaped arms: clip on the top frame, curve back and up, then forward into the hood */}
+      {[74, 226].map((x) => (
+        <g key={x}>
+          <path d={`M${x} 52 C ${x - 26} 50 ${x - 26} 22 ${x} 20`} fill="none" stroke="#14110c" strokeWidth="6.5" strokeLinecap="round" />
+          <path d={`M${x} 52 C ${x - 26} 50 ${x - 26} 22 ${x} 20`} fill="none" stroke="url(#cr53-arm)" strokeWidth="4.5" strokeLinecap="round" />
+          <rect x={x - 9} y="49" width="18" height="9" rx="2" fill="#3f3729" stroke="#14110c" strokeWidth="0.9" />
+          <circle cx={x} cy="53.5" r="1.8" fill="#b39b68" />
+        </g>
+      ))}
+      {/* hood: long half-cylinder shade with a slightly lower front lip */}
+      <path d="M14 13 Q 14 4 26 4 L 274 4 Q 286 4 286 13 L 283 27 Q 282 31 274 31 L 26 31 Q 18 31 17 27 Z" fill="url(#cr53-brass)" stroke="#14110c" strokeWidth="1.1" />
+      <path d="M14 13 Q 14 4 26 4 L 274 4 Q 286 4 286 13 L 283 27 Q 282 31 274 31 L 26 31 Q 18 31 17 27 Z" fill="url(#cr53-brush)" />
+      <path d="M26 8 L 274 8" stroke="#f1e2b8" strokeWidth="0.9" opacity="0.5" />
+      <path d="M20 22 L 280 22" stroke="#14110c" strokeWidth="0.6" opacity="0.6" />
+      <rect x="8" y="7" width="9" height="22" rx="3" fill="#2c261b" stroke="#14110c" strokeWidth="0.9" />
+      <rect x="283" y="7" width="9" height="22" rx="3" fill="#2c261b" stroke="#14110c" strokeWidth="0.9" />
+      {/* faint warm slot under the shade */}
+      <rect x="24" y="30" width="252" height="6" fill="url(#cr53-slot)" />
+    </svg>
+  );
+}
+
+/** Barely-there warm wash from the picture light (opacity 0.06), painted under the notes so they stay crisp. */
+const lampGlowStyle: CSSProperties = {
+  background: "radial-gradient(ellipse 55% 85% at 34% 0%, #ffc878 0%, rgba(255,200,120,0.45) 45%, transparent 75%)",
+  opacity: 0.06,
+};
+
 export function CommunityBoard() {
   const { data, isPending, isError } = useQuery(missionsQuery);
   // Both are cached by the Dashboard route (beforeLoad / loader); these observers read the cache, never poll.
@@ -143,6 +202,8 @@ export function CommunityBoard() {
 
   return (
     <section aria-labelledby="community-board-title" className="relative flex h-full min-h-[22rem] flex-col rounded-md border-[3px] border-[#22332b] px-3.5 pb-2.5 pt-3" style={corkStyle}>
+      <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-[3px]" style={lampGlowStyle} />
+      <PictureLight />
       <PropellerBlade />
       <Rivet className="left-1 top-1" />
       <Rivet className="right-1 top-1" />

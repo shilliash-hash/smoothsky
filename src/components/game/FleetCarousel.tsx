@@ -15,7 +15,9 @@ type Aircraft = { id: string; registration: string; status: string; location_ica
 const pills: { id: FleetFilter; label: string }[] = [{ id: "all", label: "All" }, { id: "available", label: "Available" }, { id: "flight", label: "In Flight" }, { id: "sale", label: "For Sale" }];
 const statusLabel: Record<string, string> = { AVAILABLE: "Available", EN_ROUTE: "In flight", DISPATCHED: "Dispatched", DIVERTED: "Diverted", RESERVED: "Reserved" };
 
-export function FleetCarousel({ companyId, fleet, contractEnd, onSelect, compact = false }: { companyId: string; fleet: Aircraft[]; contractEnd: (id: string) => string | undefined; onSelect: (id: string) => void; compact?: boolean }) {
+/** CR-53: optional maintenance flags (from the Dashboard MRO tag) and a focus request that scrolls a card into view. */
+export type FleetFlag = { label: string; tone: "amber" | "red" };
+export function FleetCarousel({ companyId, fleet, contractEnd, onSelect, compact = false, flags, focus, hoverId }: { companyId: string; fleet: Aircraft[]; contractEnd: (id: string) => string | undefined; onSelect: (id: string) => void; compact?: boolean; flags?: Map<string, FleetFlag>; focus?: { id: string; n: number } | null; hoverId?: string | null }) {
   const { data: listed = [] } = useQuery({ queryKey: ["fleet-listings", companyId], enabled: !!companyId, queryFn: async () => {
     const { data, error } = await supabase.from("used_aircraft_listings").select("fleet_aircraft_id").eq("seller_company_id", companyId).eq("status", "ACTIVE");
     if (error) throw error; return data.map(r => r.fleet_aircraft_id).filter((x): x is string => !!x);
@@ -30,6 +32,19 @@ export function FleetCarousel({ companyId, fleet, contractEnd, onSelect, compact
   const [view, setView] = useState({ first: 0, perView: 1, atEnd: true });
   const measure = () => { const el = ref.current; const card = el?.firstElementChild as HTMLElement | null; if (!el || !card) return setView({ first: 0, perView: 1, atEnd: true }); const w = card.offsetWidth + 12; setView({ first: Math.round(el.scrollLeft / w), perView: Math.max(1, Math.round(el.clientWidth / w)), atEnd: el.scrollLeft + el.clientWidth >= el.scrollWidth - 4 }); };
   useEffect(() => { ref.current?.scrollTo({ left: 0 }); measure(); window.addEventListener("resize", measure); return () => window.removeEventListener("resize", measure); }, [items.length, filter]);
+  const [flash, setFlash] = useState<string | null>(null);
+  const handled = useRef(0);
+  // Focus request: show every aircraft, bring the card into view (carousel and page), ring it for a moment.
+  useEffect(() => { if (focus) setFilter("all"); }, [focus]);
+  useEffect(() => {
+    if (!focus || handled.current === focus.n) return;
+    const card = ref.current?.querySelector<HTMLElement>(`[data-aircraft="${focus.id}"]`);
+    if (!card) return; // filter switch still rendering; runs again when items change
+    handled.current = focus.n;
+    card.scrollIntoView({ behavior: "smooth", block: "center", inline: "start" });
+    setFlash(focus.id);
+    window.setTimeout(() => setFlash((id) => (id === focus.id ? null : id)), 2600);
+  }, [focus, items]);
   const scroll = (dir: number) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth, behavior: "smooth" });
   const onWheel = (e: React.WheelEvent) => { const el = ref.current; if (el && Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) { const max = el.scrollWidth - el.clientWidth; if ((e.deltaY > 0 && el.scrollLeft < max) || (e.deltaY < 0 && el.scrollLeft > 0)) { e.preventDefault(); el.scrollLeft += e.deltaY; } } };
   const last = Math.min(items.length, view.first + view.perView);
@@ -48,12 +63,13 @@ export function FleetCarousel({ companyId, fleet, contractEnd, onSelect, compact
     </div>
     {items.length === 0 ? <p className="mt-3 border-y border-border py-6 text-center text-sm text-muted-foreground">No aircraft match this filter.</p> : <div className="relative mt-3">
       <div ref={ref} onScroll={measure} onWheel={onWheel} className="flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {items.map(f => <div key={f.id} className={`instrument w-full shrink-0 snap-start p-4 ${compact ? "" : "md:w-[calc((100%-0.75rem)/2)] lg:w-[calc((100%-1.5rem)/3)]"}`}>
+        {items.map(f => { const flag = flags?.get(f.id); const lit = flash === f.id || hoverId === f.id; return <div key={f.id} data-aircraft={f.id} className={`instrument w-full shrink-0 snap-start p-4 transition-shadow ${lit ? (flag?.tone === "red" ? "ring-2 ring-[#f87171]" : "ring-2 ring-[#fb923c]") : ""} ${compact ? "" : "md:w-[calc((100%-0.75rem)/2)] lg:w-[calc((100%-1.5rem)/3)]"}`}>
           <Button variant="ghost" aria-label={`Aircraft accounts ${f.registration}`} onClick={() => onSelect(f.id)} className="block h-auto w-full p-0 text-left font-normal whitespace-normal">
           <div className="flex items-center justify-between gap-2">
             <span className="readout text-lg text-primary">{f.registration}</span>
             <span className="flex gap-1">{forSale.has(f.id) && <span className="rounded-sm bg-amber/15 px-2 py-0.5 text-xs text-amber">For sale</span>}<span className={`rounded-sm px-2 py-0.5 text-xs ${f.status === "DIVERTED" ? "bg-amber/15 text-amber" : isAirborne(f.status) ? "bg-primary/15 text-primary" : f.status === "AVAILABLE" ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"}`}>{statusLabel[f.status] ?? f.status}</span></span>
           </div>
+          {flag && <p className={`readout mt-1 text-xs font-semibold ${flag.tone === "red" ? "text-destructive" : "text-[#fb923c]"}`}>● {flag.label}</p>}
           <p className="mt-1 text-sm">{f.type?.manufacturer} {f.type?.model}{f.nickname && <span className="block text-xs italic text-primary">“{f.nickname}”</span>}</p>
           <dl className="readout mt-3 grid grid-cols-2 gap-1 text-xs text-muted-foreground">
             <dt>Location</dt><dd className="text-right text-foreground">{f.location_icao}</dd>
@@ -67,7 +83,7 @@ export function FleetCarousel({ companyId, fleet, contractEnd, onSelect, compact
             {activeFlight.has(f.id) && <FlightBriefing flightId={activeFlight.get(f.id) ?? ""} label="Flight plan" className="flex-1" />}
             {f.status === "DIVERTED" && <Button asChild variant="outline" size="sm" className="h-auto flex-1 whitespace-normal py-2 text-amber"><Link to="/dispatch" search={{ aircraft: f.id }}><Navigation className="h-4 w-4" />Resolve in Dispatch</Link></Button>}
           </div>}
-        </div>)}
+        </div>; })}
       </div>
 {!compact && !view.atEnd && <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-16 bg-gradient-to-l from-background to-transparent" />}
     </div>}

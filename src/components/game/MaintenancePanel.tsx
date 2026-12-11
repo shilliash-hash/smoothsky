@@ -43,7 +43,7 @@ export function MaintenancePanel({ aircraft, state, idle }: { aircraft: string; 
     <Button size="sm" variant="outline" className="mt-2 w-full" disabled={!idle} onClick={show}><Wrench className="h-4 w-4" />Maintenance</Button>
     <Dialog open={open} onOpenChange={o => !busy && setOpen(o)}><DialogContent>
       <DialogTitle>Maintenance & MRO</DialogTitle>
-      <DialogDescription>Check availability depends on airport size. Your FBO Maintenance Bay adds +1 facility level and applies a 35% discount.</DialogDescription>
+      <DialogDescription>Check availability depends on airport size. Your FBO Maintenance Bay adds +1 facility level and a discount (35% for owned aircraft, 15% for leased).</DialogDescription>
       {!quotes ? <p className="text-sm text-muted-foreground">Loading quotes…</p> : <div className="divide-y divide-border">
         {quotes.map((q, i) => <div key={q.kind} className="flex items-center justify-between gap-3 py-2.5 text-sm">
           <div className="space-y-0.5">

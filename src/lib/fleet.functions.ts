@@ -188,3 +188,21 @@ export const performMaintenance = createServerFn({ method: "POST" })
     if (result.error) throw new Error(result.error.message);
     return result.data as MaintenanceQuote;
   });
+
+// CR-53: read-only plan for the Dashboard MRO tag (docs/sql/0137). Called only when the tag is opened.
+export type MaintenancePlanPlace = { icao: string; name: string | null; roles: ("HERE" | "NEXT" | "HQ" | "FBO")[]; quote: MaintenanceQuote | null; mechanic: MaintenanceQuote | null };
+export type MaintenancePlan = {
+  aircraft_id: string; registration: string; type: string; tier: number; ownership: string; status: string; maintenance_status: string;
+  location_icao: string; next_icao: string | null; leg_hours: number;
+  remaining: Record<"A" | "C" | "D", number>; warn: Record<"A" | "C" | "D", number>;
+  due_kind: "A" | "C" | "D" | null; due_remaining: number | null; due_remaining_after_leg: number | null; places: MaintenancePlanPlace[];
+};
+export const getMaintenancePlan = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ aircraft: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    const rpc = context.supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const result = await rpc.call(context.supabase, "maintenance_plan", { p_aircraft: data.aircraft });
+    if (result.error) throw new Error(result.error.message);
+    return result.data as MaintenancePlan;
+  });
