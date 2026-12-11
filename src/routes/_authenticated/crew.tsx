@@ -159,7 +159,7 @@ function Crew() {
             <dt className="font-semibold">Your share {quote["pilot_mode"] !== "PERSONAL" && `(${quote["commission_pct"]}%)`}</dt><dd className={`readout text-right font-semibold ${Number(quote["pilot_share"]) >= 0 ? "text-primary" : "text-destructive"}`}>{formatCr(Number(quote["pilot_share"]))}</dd>
           </dl>}
           {quote?.["pilot_mode"] === "PERSONAL" && <p className="mt-2 text-xs text-muted-foreground">Operating costs are paid from your wallet at dispatch and refunded if you cancel.</p>}
-          <Input className="mt-3" placeholder="Flight number (optional)" value={flightNumber} onChange={e => setFlightNumber(e.target.value.toUpperCase())} />
+          <Input className="mt-3" maxLength={8} placeholder="Flight number (optional)" value={flightNumber} onChange={e => setFlightNumber(e.target.value.toUpperCase())} />
           <Button className="mt-3 w-full" disabled={busy || !quote || Number(quote["passengers"]) <= 0} onClick={() => run(async () => { await act({ data: { action: "dispatch", aircraft: selected.id, destination, flightNumber: flightNumber || undefined } }); setDestination(""); setFlightNumber(""); setQuote(null); }, "Flight dispatched")}>Dispatch</Button>
         </>}
       </div>

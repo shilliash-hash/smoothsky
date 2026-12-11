@@ -314,6 +314,7 @@
 - [x] Add company-sequenced flight numbers, backfill previous flights and accept a player override at dispatch.
 - [x] Show flight number, registration and route in operations, radar and transaction history.
 - [x] Verify numbering, dispatch overrides, settlement history and signed-in views.
+- [x] CR-52: flight numbers can repeat (e.g. a daily airline route); unique only among active flights of a company (DISPATCHED/EN_ROUTE/DIVERTED) via partial unique index, pre-checked in /dispatch from cached flights; new numbers 3–8 chars (board XXXNNNNN), SimBrief numbers cut to 8; history, settlements and ACARS stay keyed by flight id (docs/sql/0136, 0136b).
 
 ## FOBs & financial obligations
 - [x] Align Dispatch destination and flight-number fields.

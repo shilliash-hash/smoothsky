@@ -232,6 +232,10 @@ function Dispatch() {
   const [route, setRoute] = useState<RouteWaypoint[] | null>(null);
   const [routeMode, setRouteMode] = useState<"route" | "direct">("route");
   const numberValid = flightNumberSchema.safeParse(flightNumber ?? d.nextFlightNumber ?? "").success;
+  // CR-52: numbers may repeat; only an active flight of the company blocks one. Checked against d.flights already in cache
+  // (no extra query); dispatch_flight still enforces it atomically (flights_company_number_active_unique).
+  const enteredNumber = (flightNumber ?? d.nextFlightNumber ?? "").trim().toUpperCase();
+  const numberTaken = numberValid && enteredNumber !== "" && d.flights.some(f => f.flight_number === enteredNumber && (f.status === "DISPATCHED" || f.status === "EN_ROUTE" || f.status === "DIVERTED"));
   const [adhocIcao, setAdhocIcao] = useState("");
   const [adhocRequested, setAdhocRequested] = useState<string | null>(null);
   const [adhocConfirmed, setAdhocConfirmed] = useState<string | null>(null);
@@ -716,7 +720,7 @@ function Dispatch() {
               <SimbriefImport
                 origin={origin?.icao ?? ""}
                 onImport={(plan) => {
-                  if (plan.flightNumber && flightNumberSchema.safeParse(plan.flightNumber).success) setFlightNumber(plan.flightNumber);
+                  if (plan.flightNumber && flightNumberSchema.safeParse(plan.flightNumber.slice(0, 8)).success) setFlightNumber(plan.flightNumber.slice(0, 8));
                   if (plan.destination) setDestination(plan.destination);
                   setRoute(plan.route); setRouteMode("route");
                   setPendingRamp(plan.rampFuel);
@@ -740,8 +744,8 @@ function Dispatch() {
                </div>}
                {origin && <FreightProfileCard origin={origin} destination={selectedDestination} market={quote?.freight_market ?? null} frozen={selectedDestination?.freight_branch !== undefined ? { branch: String(selectedDestination.freight_branch), match: selectedDestination.industry_match } : undefined} />}
               <label htmlFor="flight-number" className="block text-xs uppercase text-muted-foreground">Flight number</label>
-              <Input id="flight-number" className="mb-5 mt-2 readout" value={flightNumber ?? d.nextFlightNumber ?? ""} maxLength={12} onChange={(e) => setFlightNumber(e.target.value.toUpperCase())} aria-invalid={!numberValid} />
-              {!numberValid && <p role="alert" className="mb-4 text-sm text-destructive">Flight number must contain 3–12 letters or digits and start with a letter.</p>}
+              <Input id="flight-number" className="mb-5 mt-2 readout" value={flightNumber ?? d.nextFlightNumber ?? ""} maxLength={8} onChange={(e) => setFlightNumber(e.target.value.toUpperCase())} aria-invalid={!numberValid} />
+              {!numberValid ? <p role="alert" className="mb-4 text-sm text-destructive">Flight number must contain 3–8 letters or digits and start with a letter.</p> : numberTaken ? <p role="alert" className="mb-4 text-sm text-destructive">A flight with this number is already dispatched. Change the flight number.</p> : <p className="-mt-4 mb-5 text-xs text-muted-foreground">You can reuse a number, e.g. the same route every day. Only one active flight per number.</p>}
               <div className="mb-5 border-y border-border py-4">
                 <FlightModeSelector value={flightMode} onChange={selectFlightMode} rangeNm={rangeNm} usableRangePct={usableRangePct} isFreighter={isFreighter} />
                 {ferry ? <div className="mt-4 border-l-2 border-amber bg-panel px-3 py-3 text-sm text-amber">
@@ -831,7 +835,7 @@ function Dispatch() {
                   <Button
                     className="mt-5 w-full"
                     disabled={
-                      !!myActiveFlight || (mxStatus === "AOG" || (mxStatus === "MAJOR_DEFECT" && !ferry)) || busy || payloadPending || rangeError || !canDispatchPayload(flightMode, quote.passengers, quote.cargo_kg ?? 0) || !numberValid
+                      !!myActiveFlight || (mxStatus === "AOG" || (mxStatus === "MAJOR_DEFECT" && !ferry)) || busy || payloadPending || rangeError || !canDispatchPayload(flightMode, quote.passengers, quote.cargo_kg ?? 0) || !numberValid || numberTaken
 
                     }
                     title={myActiveFlight ? "You already have an active flight — finish it first" : undefined}

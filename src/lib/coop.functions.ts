@@ -114,7 +114,7 @@ export const dispatchCoopSector = createServerFn({ method: "POST" })
       leg: z.string().uuid(),
       aircraft: z.string().uuid(),
       to: icao,
-      flightNumber: z.string().trim().max(12).optional(),
+      flightNumber: z.string().trim().max(8).optional(),
     }),
   )
   .handler(async ({ data, context }) => {

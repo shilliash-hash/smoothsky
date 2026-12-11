@@ -38,7 +38,7 @@ export const importSimbrief = createServerFn({ method: "POST" })
     const ofp = (await res.json().catch(() => null)) as Record<string, any> | null;
     if (!res.ok || !ofp || ofp["fetch"]?.status !== "Success") throw new Error(ofp?.["fetch"]?.status ?? "SimBrief OFP not found for this user");
     const g = ofp["general"] ?? {};
-    const num = `${g.icao_airline ?? ""}${g.flight_number ?? ""}`.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const num = `${g.icao_airline ?? ""}${g.flight_number ?? ""}`.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8); // CR-52: board format XXXNNNNN
     const pax = Number(ofp["weights"]?.pax_count ?? ofp["general"]?.passengers);
     const ramp = Number(ofp["fuel"]?.plan_ramp);
     const unit: "kgs" | "lbs" = String(ofp["params"]?.units ?? "kgs").toLowerCase().startsWith("lb") ? "lbs" : "kgs";
@@ -163,7 +163,7 @@ export const pilotFlight = createServerFn({ method: "POST" })
   .inputValidator(z.object({
     action: z.enum(["reserve", "release", "quote", "dispatch", "start", "settle", "cancel"]),
     aircraft: z.string().uuid().optional(), destination: z.string().trim().max(8).optional(),
-    flightNumber: z.string().trim().max(12).optional(), flight: z.string().uuid().optional(),
+    flightNumber: z.string().trim().max(8).optional(), flight: z.string().uuid().optional(),
   }))
   .handler(async ({ data, context }) => {
     const args: { p_action: string; p_aircraft?: string; p_destination?: string; p_flight_number?: string; p_flight?: string } = { p_action: data.action };
