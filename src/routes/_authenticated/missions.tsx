@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { airliftBoardQuery } from "@/lib/airlift";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HeartPulse, Wrench, Crown, Users, Timer, Plane, Undo2, MapPin, CheckCircle2, Map, ChevronUp, LifeBuoy } from "lucide-react";
@@ -27,8 +28,11 @@ import { crisisTagOf } from "@/lib/crisis";
 
 export const Route = createFileRoute("/_authenticated/missions")({
   // CR-50: the Dashboard community board deep-links one offer (?mission=<uuid>); it is highlighted and opened in place.
-  validateSearch: (search: Record<string, unknown>): { mission?: string } =>
-    typeof search["mission"] === "string" && /^[0-9a-f-]{36}$/i.test(search["mission"]) ? { mission: search["mission"] } : {},
+  // CR-49: ?tab=AIRLIFT opens the Airlift tab (Dashboard strip, dispatch hint).
+  validateSearch: (search: Record<string, unknown>): { mission?: string; tab?: "AIRLIFT" } => ({
+    ...(typeof search["mission"] === "string" && /^[0-9a-f-]{36}$/i.test(search["mission"]) ? { mission: search["mission"] } : {}),
+    ...(search["tab"] === "AIRLIFT" ? { tab: "AIRLIFT" as const } : {}),
+  }),
   loader: async ({ context }) => {
     await Promise.all([
       context.queryClient.ensureQueryData(missionsQuery),
@@ -59,7 +63,9 @@ function countdown(to: string | null, now: number) {
 }
 
 function Missions() {
-  const { mission: focusId } = Route.useSearch();
+  const { mission: focusId, tab: initialTab } = Route.useSearch();
+  const { data: airlift } = useQuery(airliftBoardQuery);
+  const airliftLive = airlift?.status === "ACTIVE";
   const { data } = useSuspenseQuery(missionsQuery);
   const { data: company } = useSuspenseQuery(companyQuery);
   const { data: overview } = useSuspenseQuery(fleetOverviewQuery);
@@ -73,13 +79,14 @@ function Missions() {
   const mine = data.missions.filter((m) => m.accepted_by === data.userId);
   const active = mine.filter((m) => m.status === "ACCEPTED");
   const open = data.missions.filter((m) => m.status === "OPEN");
-  const [tab, setTab] = useState<MissionTab>("ALL");
+  const [tab, setTab] = useState<MissionTab>(initialTab ?? "ALL");
   const [readyOnly, setReadyOnly] = useState(false);
   const fitOf = (m: Mission) => m.category === "CHARTER"
     ? charterFleetFit(airlineFleet, missionPax(m), m.cargo_kg, m.origin_icao)
     : missionFleetFit(airlineFleet, m.cargo_kg, m.origin_icao, bonus);
   const count = (c: MissionTab) => (c === "ALL" ? open.length : open.filter((m) => m.category === c).length);
   const relay = tab === "RELAY";
+  const airliftTab = tab === "AIRLIFT";
   const shown = open.filter((m) => (tab === "ALL" || m.category === tab) && (!readyOnly || fitOf(m).atOrigin));
   return (
     <AppShell company={company ?? null}>
@@ -98,7 +105,6 @@ function Missions() {
         MEDEVAC flights carry 150–300 kg with airport fees waived and a 2–3 h deadline. AOG freight needs at least 1,500 kg capacity and a 4 h deadline. VIP and Group charters need enough seats for the whole party plus baggage space. Relief flights (marked LIVE CRISIS) bring supplies to airports near real-world earthquakes, wildfires, volcanoes and storms. To accept, an aircraft must already be parked at the origin; the clock starts when you accept and late delivery halves the payout.
       </p>
       {active.map((m) => <ActiveMission key={m.id} mission={m} now={now} companyId={company?.id ?? null} />)}
-      <AirliftPanel now={now} />
       <section className="mt-8">
         <h2 className="text-lg font-semibold">Mission board · {open.length} open</h2>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
@@ -110,15 +116,16 @@ function Missions() {
               <TabsTrigger value="MEDEVAC">MEDEVAC ({count("MEDEVAC")})</TabsTrigger>
               <TabsTrigger value="RELIEF">Relief ({count("RELIEF")})</TabsTrigger>
               <TabsTrigger value="RELAY">Relay Freight</TabsTrigger>
+              <TabsTrigger value="AIRLIFT" className={airliftLive ? "text-amber" : undefined}>Airlift{airliftLive ? ` · LIVE ${Math.floor((airlift.delivered / Math.max(airlift.goal, 1)) * 100)}%` : ""}</TabsTrigger>
             </TabsList>
           </Tabs>
-          {!relay && (
+          {!relay && !airliftTab && (
             <label className="flex items-center gap-2 text-sm text-muted-foreground">
               <Switch checked={readyOnly} onCheckedChange={setReadyOnly} />Ready at my airports
             </label>
           )}
         </div>
-        {relay ? <RelayBoard fleet={airlineFleet} bonus={bonus} hasAirline={!!company} /> : (
+        {airliftTab ? <AirliftPanel now={now} /> : relay ? <RelayBoard fleet={airlineFleet} bonus={bonus} hasAirline={!!company} /> : (
           <div className="mt-3 divide-y divide-border border-y border-border">
             {shown.map((m) => <MissionRow key={m.id} mission={m} now={now} canAccept={active.length === 0} fit={fitOf(m)} fleet={airlineFleet} bonus={bonus} focused={m.id === focusId} />)}
             {shown.length === 0 && <p className="py-8 text-muted-foreground">{open.length === 0 ? "No open missions right now." : "No missions match this filter."}</p>}

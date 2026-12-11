@@ -458,7 +458,9 @@
 - [x] Finalisation: one `AIRLIFT_BONUS` ledger row per company (posted as the owner, idempotency key `airlift:<id>:bonus:<company>`, floor to the cent so the sum never exceeds the pool); PARTICIPANT / PIONEER badges only on success. Contract Hunter gets an AIRLIFT tile (anchor patches `/*CR49:kind|payout|sort*/`), the public dossier carries `airlift_badges` (`/*CR49:badges*/`).
 - [x] Frontend: `AirliftPanel` on /missions (progress with in-the-air share and 50/75 % marks, zone airports, rules hint, own deliveries with weight and rejection reasons, SVG supply web, contributors dialog on click), Airlift line with progress in the Dashboard BREAKING strip, `AirliftDispatchHint` in /dispatch (computed from the cached board), Airlift badges in the dossier, ledger label. One `get_airlift_board()` read (~2 KB, staleTime 5 min, no polling, refreshed by own arrivals via `dashboardRefreshKeys`).
 - [x] Local PostgreSQL 16: 93/93 tests (3× replay, opening, zone, enlisting and every rejection reason, cancel release once, goal reservation, decay/floor per pilot and region, divert origin frozen, RELIEF and relay credit, goal reached with a reservation airborne, finalise once, D1/D4 maths, badges, Contract Hunter, dossier, cooldown, EVAC, extension, PARTIAL, HIDDEN, admin open, tick self-heal, permissions, ledger chain); CR-50 suite 43/43 with 0133; `tsc --noEmit` clean, `vite build` OK.
-- [ ] Run 0133 on PROD (after 0105), deploy frontend, manual signed-in visual check.
+- [x] 0133 run on PROD, frontend deployed (2026-12-11).
+- [x] UI: Airlift is its own tab on /missions, always visible (idle state with the rules when no Airlift is active; tab label `Airlift · LIVE n%` while one runs); Dashboard strip and dispatch hint deep-link `/missions?tab=AIRLIFT`.
+- [ ] Manual signed-in visual check at the first real Airlift.
 
 ## Post-1.0 backlog
 - [ ] CR-45 — Commercial FBO tiers & guest revenue (needs anti-laundering design between own companies / multi-accounts).

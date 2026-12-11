@@ -21,7 +21,7 @@ export function AirliftDispatchHint(props: { origin: Pt | null | undefined; dest
       {hint.state === "enlist" ? (
         <p className="mt-1">This flight joins the Airlift automatically at dispatch: about {airliftUnits(hint.credit, board.direction)} toward the goal
           {hint.zone.role === "STRIP" ? ` (forward strip ×${hint.zone.credit_factor})` : ""}{hint.capped ? ", capped at the per-flight share" : ""}.
-          Repeated flights from the same region count less. <Link to="/missions" className="underline-offset-2 hover:underline">Airlift details →</Link></p>
+          Repeated flights from the same region count less. <Link to="/missions" search={{ tab: "AIRLIFT" }} className="underline-offset-2 hover:underline">Airlift details →</Link></p>
       ) : (
         <p className="mt-1">{hint.zone.icao} is an Airlift zone airport, but this flight will not count: {airliftReason(hint.reason)}. It flies as a normal {board.direction === "SUPPLY_KG" ? "freight" : "passenger"} flight.</p>
       )}

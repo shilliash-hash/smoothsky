@@ -84,7 +84,7 @@ export function missionFleetFit(fleet: FitAircraft[], cargoKg: number, origin: s
   };
 }
 
-export type MissionTab = "ALL" | "CHARTER" | "AOG" | "MEDEVAC" | "RELIEF" | "RELAY";
+export type MissionTab = "ALL" | "CHARTER" | "AOG" | "MEDEVAC" | "RELIEF" | "RELAY" | "AIRLIFT";
 export const missionPax = (m: object) => Number((m as { passengers?: number | null }).passengers ?? 0);
 /** Charter subtype: up to 20 PAX is VIP / Executive, larger groups are Group / Event. */
 export const charterKind = (pax: number) => (pax <= 20 ? "VIP" : "GROUP");

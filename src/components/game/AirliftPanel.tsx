@@ -104,11 +104,35 @@ function Contributors({ board, open, onOpenChange }: { board: AirliftBoard; open
   );
 }
 
+/** Quiet state of the Airlift tab: what opens an Airlift and how it pays (default rules; the live ones come with the board). */
+function AirliftIdle() {
+  return (
+    <section aria-label="Disaster relief airlift" className="mt-3 border border-border bg-panel p-4">
+      <p className="readout flex items-center gap-2 text-xs uppercase text-muted-foreground"><HandHeart className="h-4 w-4" aria-hidden="true" />Airlift · standing by</p>
+      <h2 className="mt-1 text-lg font-semibold">No active airlift</h2>
+      <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+        An Airlift opens automatically after a major real-world disaster (USGS / NASA EONET): a strong earthquake or severe storm brings a relief-supply
+        airlift into the zone, a large wildfire an evacuation out of it. The whole community works toward one goal for 96 hours; progress, zone airports
+        and your deliveries will appear here and on the Dashboard.
+      </p>
+      <ul className="mt-3 grid gap-x-6 gap-y-1.5 text-xs text-muted-foreground md:grid-cols-2">
+        <li><span className="text-foreground">No sign-up:</span> any ACARS flight into (or out of) a zone airport joins at dispatch, from outside the zone and over at least 100 NM.</li>
+        <li><span className="text-foreground">Fair share:</span> one flight can reserve at most a quarter of the goal; one open Airlift flight per pilot.</li>
+        <li><span className="text-foreground">Supply web:</span> repeated flights from the same region count 100 / 75 / 50 / 25%; fly in from new directions.</li>
+        <li><span className="text-foreground">Forward strips:</span> short strips near the epicentre count ×1.5; gateways ×1.</li>
+        <li><span className="text-foreground">Bonus:</span> 50 / 75 / 100% of the goal unlock 25 / 50 / 100% of the bonus pool, shared by delivered credit; flying solo earns less.</li>
+        <li><span className="text-foreground">Badges:</span> every airline of a successful Airlift gets a badge; the three pilots with most deliveries become Airlift Pioneers.</li>
+      </ul>
+      <p className="mt-3 text-xs text-muted-foreground">Your normal flight payout is never changed. Relief and relay missions of the same disaster also fill the bar.</p>
+    </section>
+  );
+}
+
 /** CR-49 card on /missions: one cached read (5 min), no polling; the countdown uses the page clock. */
 export function AirliftPanel({ now }: { now: number }) {
   const { data: b } = useQuery(airliftBoardQuery);
   const [showTop, setShowTop] = useState(false);
-  if (!b || b.status === "HIDDEN") return null;
+  if (!b || b.status === "HIDDEN") return <AirliftIdle />;
   const supply = b.direction === "SUPPLY_KG";
   const active = b.status === "ACTIVE";
   const progress = b.goal > 0 ? b.delivered / b.goal : 0;
@@ -116,7 +140,7 @@ export function AirliftPanel({ now }: { now: number }) {
   const r = b.rules;
   const steps = Array.from({ length: Math.max(1, Math.round((100 - r.decay_floor_pct) / r.decay_step_pct) + 1) }, (_, i) => Math.max(r.decay_floor_pct, 100 - i * r.decay_step_pct));
   return (
-    <section aria-label="Disaster relief airlift" className="mt-6 border border-amber/50 bg-amber/5 p-4">
+    <section aria-label="Disaster relief airlift" className="mt-3 border border-amber/50 bg-amber/5 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="readout flex flex-wrap items-center gap-2 text-xs uppercase text-amber">

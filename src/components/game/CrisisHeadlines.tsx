@@ -30,7 +30,7 @@ export function CrisisHeadlines() {
             </span>
             <span className="min-w-0 truncate">{lift.title}</span>
             <span className="w-32 shrink-0"><AirliftProgressBar board={lift} compact /></span>
-            <Link to="/missions" className="readout text-xs text-amber underline-offset-2 hover:underline">
+            <Link to="/missions" search={{ tab: "AIRLIFT" }} className="readout text-xs text-amber underline-offset-2 hover:underline">
               {airliftProgress(lift).pct}% · {airliftUnits(lift.delivered, lift.direction)} / {airliftUnits(lift.goal, lift.direction)}
               {lift.goal_reached_at ? " · goal reached" : ""} →
             </Link>
