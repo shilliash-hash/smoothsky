@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -115,89 +115,147 @@ function PropellerBlade() {
   );
 }
 
+/** Shared gradients of the sconces (ids are referenced from several SVGs; identical copies are harmless). */
+function LampDefs() {
+  return (
+    <defs>
+      <linearGradient id="cr53-shield" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#4a524e" />
+        <stop offset="0.45" stopColor="#23292a" />
+        <stop offset="1" stopColor="#111514" />
+      </linearGradient>
+      <linearGradient id="cr53-wire" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#4a524e" />
+        <stop offset="1" stopColor="#171c1b" />
+      </linearGradient>
+      <radialGradient id="cr53-fil" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" stopColor="#ffd9a0" stopOpacity="0.75" />
+        <stop offset="1" stopColor="#ffc878" stopOpacity="0" />
+      </radialGradient>
+      <linearGradient id="cr53-cone" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#ffd9a0" stopOpacity="0.07" />
+        <stop offset="1" stopColor="#ffc878" stopOpacity="0" />
+      </linearGradient>
+    </defs>
+  );
+}
+
 /**
- * CR-53 · one double industrial / airfield wall sconce in gunmetal steel with brass screws: round wall rosette, horizontal arm and two glass
- * cylinders in wire cages with a warm filament. A bent-sheet steel reflector shield covers the top half of each cylinder, so
- * the light leaves only downwards (soft cone onto the cork). Decorative: fixed aspect, no pointer events.
+ * One slim cylinder: glass in a wire cage with a warm filament under a bent-sheet reflector shield that covers the top
+ * half (the light leaves only downwards). `len` is 96 for the standard sconce; the long one next to the propeller is
+ * simply the same cylinder made longer (more hoops and filament segments, identical scale and stroke widths).
  */
-function Sconce() {
-  const half = (x: number) => (
-    <g key={x}>
-      {/* glass cylinder (lower half stays visible under the shield) */}
-      <rect x={x} y="22" width="108" height="30" rx="15" fill="#d8e6e2" fillOpacity="0.16" stroke="#cfe0db" strokeOpacity="0.35" />
-      <ellipse cx={x + 54} cy="43" rx="40" ry="6" fill="url(#cr53-fil)" />
-      <path d={`M${x + 22} 44 q4 -9 8 0 t8 0 t8 0 t8 0 t8 0 t8 0`} fill="none" stroke="#ffd9a0" strokeWidth="1.1" opacity="0.9" />
-      {/* wire cage: end rails, mid rail and three hoops */}
-      <path d={`M${x + 4} 37 H ${x + 104}`} stroke="url(#cr53-wire)" strokeWidth="2.6" />
-      {[x + 24, x + 54, x + 84].map((cx) => <ellipse key={cx} cx={cx} cy="37" rx="5" ry="17.5" fill="none" stroke="url(#cr53-wire)" strokeWidth="2.4" />)}
-      <path d={`M${x} 37 q-1 -15 ${x < 100 ? 8 : 0} -15 M${x + 108} 37 q1 -15 ${x < 100 ? 0 : -8} -15`} fill="none" stroke="url(#cr53-wire)" strokeWidth="2" />
-      <circle cx={x < 100 ? x - 3 : x + 111} cy="37" r="2.4" fill="#b9a26c" stroke="#0d1211" strokeWidth="0.6" />
-      {/* top reflector shield: bent brass sheet from the top down to the horizontal axis, short lip at the front */}
-      <path d={`M${x - 3} 37.5 V 28 Q ${x - 3} 13 ${x + 13} 13 H ${x + 95} Q ${x + 111} 13 ${x + 111} 28 V 37.5 Z`} fill="url(#cr53-shield)" stroke="#0d1211" strokeWidth="1" />
-      <path d={`M${x + 8} 17 H ${x + 100}`} stroke="#c9d3cf" strokeWidth="1" opacity="0.5" />
-      <path d={`M${x - 3} 37.5 H ${x + 111}`} stroke="#0d1211" strokeWidth="1.6" />
-      <path d={`M${x - 3} 37.5 H ${x + 111}`} stroke="#7d8883" strokeWidth="0.7" opacity="0.8" />
+function Cylinder({ x, len = 96, finial }: { x: number; len?: number; finial: "left" | "right" | "none" }) {
+  const n = Math.max(3, Math.floor(len / 26));
+  const segs = Math.max(1, Math.round(len / 96));
+  return (
+    <g>
+      <rect x={x} y="25" width={len} height="24" rx="12" fill="#c9d3cf" fillOpacity="0.12" stroke="#8a9792" strokeOpacity="0.3" />
+      {Array.from({ length: segs }, (_, i) => {
+        const c = x + (len * (i + 0.5)) / segs;
+        return (
+          <g key={i}>
+            <ellipse cx={c} cy="42" rx="34" ry="5" fill="url(#cr53-fil)" />
+            <path d={`M${c - 28} 43 q3.5 -8 7 0 t7 0 t7 0 t7 0 t7 0 t7 0`} fill="none" stroke="#ffd9a0" strokeWidth="1.1" opacity="0.9" />
+          </g>
+        );
+      })}
+      {/* wire cage: rail along the axis and hoops every 26 units */}
+      <path d={`M${x + 3} 37 H ${x + len - 3}`} stroke="url(#cr53-wire)" strokeWidth="2.2" />
+      {Array.from({ length: n }, (_, i) => x + len / 2 + (i - (n - 1) / 2) * 26).map((cx) => (
+        <ellipse key={cx} cx={cx} cy="37" rx="4.2" ry="13.5" fill="none" stroke="url(#cr53-wire)" strokeWidth="2.1" />
+      ))}
+      {finial !== "none" && <circle cx={finial === "left" ? x - 2.5 : x + len + 2.5} cy="37" r="2.2" fill="#4a524e" stroke="#0d1211" strokeWidth="0.6" />}
+      {/* top reflector shield: bent sheet from the top down to the horizontal axis */}
+      <path d={`M${x - 3} 37.5 V 28 Q ${x - 3} 15 ${x + 10} 15 H ${x + len - 10} Q ${x + len + 3} 15 ${x + len + 3} 28 V 37.5 Z`} fill="url(#cr53-shield)" stroke="#0d1211" strokeWidth="1" />
+      <path d={`M${x + 7} 18.5 H ${x + len - 7}`} stroke="#7d8883" strokeWidth="0.9" opacity="0.45" />
+      <path d={`M${x - 3} 37.5 H ${x + len + 3}`} stroke="#0d1211" strokeWidth="1.6" />
+      <path d={`M${x - 3} 37.5 H ${x + len + 3}`} stroke="#4a524e" strokeWidth="0.6" opacity="0.8" />
     </g>
   );
+}
+
+const cone = (x: number, len: number) => `${x},49 ${x + len},49 ${x + len + 28},170 ${x - 28},170`;
+
+/**
+ * CR-53 · double industrial / airfield wall sconce built from the same parts as the Bonanza propeller next to it: the
+ * centre piece is a propeller hub (same size, colours and five bolts) flanked by two slim cylinders. Matte graphite like
+ * the blade. Decorative: fixed aspect, no pointer events.
+ */
+function Sconce() {
   return (
     <svg aria-hidden="true" viewBox="0 0 300 74" className="block h-auto w-1/2 overflow-visible">
-      <defs>
-        <linearGradient id="cr53-shield" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#7d8883" />
-          <stop offset="0.3" stopColor="#56615d" />
-          <stop offset="0.75" stopColor="#33403b" />
-          <stop offset="1" stopColor="#171c1b" />
-        </linearGradient>
-        <linearGradient id="cr53-wire" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#8a9792" />
-          <stop offset="1" stopColor="#363f3b" />
-        </linearGradient>
-        <radialGradient id="cr53-plate" cx="0.4" cy="0.35" r="0.8">
-          <stop offset="0" stopColor="#8a9792" />
-          <stop offset="0.55" stopColor="#56615d" />
-          <stop offset="1" stopColor="#1c2321" />
-        </radialGradient>
-        <radialGradient id="cr53-fil" cx="0.5" cy="0.5" r="0.5">
-          <stop offset="0" stopColor="#ffd9a0" stopOpacity="0.75" />
-          <stop offset="1" stopColor="#ffc878" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id="cr53-cone" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ffd9a0" stopOpacity="0.07" />
-          <stop offset="1" stopColor="#ffc878" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      {/* soft downward cones from the open lower halves (the shields keep the light out of the upper half) */}
-      <polygon points="12,52 120,52 150,170 -18,170" fill="url(#cr53-cone)" />
-      <polygon points="180,52 288,52 318,170 150,170" fill="url(#cr53-cone)" />
-      {half(12)}
-      {half(180)}
-      {/* horizontal arm and wall rosette */}
-      <rect x="120" y="32" width="60" height="10" fill="url(#cr53-wire)" stroke="#0d1211" strokeWidth="0.9" />
-      <rect x="126" y="28" width="6" height="18" rx="2" fill="#3a4541" stroke="#0d1211" strokeWidth="0.8" />
-      <rect x="168" y="28" width="6" height="18" rx="2" fill="#3a4541" stroke="#0d1211" strokeWidth="0.8" />
-      <circle cx="150" cy="37" r="27" fill="url(#cr53-plate)" stroke="#0d1211" strokeWidth="1.2" />
-      <circle cx="150" cy="37" r="21" fill="none" stroke="#0d1211" strokeWidth="0.6" opacity="0.6" />
-      <circle cx="150" cy="37" r="10" fill="#2b3532" stroke="#0d1211" strokeWidth="0.8" />
-      <circle cx="150" cy="37" r="4.5" fill="#b9a26c" />
-      <circle cx="150" cy="16" r="2.2" fill="#b9a26c" stroke="#0d1211" strokeWidth="0.5" />
-      <circle cx="150" cy="58" r="2.2" fill="#b9a26c" stroke="#0d1211" strokeWidth="0.5" />
+      <LampDefs />
+      <polygon points={cone(22, 96)} fill="url(#cr53-cone)" />
+      <polygon points={cone(182, 96)} fill="url(#cr53-cone)" />
+      <Cylinder x={22} finial="left" />
+      <Cylinder x={182} finial="right" />
+      {/* short arms and the propeller hub (same parts as PropellerBlade: collar, hub, inner disc, five bolts) */}
+      <rect x="118" y="31" width="64" height="12" rx="2" fill="#2b3532" stroke="#0d1211" strokeWidth="0.9" />
+      <rect x="130" y="26" width="40" height="22" rx="4" fill="#2b3532" stroke="#0d1211" strokeWidth="1" />
+      <circle cx="150" cy="37" r="25" fill="#33403b" stroke="#0d1211" strokeWidth="1.5" />
+      <circle cx="150" cy="37" r="13" fill="#1c2421" />
+      {[0, 72, 144, 216, 288].map((a) => (
+        <circle key={a} cx={150 + 19 * Math.cos((a * Math.PI) / 180)} cy={37 + 19 * Math.sin((a * Math.PI) / 180)} r="2.3" fill="#8a9792" />
+      ))}
     </svg>
   );
 }
 
-/** Two double sconces side by side over the top frame, about 70 % of the board width, ending before the propeller. */
+/** Units of a standard sconce svg (viewBox 300 wide) taken by the gap between the two cylinders of neighbouring sconces. */
+const GAP_UNITS = 44;
+
+/**
+ * Two double sconces (together 50 % of the board, from 6 %) plus one long cylinder that ends under the real propeller
+ * hub: three hubs on the frame line, the hubs at the same height as the propeller hub. The long cylinder starts after
+ * the same gap as between the sconces and runs to the propeller, like a second blade. Its length depends on the board
+ * width, so the board width is measured (ResizeObserver, no polling) and everything is drawn at the sconces' scale.
+ */
 function PictureLight() {
+  const root = useRef<HTMLDivElement>(null);
+  const [dims, setDims] = useState<{ w: number; off: number } | null>(null);
+  useEffect(() => {
+    const el = root.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const read = () => setDims({ w: el.offsetWidth, off: window.innerWidth >= 1024 ? 189 : 237 });
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  let long: { left: number; top: number; width: number; height: number; len: number } | null = null;
+  if (dims && dims.w > 0) {
+    const s = (0.25 * dims.w) / 300; // px per svg unit of a sconce
+    const start = 0.56 * dims.w - 22 * s + GAP_UNITS * s; // left end of the long cylinder (glass)
+    const hubX = dims.w - dims.off; // propeller hub centre
+    const lenPx = hubX - 32 * s - start;
+    if (lenPx > 60 * s) {
+      const len = lenPx / s;
+      long = { left: start - 3 * s, top: 2 - 37 * s, width: (len + 38) * s, height: 74 * s, len };
+    }
+  }
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute bottom-full left-[4%] z-20 hidden w-[70%] translate-y-[16px] gap-0 drop-shadow-[0_5px_5px_rgba(0,0,0,0.5)] md:flex">
-      <Sconce />
-      <Sconce />
+    <div ref={root} aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 hidden drop-shadow-[0_4px_4px_rgba(0,0,0,0.5)] md:block">
+      <div className="absolute left-[6%] top-0 mt-[2px] flex w-[50%] -translate-y-1/2">
+        <Sconce />
+        <Sconce />
+      </div>
+      {long && (
+        <svg viewBox={`0 0 ${long.len + 38} 74`} className="absolute overflow-visible" style={{ left: long.left, top: long.top, width: long.width, height: long.height }}>
+          <LampDefs />
+          <polygon points={cone(3, long.len)} fill="url(#cr53-cone)" />
+          <Cylinder x={3} len={long.len} finial="left" />
+          {/* arm from the cylinder end to the propeller hub centre */}
+          <rect x={3 + long.len} y="31" width="32" height="12" rx="2" fill="#2b3532" stroke="#0d1211" strokeWidth="0.9" />
+        </svg>
+      )}
     </div>
   );
 }
 
 /** Barely-there warm wash from the picture light (opacity 0.06), painted under the notes so they stay crisp. */
 const lampGlowStyle: CSSProperties = {
-  background: "radial-gradient(ellipse 45% 85% at 41% 0%, #ffc878 0%, rgba(255,200,120,0.45) 45%, transparent 75%)",
+  background: "radial-gradient(ellipse 45% 85% at 42% 0%, #ffc878 0%, rgba(255,200,120,0.45) 45%, transparent 75%)",
   opacity: 0.06,
 };
 
@@ -228,7 +286,7 @@ export function CommunityBoard() {
             : "Nothing close — nearest jobs anywhere";
 
   return (
-    <section aria-labelledby="community-board-title" className="relative flex h-full min-h-[22rem] flex-col rounded-md border-[3px] border-[#22332b] px-3.5 pb-2.5 pt-3" style={corkStyle}>
+    <section aria-labelledby="community-board-title" className="relative flex h-full min-h-[22rem] flex-col rounded-md border-[3px] border-[#22332b] px-3.5 pb-2.5 pt-[30px]" style={corkStyle}>
       <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-[3px]" style={lampGlowStyle} />
       <PictureLight />
       <PropellerBlade />
