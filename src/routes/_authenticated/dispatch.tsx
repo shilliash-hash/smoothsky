@@ -267,8 +267,9 @@ function Dispatch() {
   const [quoteError, setQuoteError] = useState("");
   const [now, setNow] = useState(d.serverTime);
   const activeSpotRental = d.fleet.find((f) => f.ownership === "RENTAL" && f.status === "AVAILABLE");
-  const selected =
-    d.fleet.find((f) => f.id === aircraft) ?? activeSpotRental ?? d.fleet.find((f) => f.status === "AVAILABLE");
+  // No implicit default: the player picks an airframe first, so the Route Board / quote queries only run after a choice.
+  // Preselection comes only from ?aircraft= (Spot Rental redirect from /market, Radar, Fleet "Resolve", missions/relay reposition).
+  const selected = aircraft ? d.fleet.find((f) => f.id === aircraft) : undefined;
   const selectedIsRental = selected?.ownership === "RENTAL";
   const origin = d.airports.find((a) => a.icao === selected?.location_icao);
   const companyBaseIcaos = useMemo(() => [...new Set([
@@ -625,8 +626,8 @@ function Dispatch() {
           </div>
         )}
         <div className="mt-3 flex flex-wrap gap-5 text-sm text-muted-foreground">
-          <span>{origin?.name ?? "No available aircraft"}</span>
-          <span>{ferry ? `${Math.floor(rangeNm)} NM ferry limit (100%) · empty repositioning` : `Max range ${Math.floor(rangeNm)} NM · payload & fuel bounded by MTOW`}</span>
+          <span>{selected ? (origin?.name ?? selected.location_icao ?? "—") : d.fleet.some((f) => f.status === "AVAILABLE") ? "Select an aircraft to open the Route Board" : "No available aircraft"}</span>
+          {selected && <span>{ferry ? `${Math.floor(rangeNm)} NM ferry limit (100%) · empty repositioning` : `Max range ${Math.floor(rangeNm)} NM · payload & fuel bounded by MTOW`}</span>}
           <span>{formatCr(d.balance)} available</span>
         </div>
       </section>
