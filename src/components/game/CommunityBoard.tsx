@@ -116,61 +116,88 @@ function PropellerBlade() {
 }
 
 /**
- * CR-53 · old dispatch-office picture light over the top frame: a long brushed dark-brass hood on two C-shaped arms that
- * clip onto the frame. Pure decoration (pointer-events none, hidden below md), same metal as the MRO telescopic arm.
+ * CR-53 · one double industrial / airfield wall sconce in gunmetal steel with brass screws: round wall rosette, horizontal arm and two glass
+ * cylinders in wire cages with a warm filament. A bent-sheet steel reflector shield covers the top half of each cylinder, so
+ * the light leaves only downwards (soft cone onto the cork). Decorative: fixed aspect, no pointer events.
  */
-function PictureLight() {
+function Sconce() {
+  const half = (x: number) => (
+    <g key={x}>
+      {/* glass cylinder (lower half stays visible under the shield) */}
+      <rect x={x} y="22" width="108" height="30" rx="15" fill="#d8e6e2" fillOpacity="0.16" stroke="#cfe0db" strokeOpacity="0.35" />
+      <ellipse cx={x + 54} cy="43" rx="40" ry="6" fill="url(#cr53-fil)" />
+      <path d={`M${x + 22} 44 q4 -9 8 0 t8 0 t8 0 t8 0 t8 0 t8 0`} fill="none" stroke="#ffd9a0" strokeWidth="1.1" opacity="0.9" />
+      {/* wire cage: end rails, mid rail and three hoops */}
+      <path d={`M${x + 4} 37 H ${x + 104}`} stroke="url(#cr53-wire)" strokeWidth="2.6" />
+      {[x + 24, x + 54, x + 84].map((cx) => <ellipse key={cx} cx={cx} cy="37" rx="5" ry="17.5" fill="none" stroke="url(#cr53-wire)" strokeWidth="2.4" />)}
+      <path d={`M${x} 37 q-1 -15 ${x < 100 ? 8 : 0} -15 M${x + 108} 37 q1 -15 ${x < 100 ? 0 : -8} -15`} fill="none" stroke="url(#cr53-wire)" strokeWidth="2" />
+      <circle cx={x < 100 ? x - 3 : x + 111} cy="37" r="2.4" fill="#b9a26c" stroke="#0d1211" strokeWidth="0.6" />
+      {/* top reflector shield: bent brass sheet from the top down to the horizontal axis, short lip at the front */}
+      <path d={`M${x - 3} 37.5 V 28 Q ${x - 3} 13 ${x + 13} 13 H ${x + 95} Q ${x + 111} 13 ${x + 111} 28 V 37.5 Z`} fill="url(#cr53-shield)" stroke="#0d1211" strokeWidth="1" />
+      <path d={`M${x + 8} 17 H ${x + 100}`} stroke="#c9d3cf" strokeWidth="1" opacity="0.5" />
+      <path d={`M${x - 3} 37.5 H ${x + 111}`} stroke="#0d1211" strokeWidth="1.6" />
+      <path d={`M${x - 3} 37.5 H ${x + 111}`} stroke="#7d8883" strokeWidth="0.7" opacity="0.8" />
+    </g>
+  );
   return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 300 62"
-      className="pointer-events-none absolute -top-[46px] left-[34%] z-20 hidden h-[62px] w-[300px] -translate-x-1/2 drop-shadow-[0_5px_5px_rgba(0,0,0,0.5)] md:block"
-    >
+    <svg aria-hidden="true" viewBox="0 0 300 74" className="block h-auto w-1/2 overflow-visible">
       <defs>
-        <linearGradient id="cr53-brass" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#c2a971" />
-          <stop offset="0.3" stopColor="#7a6a49" />
-          <stop offset="0.65" stopColor="#3f3729" />
-          <stop offset="1" stopColor="#1c1813" />
+        <linearGradient id="cr53-shield" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#7d8883" />
+          <stop offset="0.3" stopColor="#56615d" />
+          <stop offset="0.75" stopColor="#33403b" />
+          <stop offset="1" stopColor="#171c1b" />
         </linearGradient>
-        <linearGradient id="cr53-arm" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#8f7c55" />
-          <stop offset="0.5" stopColor="#4a4030" />
-          <stop offset="1" stopColor="#221d15" />
+        <linearGradient id="cr53-wire" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#8a9792" />
+          <stop offset="1" stopColor="#363f3b" />
         </linearGradient>
-        <linearGradient id="cr53-slot" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ffe2b0" stopOpacity="0.55" />
+        <radialGradient id="cr53-plate" cx="0.4" cy="0.35" r="0.8">
+          <stop offset="0" stopColor="#8a9792" />
+          <stop offset="0.55" stopColor="#56615d" />
+          <stop offset="1" stopColor="#1c2321" />
+        </radialGradient>
+        <radialGradient id="cr53-fil" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stopColor="#ffd9a0" stopOpacity="0.75" />
+          <stop offset="1" stopColor="#ffc878" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="cr53-cone" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffd9a0" stopOpacity="0.07" />
           <stop offset="1" stopColor="#ffc878" stopOpacity="0" />
         </linearGradient>
-        <pattern id="cr53-brush" width="7" height="2" patternUnits="userSpaceOnUse">
-          <rect width="5" height="0.6" fill="#ffffff" opacity="0.07" />
-        </pattern>
       </defs>
-      {/* two C-shaped arms: clip on the top frame, curve back and up, then forward into the hood */}
-      {[74, 226].map((x) => (
-        <g key={x}>
-          <path d={`M${x} 52 C ${x - 26} 50 ${x - 26} 22 ${x} 20`} fill="none" stroke="#14110c" strokeWidth="6.5" strokeLinecap="round" />
-          <path d={`M${x} 52 C ${x - 26} 50 ${x - 26} 22 ${x} 20`} fill="none" stroke="url(#cr53-arm)" strokeWidth="4.5" strokeLinecap="round" />
-          <rect x={x - 9} y="49" width="18" height="9" rx="2" fill="#3f3729" stroke="#14110c" strokeWidth="0.9" />
-          <circle cx={x} cy="53.5" r="1.8" fill="#b39b68" />
-        </g>
-      ))}
-      {/* hood: long half-cylinder shade with a slightly lower front lip */}
-      <path d="M14 13 Q 14 4 26 4 L 274 4 Q 286 4 286 13 L 283 27 Q 282 31 274 31 L 26 31 Q 18 31 17 27 Z" fill="url(#cr53-brass)" stroke="#14110c" strokeWidth="1.1" />
-      <path d="M14 13 Q 14 4 26 4 L 274 4 Q 286 4 286 13 L 283 27 Q 282 31 274 31 L 26 31 Q 18 31 17 27 Z" fill="url(#cr53-brush)" />
-      <path d="M26 8 L 274 8" stroke="#f1e2b8" strokeWidth="0.9" opacity="0.5" />
-      <path d="M20 22 L 280 22" stroke="#14110c" strokeWidth="0.6" opacity="0.6" />
-      <rect x="8" y="7" width="9" height="22" rx="3" fill="#2c261b" stroke="#14110c" strokeWidth="0.9" />
-      <rect x="283" y="7" width="9" height="22" rx="3" fill="#2c261b" stroke="#14110c" strokeWidth="0.9" />
-      {/* faint warm slot under the shade */}
-      <rect x="24" y="30" width="252" height="6" fill="url(#cr53-slot)" />
+      {/* soft downward cones from the open lower halves (the shields keep the light out of the upper half) */}
+      <polygon points="12,52 120,52 150,170 -18,170" fill="url(#cr53-cone)" />
+      <polygon points="180,52 288,52 318,170 150,170" fill="url(#cr53-cone)" />
+      {half(12)}
+      {half(180)}
+      {/* horizontal arm and wall rosette */}
+      <rect x="120" y="32" width="60" height="10" fill="url(#cr53-wire)" stroke="#0d1211" strokeWidth="0.9" />
+      <rect x="126" y="28" width="6" height="18" rx="2" fill="#3a4541" stroke="#0d1211" strokeWidth="0.8" />
+      <rect x="168" y="28" width="6" height="18" rx="2" fill="#3a4541" stroke="#0d1211" strokeWidth="0.8" />
+      <circle cx="150" cy="37" r="27" fill="url(#cr53-plate)" stroke="#0d1211" strokeWidth="1.2" />
+      <circle cx="150" cy="37" r="21" fill="none" stroke="#0d1211" strokeWidth="0.6" opacity="0.6" />
+      <circle cx="150" cy="37" r="10" fill="#2b3532" stroke="#0d1211" strokeWidth="0.8" />
+      <circle cx="150" cy="37" r="4.5" fill="#b9a26c" />
+      <circle cx="150" cy="16" r="2.2" fill="#b9a26c" stroke="#0d1211" strokeWidth="0.5" />
+      <circle cx="150" cy="58" r="2.2" fill="#b9a26c" stroke="#0d1211" strokeWidth="0.5" />
     </svg>
+  );
+}
+
+/** Two double sconces side by side over the top frame, about 70 % of the board width, ending before the propeller. */
+function PictureLight() {
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute bottom-full left-[4%] z-20 hidden w-[70%] translate-y-[16px] gap-0 drop-shadow-[0_5px_5px_rgba(0,0,0,0.5)] md:flex">
+      <Sconce />
+      <Sconce />
+    </div>
   );
 }
 
 /** Barely-there warm wash from the picture light (opacity 0.06), painted under the notes so they stay crisp. */
 const lampGlowStyle: CSSProperties = {
-  background: "radial-gradient(ellipse 55% 85% at 34% 0%, #ffc878 0%, rgba(255,200,120,0.45) 45%, transparent 75%)",
+  background: "radial-gradient(ellipse 45% 85% at 41% 0%, #ffc878 0%, rgba(255,200,120,0.45) 45%, transparent 75%)",
   opacity: 0.06,
 };
 
