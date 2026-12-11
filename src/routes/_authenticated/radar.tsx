@@ -132,7 +132,7 @@ function Radar() {
     zones: true,
     fbo: true,
   });
-  const [categories, setCategories] = useState<AirportCategory[]>([...airportCategories]);
+  const [categories, setCategories] = useState<AirportCategory[]>(["Civilian", "Military"]);
   // Map rows = cell rows + the player's own bases / parked fleet (always shown, even before the next snapshot).
   const mapAirports = useMemo<RadarMapAirport[]>(() => {
     const bases = new Map(ownerData.bases.map((b) => [b.airport_icao, b.base_type]));

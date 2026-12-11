@@ -75,15 +75,14 @@ export const radarCellQuery = (cell: RadarCell, tiers: readonly number[]) => {
   });
 };
 
-/** Same meaning as airportMatches() in radar-filters.ts, from the cat bits computed in SQL. */
+/**
+ * Each airport belongs to exactly one category (CR-57): military first, then grass strip, otherwise civilian.
+ * (The old airportMatches() let a non-military grass strip through "Civilian", so switching "Grass strips" off did nothing.)
+ */
 export function radarCategoryMatch(cat: number, categories: readonly AirportCategory[]) {
-  const military = (cat & 1) === 1,
-    grass = (cat & 2) === 2;
-  return (
-    (categories.includes("Military") && military) ||
-    (categories.includes("Grass strips") && grass) ||
-    (categories.includes("Civilian") && !military)
-  );
+  const kind: AirportCategory =
+    (cat & 1) === 1 ? "Military" : (cat & 2) === 2 ? "Grass strips" : "Civilian";
+  return categories.includes(kind);
 }
 
 /** Airports worth a tile: traffic, parked fleet, FBO, or the player's own. */

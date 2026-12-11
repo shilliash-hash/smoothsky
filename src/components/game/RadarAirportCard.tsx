@@ -8,11 +8,21 @@ import type { RadarMapAirport } from "./RadarMap";
 
 // CR-57: floating airport card on the radar map (replaces the Leaflet popup). It shows the map row at once and fills in
 // the exact numbers when the single-airport details arrive; cargo shares the cache with the panel below (no extra query).
-function Cell({ label, children }: { label: string; children: React.ReactNode }) {
+function Cell({
+  label,
+  children,
+  wrap = false,
+}: {
+  label: string;
+  children: React.ReactNode;
+  wrap?: boolean;
+}) {
   return (
     <div className="min-w-0">
       <dt className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</dt>
-      <dd className="readout truncate text-xs tabular-nums">{children}</dd>
+      <dd className={`readout text-xs tabular-nums ${wrap ? "whitespace-nowrap" : "truncate"}`}>
+        {children}
+      </dd>
     </div>
   );
 }
@@ -57,7 +67,7 @@ export function RadarAirportCard({
     <div
       role="region"
       aria-label={`${icao} airport summary`}
-      className={`absolute left-3 top-3 z-[1000] w-[300px] max-w-[calc(100%-4.5rem)] border bg-panel/95 p-3 shadow-xl backdrop-blur-sm ${row?.mine ? "border-amber" : "border-primary"}`}
+      className={`absolute left-3 top-3 z-[1000] w-[390px] max-w-[calc(100%-4.5rem)] border bg-panel/95 p-3 shadow-xl backdrop-blur-sm ${row?.mine ? "border-amber" : "border-primary"}`}
       onClick={(e) => e.stopPropagation()}
     >
       <button
@@ -85,7 +95,7 @@ export function RadarAirportCard({
           : ""}
       </p>
       <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
-        <Cell label="Passengers">
+        <Cell label="Passengers" wrap>
           {loaded
             ? `${Math.floor(passengerStock).toLocaleString()} / ${Math.round(passengerCapacity).toLocaleString()} · ${pct}%`
             : pct == null
