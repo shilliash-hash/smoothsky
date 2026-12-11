@@ -35,13 +35,21 @@ export const getOperations = createServerFn({ method: "GET" })
     if (sync.error) throw new Error(sync.error.message);
     const settled = await db.rpc("settle_due_test_flights");
     if (settled.error) throw new Error(settled.error.message);
-    const { data: company, error: ce } = await db.from("companies").select("*").eq("is_personal", false).maybeSingle();
+    // One read of the caller's own companies (RLS: airline + hidden personal hangar); the airline is the non-personal one.
+    const { data: ownedCompanies, error: ce } = await db.from("companies").select("*");
     if (ce) throw ce;
+    const company = (ownedCompanies ?? []).find((x) => !x.is_personal) ?? null;
+    // Explicit owner filters: RLS alone is a per-row filter, not an index condition, so an unfiltered
+    // ORDER BY … LIMIT scans the whole flights table / walks the whole ledger (scalability audit 2026-12-11, K1).
+    const NONE = "00000000-0000-0000-0000-000000000000";
+    const companyIds = (ownedCompanies ?? []).map((x) => x.id);
+    if (!companyIds.length) companyIds.push(NONE);
+    const ledgerCompany: string = company?.id ?? companyIds[0] ?? NONE;
     const [r, f, l, t, n, bases] = await Promise.all([
       db.from("economy_config").select("*"),
-      db.from("flights").select(OPERATION_FLIGHT_COLUMNS).order("created_at", { ascending: false }).limit(20),
-      db.from("fleet_aircraft").select("*, type:aircraft_types(*)").is("returned_at", null),
-      db.from("company_ledger").select("balance_after").order("id", { ascending: false }).limit(1),
+      db.from("flights").select(OPERATION_FLIGHT_COLUMNS).in("company_id", companyIds).order("created_at", { ascending: false }).limit(20),
+      db.from("fleet_aircraft").select("*, type:aircraft_types(*)").in("company_id", companyIds).is("returned_at", null),
+      db.from("company_ledger").select("balance_after").eq("company_id", ledgerCompany).order("id", { ascending: false }).limit(1),
       db.rpc("next_flight_number"),
       db.from("company_fobs").select("*").is("closed_at", null),
     ]);

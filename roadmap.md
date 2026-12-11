@@ -462,6 +462,14 @@
 - [x] UI: Airlift is its own tab on /missions, always visible (idle state with the rules when no Airlift is active; tab label `Airlift · LIVE n%` while one runs); Dashboard strip and dispatch hint deep-link `/missions?tab=AIRLIFT`.
 - [ ] Manual signed-in visual check at the first real Airlift.
 
+## Scalability audit (2026-12-11) — hot paths without full-history scans
+- [x] Audit report: `audits/scalability-2026-12-11/RAPORT_skalowalnosc_db.md` (no GPS track is stored: `acars_position` overwrites `telemetry.live`; no retroactive telemetry pruning; PROD: 7.3 KB/flight, 97% HOT updates).
+- [x] Frontend: `getOperations` (Dispatch/Radar, 30 s while a flight is active) filters flights/fleet by the caller's own company ids and the balance by the airline id instead of relying on RLS alone (was a Seq Scan of `flights` and a full backward ledger walk for idle players).
+- [x] `docs/sql/0135_scalability_hot_paths.sql` (manual, replayable, anchor patches `/*S135:*/`): company + pilot leaderboards served from a 15-min snapshot (`leaderboard_snapshot_refresh`, try-lock, unchanged `leaderboard_totals()` maths, weekly rank snapshot unchanged); `aircraft_finance` ledger lookup via `reference = ANY(...)`; Dossier recent flights via the 0113 keyset index; `get_live_radar_flights.route_waypoints` → NULL (route comes from `get_live_radar_route`); RLS policies with `(select auth.uid())`; pg_cron `smoothsky-cron-history-cleanup` (14 days).
+- [x] `docs/sql/0135b_scalability_indexes_concurrently.sql` (run statement by statement): `idx_company_ledger_company_reference`, `idx_flights_recent_done` (Dashboard recent board), drop duplicate `company_ledger_company_idx`.
+- [x] Local PostgreSQL 16 with all repo migrations (0000–0134) + 30k flights / 117k ledger rows: 3× replay, leaderboard / weekly ranks / pilots / aircraft_finance / Dossier byte-identical before vs after (only radar route → NULL), new indexes used, snapshot tables and refresh not reachable by anon/authenticated; `tsc --noEmit` clean.
+- [x] 0135 and 0135b run on PROD (2026-12-11; 0135 radar anchor made whitespace-tolerant after the first attempt rolled back). Frontend push pending.
+
 ## Post-1.0 backlog
 - [ ] CR-45 — Commercial FBO tiers & guest revenue (needs anti-laundering design between own companies / multi-accounts).
 - [ ] Donation link — the disabled placeholder was removed with the rules modal (Pilot's Guide); re-add only when a payment/support destination exists.
