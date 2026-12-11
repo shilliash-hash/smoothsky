@@ -1,0 +1,155 @@
+import { useMemo, type CSSProperties } from "react";
+import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { communityBoardNotes, charterKind, missionsQuery, type Mission } from "@/lib/missions";
+import { formatCr } from "@/lib/rules";
+
+// CR-50 Local Ops — "LOCAL DISPATCH · COMMUNITY BOARD" on the Dashboard.
+// Reads the same cached ["missions"] query as /missions (get_mission_board, staleTime 10 min, no polling, no focus
+// refetch): one fetch serves both screens. Crisis offers stay in the red BREAKING strip; this board shows every other
+// OPEN offer, nearest to the player's aircraft first, and simply the nearest anywhere when nothing is close.
+
+const NEAR_NM = 150;
+const PAPERS = ["#fde68a", "#fef3c7", "#fcd34d", "#fde68a"];
+const TILTS = ["-2deg", "1.5deg", "-1deg", "2.2deg"];
+const PINS = ["#c2410c", "#2563eb", "#15803d", "#7c3aed"];
+
+const corkStyle: CSSProperties = {
+  background:
+    "radial-gradient(circle at 20% 30%, #8d6a44 0 1px, transparent 2px) 0 0/9px 9px, radial-gradient(circle at 70% 60%, #5e4329 0 1px, transparent 2px) 0 0/13px 13px, #775737",
+  boxShadow: "0 0 0 1px #0a1410, inset 0 0 0 1px #3d5a4c, inset 0 0 28px rgba(0,0,0,.45)",
+};
+
+function kindLabel(m: Mission) {
+  if (m.category === "CHARTER") return charterKind(Number(m.passengers ?? 0)) === "VIP" ? "CHARTER · VIP" : "CHARTER · GROUP";
+  if (m.category === "MEDEVAC") return m.is_local ? "MEDEVAC · MEDICAL" : "MEDEVAC";
+  if (m.category === "AOG") return m.is_local ? "AOG · PARTS" : "AOG FREIGHT";
+  return m.category;
+}
+
+function noteTitle(m: Mission) {
+  if (m.local_title) return m.local_title;
+  if (m.category === "CHARTER") return charterKind(Number(m.passengers ?? 0)) === "VIP" ? "VIP charter" : "Group charter";
+  return m.category === "MEDEVAC" ? "MEDEVAC / Transplant" : "AOG / Industrial freight";
+}
+
+function load(m: Mission) {
+  return m.category === "CHARTER" ? `${m.passengers} PAX` : `${Number(m.cargo_kg).toLocaleString()} kg`;
+}
+
+function near(m: Mission) {
+  return m.near_nm !== null && m.near_registration ? `${Math.round(m.near_nm)} NM from ${m.near_registration}` : "No airline aircraft yet";
+}
+
+function Rivet({ className }: { className: string }) {
+  return <span aria-hidden="true" className={`absolute h-1.5 w-1.5 rounded-full bg-[#5f7a6d] shadow-[inset_-1px_-1px_0_#1b2a23] ${className}`} />;
+}
+
+/** Decorative Bonanza-style propeller blade hanging over the top-right corner. Never catches clicks, hidden on phones. */
+function PropellerBlade() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 240 60"
+      className="pointer-events-none absolute -top-11 right-3 z-20 hidden h-[52px] w-[208px] -rotate-[14deg] drop-shadow-[0_6px_6px_rgba(0,0,0,0.55)] md:block"
+    >
+      <defs>
+        <linearGradient id="cr50-blade" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#4a524e" />
+          <stop offset="0.45" stopColor="#23292a" />
+          <stop offset="1" stopColor="#111514" />
+        </linearGradient>
+        <clipPath id="cr50-blade-clip">
+          <path d="M40 27 C 80 14 150 10 214 15 C 230 16 238 22 236 29 C 234 36 224 39 208 39 C 150 41 82 41 40 35 Z" />
+        </clipPath>
+      </defs>
+      <path d="M40 27 C 80 14 150 10 214 15 C 230 16 238 22 236 29 C 234 36 224 39 208 39 C 150 41 82 41 40 35 Z" fill="url(#cr50-blade)" />
+      <g clipPath="url(#cr50-blade-clip)">
+        <rect x="214" y="0" width="30" height="60" fill="#e8b923" />
+        <rect x="206" y="0" width="8" height="60" fill="#e9e4d4" />
+        <path d="M44 25 C 90 15 150 13 212 17" stroke="#7d8883" strokeWidth="1.2" fill="none" opacity="0.7" />
+      </g>
+      <rect x="22" y="24" width="22" height="14" rx="3" fill="#2b3532" stroke="#0d1211" />
+      <circle cx="22" cy="31" r="17" fill="#33403b" stroke="#0d1211" strokeWidth="1.5" />
+      <circle cx="22" cy="31" r="9" fill="#1c2421" />
+      {[0, 72, 144, 216, 288].map((a) => (
+        <circle key={a} cx={22 + 13 * Math.cos((a * Math.PI) / 180)} cy={31 + 13 * Math.sin((a * Math.PI) / 180)} r="1.6" fill="#8a9792" />
+      ))}
+    </svg>
+  );
+}
+
+export function CommunityBoard() {
+  const { data, isPending, isError } = useQuery(missionsQuery);
+  const notes = useMemo(() => communityBoardNotes(data?.missions ?? []), [data]);
+  const closeCount = notes.filter((m) => m.near_nm !== null && m.near_nm <= NEAR_NM).length;
+  const subtitle = isPending
+    ? "Reading the board…"
+    : isError
+      ? "Board unavailable right now"
+      : notes.length === 0
+        ? "No open jobs on the board"
+        : closeCount > 0
+          ? `${closeCount} job${closeCount === 1 ? "" : "s"} near your aircraft`
+          : "Nothing close — nearest jobs anywhere";
+
+  return (
+    <section aria-labelledby="community-board-title" className="relative mt-6 rounded-md border-[3px] border-[#22332b] px-3.5 pb-2.5 pt-3" style={corkStyle}>
+      <PropellerBlade />
+      <Rivet className="left-1 top-1" />
+      <Rivet className="right-1 top-1" />
+      <Rivet className="bottom-1 left-1" />
+      <Rivet className="bottom-1 right-1" />
+      <div className="mb-2.5 flex flex-wrap items-center gap-2.5">
+        <h2 id="community-board-title" className="readout rounded-[3px] border border-[#3d5a4c] bg-[#13221b] px-2 py-1 text-[11px] font-semibold tracking-[0.08em] text-[#f0c060]">
+          LOCAL DISPATCH · COMMUNITY BOARD
+        </h2>
+        <span className="text-xs text-[#f3e6cc]">{subtitle}</span>
+        <Link to="/missions" className="ml-auto text-xs text-[#f3e6cc] underline-offset-2 hover:underline">All missions</Link>
+      </div>
+
+      {notes.length === 0 ? (
+        <div className="mx-auto mb-2 mt-1 max-w-xs -rotate-1 bg-[#fff7d6] px-3.5 py-3 text-[#2b2410] shadow-[0_4px_8px_rgba(0,0,0,0.4)]">
+          <p className="text-base font-semibold">{isPending ? "Pinning today's jobs…" : "Board is quiet."}</p>
+          {!isPending && <p className="mt-1 text-xs">New local jobs are pinned every few hours near airports where pilots have been flying.</p>}
+        </div>
+      ) : (
+        <div className="flex gap-3 overflow-x-auto px-0.5 pb-2 pt-1.5">
+          {notes.map((m, i) => (
+            <Popover key={m.id}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  className="relative max-w-[220px] flex-[1_0_150px] cursor-pointer px-2.5 pb-2.5 pt-4 text-left text-[#2b2410] shadow-[0_4px_8px_rgba(0,0,0,0.4)] transition-transform hover:-translate-y-0.5 hover:!rotate-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none"
+                  style={{ background: PAPERS[i % 4], rotate: TILTS[i % 4] }}
+                >
+                  <span aria-hidden="true" className="absolute left-1/2 top-1 h-2.5 w-2.5 -translate-x-1/2 rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.4)]" style={{ background: PINS[i % 4] }} />
+                  <span className="readout block text-[10px] tracking-wide text-[#5c4a14]">{kindLabel(m)}</span>
+                  <span className="mt-1 line-clamp-2 text-sm font-semibold leading-tight">{noteTitle(m)}</span>
+                  <span className="readout mt-1.5 block text-[11px]">{m.origin_icao} → {m.destination_icao}</span>
+                  <span className="mt-0.5 block text-[11px] font-semibold text-[#6b3d00]">{near(m)}</span>
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="center" className="w-[min(340px,calc(100vw-2rem))] border-[#8a7440] bg-[#fff7d6] p-4 text-[#2b2410]">
+                <p className="readout text-[11px] text-[#5c4a14]">{kindLabel(m)} · deadline {Number(m.deadline_hours)} h after acceptance</p>
+                <p className="mt-1 text-lg font-semibold leading-tight">{noteTitle(m)}</p>
+                <p className="readout mt-1 text-xs">{m.origin_icao} → {m.destination_icao} · {Math.round(Number(m.distance_nm))} NM</p>
+                {m.local_story && <p className="mt-2 text-sm leading-snug">{m.local_story}</p>}
+                <p className="mt-2 text-xs text-[#6b3d00]">{near(m)} · load {load(m)} · payout {formatCr(Number(m.payout))}</p>
+                <Link
+                  to="/missions"
+                  search={{ mission: m.id }}
+                  className="mt-3 block rounded bg-[#13221b] px-3 py-2.5 text-center text-sm font-semibold text-[#f0c060] hover:bg-[#1b2e25]"
+                >
+                  Open in Missions
+                </Link>
+              </PopoverContent>
+            </Popover>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

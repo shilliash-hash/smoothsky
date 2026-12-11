@@ -30,6 +30,7 @@ import { FidsReadout } from "@/components/game/FidsReadout";
 import { DashboardAtmosphere } from "@/components/game/DashboardAtmosphere";
 import { DashboardFlightSync } from "@/components/game/DashboardFlightSync";
 import { CrisisHeadlines } from "@/components/game/CrisisHeadlines";
+import { CommunityBoard } from "@/components/game/CommunityBoard";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   beforeLoad: async ({ context }) => {
@@ -93,6 +94,8 @@ function Dashboard() {
         </div>
       </div>
       </section>
+
+      <CommunityBoard />
 
       <div className="mt-8 grid gap-8 lg:grid-cols-2">
       <section className="min-w-0">

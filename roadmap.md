@@ -437,6 +437,16 @@
 - [x] Step 3: CR-35 (0131 run on PROD, frontend deployed) — public FBO registry on Live Radar (will reuse the CR-44 Airport panel as a pop-out instead of the bottom table).
 - [x] CR-44 — Airport Diagram (EFB, baked once in the Worker/R2) — 0130 run on PROD, see below.
 
+## CR-50 — Local Ops (missions near active pilots) + G3 mission-board egress + Dashboard Community Board
+
+- [x] `docs/sql/0132_cr50_local_ops.sql` (manual, replayable, anchor patch `/*CR50:count*/`): `local_ops_templates` (16 English templates: MEDEVAC vaccines/organ/antivenom/blood, AOG harvester/turbine/ferry/prop governor/telecom, VIP & group charters: school trip, junior team, wedding, choir, anglers, survey crew, shift change), texts frozen into `special_missions.local_title/local_story` at creation.
+- [x] pg_cron `smoothsky-local-ops` (40 */3) → `local_ops_spawn()`: hotspot = each airline owner's latest ACARS landing in 48 h (personal companies and non-ACARS excluded); origin 25–120 NM from it (never the hotspot, HQ or own active FBO, no other OPEN mission there, 14-day template cooldown per airport, recently used templates nearby picked last); standard payouts (no crisis multiplier), 24 h board life, caps 30 open / 2 per area / 10 hotspots per run. Ordinary MEDEVAC/AOG/CHARTER rows: accept, dispatch, settlement, late penalty and Contract Hunter unchanged; excluded from the `refresh_special_missions` open target.
+- [x] G3: `get_mission_board()` (authenticated, one slim jsonb) replaces `select('*')` + a `refresh_special_missions` call on every /missions view: refresh at most once per 120 s (singleton row lock), expired offers hidden, crisis first then nearest to the caller's airline aircraft (`near_nm`, `near_registration`), own ACCEPTED + last 10 COMPLETED. Client `missionsQuery` staleTime 10 min, no focus/reconnect refetch, shared by /missions and the Dashboard.
+- [x] /missions: LOCAL OPS label, story and "NM from <registration>" on rows; `?mission=<id>` deep link highlights and opens the offer.
+- [x] Dashboard: `CommunityBoard.tsx` — "LOCAL DISPATCH · COMMUNITY BOARD", one row of 4 notes (nearest non-crisis offers, nearest anywhere when nothing is close) in a gunmetal frame between the KPI row and Fleet / Operational flights, popover details + "Open in Missions"; decorative propeller blade (pointer-events none, hidden below md). BREAKING strip, KPI cards, Fleet carousel and Operational flights unchanged.
+- [x] Local PostgreSQL 16 with migrations to 0131: 43/43 tests (3× replay + replay with data, hotspot rules, ring/runway/size, caps, cooldown, variety, refresh target, board privacy/sort/throttle/expiry, permissions, accept via unchanged RPC); `tsc --noEmit` clean, `vite build` OK.
+- [ ] Run 0132 on PROD (manual), then `SELECT public.local_ops_spawn();` once, then deploy the frontend. Manual signed-in visual check (desktop + mobile).
+
 ## Post-1.0 backlog
 - [ ] CR-45 — Commercial FBO tiers & guest revenue (needs anti-laundering design between own companies / multi-accounts).
 - [ ] Donation link — the disabled placeholder was removed with the rules modal (Pilot's Guide); re-add only when a payment/support destination exists.

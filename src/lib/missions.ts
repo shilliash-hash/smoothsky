@@ -1,8 +1,56 @@
 import { queryOptions } from "@tanstack/react-query";
 import { getMissions } from "./missions.functions";
-export const missionsQuery = queryOptions({ queryKey: ["missions"], queryFn: () => getMissions(), staleTime: 2 * 60_000, refetchInterval: false });
+/** Slim board row returned by get_mission_board (docs/sql/0132). */
+export type Mission = {
+  id: string;
+  category: "MEDEVAC" | "AOG" | "CHARTER" | "RELIEF" | string;
+  status: "OPEN" | "ACCEPTED" | "COMPLETED" | string;
+  origin_icao: string;
+  destination_icao: string;
+  distance_nm: number;
+  cargo_kg: number;
+  passengers: number;
+  payout: number;
+  deadline_hours: number;
+  expires_at: string;
+  deadline_at: string | null;
+  accepted_by: string | null;
+  flight_id: string | null;
+  final_payout: number | null;
+  delivered_late: boolean;
+  is_crisis: boolean;
+  crisis_tag: string | null;
+  /** CR-50 Local Ops: spawned near recently active pilots, with a frozen title and story. */
+  is_local: boolean;
+  local_title: string | null;
+  local_story: string | null;
+  /** Distance (NM) from the caller's nearest active airline aircraft to the mission origin; OPEN rows only. */
+  near_nm: number | null;
+  near_registration: string | null;
+};
+export type MissionBoard = { missions: Mission[]; server_time: number };
 
-export type Mission = Awaited<ReturnType<typeof getMissions>>["missions"][number];
+/**
+ * Shared by /missions and the Dashboard community board: one cached read, no polling, no focus refetch.
+ * Accept / abandon / dispatch invalidate ["missions"] explicitly.
+ */
+export const missionsQuery = queryOptions({
+  queryKey: ["missions"],
+  queryFn: () => getMissions(),
+  staleTime: 10 * 60_000,
+  gcTime: 30 * 60_000,
+  refetchInterval: false,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+});
+
+/** Dashboard community board: non-crisis OPEN offers, nearest to the player's aircraft first (any distance when nothing is close). */
+export function communityBoardNotes(missions: Mission[], limit = 4): Mission[] {
+  return missions
+    .filter((m) => m.status === "OPEN" && !m.is_crisis)
+    .sort((a, b) => (a.near_nm ?? Number.POSITIVE_INFINITY) - (b.near_nm ?? Number.POSITIVE_INFINITY) || Number(b.is_local) - Number(a.is_local))
+    .slice(0, limit);
+}
 
 /** Late delivery halves the fixed payout. */
 export function missionPayout(payout: number, deadlineAt: string | null, at: number): { amount: number; late: boolean } {

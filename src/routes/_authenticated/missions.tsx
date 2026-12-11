@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { HeartPulse, Wrench, Crown, Users, Timer, Plane, Undo2, MapPin, CheckCircle2, Map, ChevronUp, LifeBuoy } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/game/AppShell";
@@ -25,6 +25,9 @@ import { CrisisBadge } from "@/components/game/CrisisBadge";
 import { crisisTagOf } from "@/lib/crisis";
 
 export const Route = createFileRoute("/_authenticated/missions")({
+  // CR-50: the Dashboard community board deep-links one offer (?mission=<uuid>); it is highlighted and opened in place.
+  validateSearch: (search: Record<string, unknown>): { mission?: string } =>
+    typeof search["mission"] === "string" && /^[0-9a-f-]{36}$/i.test(search["mission"]) ? { mission: search["mission"] } : {},
   loader: async ({ context }) => {
     await Promise.all([
       context.queryClient.ensureQueryData(missionsQuery),
@@ -55,6 +58,7 @@ function countdown(to: string | null, now: number) {
 }
 
 function Missions() {
+  const { mission: focusId } = Route.useSearch();
   const { data } = useSuspenseQuery(missionsQuery);
   const { data: company } = useSuspenseQuery(companyQuery);
   const { data: overview } = useSuspenseQuery(fleetOverviewQuery);
@@ -114,7 +118,7 @@ function Missions() {
         </div>
         {relay ? <RelayBoard fleet={airlineFleet} bonus={bonus} hasAirline={!!company} /> : (
           <div className="mt-3 divide-y divide-border border-y border-border">
-            {shown.map((m) => <MissionRow key={m.id} mission={m} now={now} canAccept={active.length === 0} fit={fitOf(m)} fleet={airlineFleet} bonus={bonus} />)}
+            {shown.map((m) => <MissionRow key={m.id} mission={m} now={now} canAccept={active.length === 0} fit={fitOf(m)} fleet={airlineFleet} bonus={bonus} focused={m.id === focusId} />)}
             {shown.length === 0 && <p className="py-8 text-muted-foreground">{open.length === 0 ? "No open missions right now." : "No missions match this filter."}</p>}
           </div>
         )}
@@ -150,22 +154,32 @@ function missionTitle(m: Mission) {
 
 type Fit = ReturnType<typeof missionFleetFit> | ReturnType<typeof charterFleetFit>;
 
-function MissionRow({ mission: m, now, canAccept, fit, fleet, bonus }: { mission: Mission; now: number; canAccept: boolean; fit: Fit; fleet: PreviewAircraft[]; bonus: number }) {
+function MissionRow({ mission: m, now, canAccept, fit, fleet, bonus, focused = false }: { mission: Mission; now: number; canAccept: boolean; fit: Fit; fleet: PreviewAircraft[]; bonus: number; focused?: boolean }) {
   const charter = m.category === "CHARTER";
   const pax = missionPax(m);
   const accept = useServerFn(acceptMission);
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
-  const [preview, setPreview] = useState(false);
+  const [preview, setPreview] = useState(focused);
+  const rowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (focused) rowRef.current?.scrollIntoView({ block: "center" }); }, [focused]);
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 py-4">
+    <div ref={rowRef} className={`flex flex-wrap items-center justify-between gap-4 py-4 ${focused ? "-mx-3 rounded-md bg-amber/10 px-3 ring-1 ring-amber/50" : ""}`}>
       <div className="flex items-start gap-3">
         <Icon category={m.category} pax={pax} />
         <div>
+          {m.is_local && m.local_title && (
+            <p className="mb-1 flex flex-wrap items-center gap-2 text-sm">
+              <span className="readout rounded-sm border border-amber/50 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-amber">Local ops</span>
+              <span className="font-medium text-foreground">{m.local_title}</span>
+            </p>
+          )}
           <p className="readout text-primary">{missionTitle(m)} · {m.origin_icao} → {m.destination_icao}</p>
+          {m.is_local && m.local_story && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{m.local_story}</p>}
           <p className="mt-1 text-xs text-muted-foreground">
             {Math.round(Number(m.distance_nm))} NM · {charter ? `${pax} PAX + ${m.cargo_kg} kg baggage · exclusive cabin` : `${m.cargo_kg} kg`} · deadline {Number(m.deadline_hours)} h after acceptance{m.category === "MEDEVAC" ? " · airport fees 0 SC" : ""} · board expires in {countdown(m.expires_at, now)}
           </p>
+          {m.near_nm !== null && m.near_registration && <p className="readout mt-1 text-xs text-amber">{Math.round(m.near_nm)} NM from {m.near_registration}</p>}
           {crisisTagOf(m) && <CrisisBadge tag={crisisTagOf(m)!} />}
         </div>
       </div>

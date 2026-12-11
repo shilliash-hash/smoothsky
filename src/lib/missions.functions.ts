@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import type { MissionBoard } from "./missions";
 
 export const getMissionPreviewAirports = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -14,22 +15,17 @@ export const getMissionPreviewAirports = createServerFn({ method: "POST" })
     return result.data ?? [];
   });
 
+// G3 (docs/sql/0132): one slim SECURITY DEFINER read instead of select('*') plus a refresh RPC on every page view.
+// The board RPC refreshes the shared board at most once per mission_board_refresh_seconds, hides expired offers,
+// returns OPEN missions (crisis first, then nearest to the caller's airline aircraft), the caller's ACCEPTED mission
+// and the last 10 COMPLETED ones — no JSONB blobs, no other players' rows.
 export const getMissions = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const db = context.supabase;
-    const refresh = await db.rpc("refresh_special_missions");
-    if (refresh.error) throw new Error(refresh.error.message);
-    const { data, error } = await db
-      .from("special_missions")
-      .select("*")
-      .in("status", ["OPEN", "ACCEPTED", "COMPLETED"])
-      // CR-47: crisis missions (is_crisis, generated column) stay inside the 60-row window.
-      .order("is_crisis" as never, { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(60);
+    const { data, error } = await context.supabase.rpc("get_mission_board" as never);
     if (error) throw new Error(error.message);
-    return { missions: data ?? [], userId: context.userId, serverTime: Date.now() };
+    const board = (data ?? { missions: [], server_time: Date.now() }) as unknown as MissionBoard;
+    return { missions: board.missions ?? [], userId: context.userId, serverTime: Number(board.server_time) || Date.now() };
   });
 
 export const acceptMission = createServerFn({ method: "POST" })
