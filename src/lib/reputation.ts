@@ -102,3 +102,24 @@ export function flightReputationEventQuery(flightId: string) {
     },
   });
 }
+
+export type ReputationLeaderboardRow = {
+  rank: number; company_name: string; icao_code: string; home_base_icao: string; is_supporter: boolean;
+  score: number; band: ReputationBand; rated_flights: number; is_me: boolean;
+};
+
+/** CR-55b (docs/sql/0140): TOP 50 + own row, loaded only when the tab opens; no polling. */
+export const reputationLeaderboardQuery = queryOptions({
+  queryKey: ["reputation-leaderboard"],
+  staleTime: 15 * 60_000,
+  refetchInterval: false,
+  refetchOnWindowFocus: false,
+  queryFn: async () => {
+    const { data, error } = await supabase.rpc("get_reputation_leaderboard" as never, { p_limit: 50 } as never);
+    if (error) {
+      if (/get_reputation_leaderboard/.test(error.message)) return [] as ReputationLeaderboardRow[]; // 0140 not deployed yet
+      throw error;
+    }
+    return (data ?? []) as ReputationLeaderboardRow[];
+  },
+});
