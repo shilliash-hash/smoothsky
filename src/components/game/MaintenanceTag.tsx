@@ -22,25 +22,25 @@ export function bestPlace(plan: MaintenancePlan | undefined) {
   return ok.reduce<MaintenancePlanPlace | null>((best, p) => (!best || Number(p.quote!.cost) < Number(best.quote!.cost) ? p : best), null);
 }
 
-/** Brushed dark-brass telescopic arm: pivot on the board's corner rivet, three sliding tubes, clip at the end. */
+/** Gunmetal telescopic arm (brass pivot pin): pivot on the board's corner rivet, three sliding tubes, clip at the end. */
 function TelescopicArm() {
   return (
     <svg aria-hidden="true" viewBox="0 0 120 70" className="pointer-events-none absolute -left-4 -top-3 h-[70px] w-[120px] drop-shadow-[0_3px_3px_rgba(0,0,0,0.55)]">
       <defs>
         <linearGradient id="cr53-tube" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#a08a5c" />
-          <stop offset="0.45" stopColor="#5d5038" />
-          <stop offset="1" stopColor="#2c261b" />
+          <stop offset="0" stopColor="#7d8883" />
+          <stop offset="0.45" stopColor="#3d4643" />
+          <stop offset="1" stopColor="#1c2321" />
         </linearGradient>
       </defs>
       <g transform="rotate(34 12 12)">
-        <rect x="12" y="7.5" width="44" height="9" rx="2" fill="url(#cr53-tube)" stroke="#1a1610" strokeWidth="0.8" />
-        <rect x="53" y="9" width="38" height="6" rx="1.5" fill="url(#cr53-tube)" stroke="#1a1610" strokeWidth="0.8" />
-        <rect x="88" y="10" width="26" height="4" rx="1.5" fill="url(#cr53-tube)" stroke="#1a1610" strokeWidth="0.8" />
-        <rect x="52" y="6.5" width="4" height="11" rx="1" fill="#2c261b" />
-        <rect x="87" y="8" width="3" height="8" rx="1" fill="#2c261b" />
+        <rect x="12" y="7.5" width="44" height="9" rx="2" fill="url(#cr53-tube)" stroke="#0d1211" strokeWidth="0.8" />
+        <rect x="53" y="9" width="38" height="6" rx="1.5" fill="url(#cr53-tube)" stroke="#0d1211" strokeWidth="0.8" />
+        <rect x="88" y="10" width="26" height="4" rx="1.5" fill="url(#cr53-tube)" stroke="#0d1211" strokeWidth="0.8" />
+        <rect x="52" y="6.5" width="4" height="11" rx="1" fill="#1c2321" />
+        <rect x="87" y="8" width="3" height="8" rx="1" fill="#1c2321" />
       </g>
-      <circle cx="12" cy="12" r="9" fill="#3a3326" stroke="#1a1610" strokeWidth="1.2" />
+      <circle cx="12" cy="12" r="9" fill="#33403b" stroke="#0d1211" strokeWidth="1.2" />
       <circle cx="12" cy="12" r="3.2" fill="#a08a5c" />
     </svg>
   );
@@ -148,13 +148,24 @@ function TagFace({ due }: { due: MaintenanceDueAircraft[] }) {
   );
 }
 
-/** lg+: hangs from the board's bottom-left corner on the telescopic arm, over the Fleet column. */
+/** Empty, slightly closed bulldog clip at the end of the arm: waiting for a warning to pin. */
+function EmptyClip() {
+  return (
+    <span aria-hidden="true" className="pointer-events-none absolute left-[64px] top-[34px] block h-[30px] w-[26px] -rotate-[4deg]">
+      <span className="absolute left-0 top-0 h-[28px] w-[7px] rounded-[2px] border border-[#0d1211] bg-gradient-to-b from-[#56615d] to-[#1c2321]" />
+      <span className="absolute left-[5px] top-[2px] h-[24px] w-[3px] rounded-[1px] bg-[#0d1211]" />
+      <span className="absolute left-[7px] top-[3px] h-[22px] w-[5px] rounded-r-[2px] bg-gradient-to-b from-[#6b7773] to-[#1c2321]" />
+    </span>
+  );
+}
+
+/** lg+: the telescopic arm always hangs from the board's bottom-left corner; a tag is clipped on only when a check is due. */
 export function MaintenanceTag({ due, onShowInFleet, onHover }: { due: MaintenanceDueAircraft[]; onShowInFleet: (id: string) => void; onHover?: (id: string | null) => void }) {
-  if (due.length === 0) return null;
   const red = due.some((d) => d.tone === "red");
   return (
     <div className="absolute left-0 top-full z-20 hidden lg:block">
       <TelescopicArm />
+      {due.length === 0 ? <EmptyClip /> : (
       <TagPopover due={due} onShowInFleet={onShowInFleet}>
         <button
           type="button"
@@ -166,10 +177,11 @@ export function MaintenanceTag({ due, onShowInFleet, onHover }: { due: Maintenan
           style={{ background: PAPER[red ? "red" : "amber"] }}
         >
           {/* bulldog clip at the end of the arm */}
-          <span aria-hidden="true" className="absolute -left-2 top-3 h-7 w-3.5 rounded-[2px] border border-[#1a1610] bg-gradient-to-b from-[#5d5038] to-[#2c261b]" />
+          <span aria-hidden="true" className="absolute -left-2 top-3 h-7 w-3.5 rounded-[2px] border border-[#0d1211] bg-gradient-to-b from-[#56615d] to-[#1c2321]" />
           <TagFace due={due} />
         </button>
       </TagPopover>
+      )}
     </div>
   );
 }
