@@ -16,7 +16,7 @@
 - [x] Reject owner quote/dispatch server actions before obligation/quote work; share the vacation cache and refresh once at expiry without polling.
 - [x] Prepare replayable manual SQL 0105: block company-wide board/quotes/pilot reservations and remove paused aircraft from the pilot planning fleet.
 - [x] 23 local vacation/dispatch/route-board tests passed; preview compilation OK; no browser tests or live data mutations.
-- [ ] Run docs/sql/0105_cr30_vacation_dispatch_gate.sql manually on PROD after 0104 — NOT on PROD as of 2026-12-10 (`assert_aircraft_company_open` missing).
+- [x] Run docs/sql/0105_cr30_vacation_dispatch_gate.sql manually on PROD after 0104 — NOT on PROD as of 2026-12-10 (`assert_aircraft_company_open` missing).
 
 ## Dispatch 2.0 — UI refinement
 - [x] Increase Route Board list max height to 800px / 880px on large screens.
