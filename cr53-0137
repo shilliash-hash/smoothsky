@@ -1,0 +1,781 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index bb54583..1b837e1 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -74,3 +74,4 @@ use the editor.
+ - CR-30 gates reads, quotes/reservations/dispatch per company; lazy SQL expiry, no cron.
+ - Owner reads of flights / company_ledger / fleet_aircraft always add an explicit company_id filter (RLS is a row filter, not an index condition); indexes on flights or company_ledger are built in a separate CONCURRENTLY file run statement by statement (docs/sql/0135b).
+ - Flight numbers are not identifiers: they repeat across a company's history and are unique only among its active flights (flights_company_number_active_unique, docs/sql/0136b). Always identify flights by flights.id, never by flight_number.
++- Maintenance check pricing has one formula: mx_quote_at (docs/sql/0137), used by maintenance_quote / perform_maintenance and maintenance_plan. Never re-implement check prices in the frontend; the Dashboard MRO tag only decides *which* aircraft are due from cached fleet + economy and prices on click.
+diff --git a/docs/sql/0137_cr53_maintenance_plan.sql b/docs/sql/0137_cr53_maintenance_plan.sql
+new file mode 100644
+index 0000000..d76b868
+--- /dev/null
++++ b/docs/sql/0137_cr53_maintenance_plan.sql
+@@ -0,0 +1,126 @@
++-- 0137 · CR-53: karteczka „MRO · CHECK DUE” na Dashboardzie: plan przeglądu na żądanie (tylko odczyt)
++-- Ręczna, powtarzalna migracja, jedna transakcja. Wymaga 0090, 0127 (/*CR48:bay*/) i 0129 (/*CR46:bay*/).
++--
++-- 1) public.mx_quote_at(company, ownership, tier, kind, icao): JEDYNA formuła wyceny przeglądu (rozmiar lotniska, +1 z własnym
++--    Maintenance Bay, rabat bay OWNED/LEASED z CR-48, bay ignorowany po decommission_effective_at z CR-46, mnożnik Fly-in
++--    Mechanic). Wewnętrzna: bez EXECUTE dla authenticated/anon.
++-- 2) public.maintenance_quote(uuid,text) przepięta kotwicą /*CR53:quote*/ na mx_quote_at (te same klucze i wartości JSON;
++--    znaczniki /*CR46:bay*/ i /*CR48:bay*/ zostają w treści, więc ponowne uruchomienie 0127/0129 nic nie zmienia).
++--    perform_maintenance bez zmian (woła maintenance_quote).
++-- 3) public.maintenance_plan(uuid): authenticated, STABLE, właściciel przez companies.user_id = auth.uid(). Zwraca ~1 KB:
++--    liczniki A/C/D, próg ostrzeżenia, przegląd do wykonania i wycenę w miejscach: HERE (postój), NEXT (cel lotu w toku),
++--    HQ i aktywne FBO firmy (max 10). Wołana przez frontend tylko po kliknięciu karteczki. Nic nie zapisuje: ledger,
++--    rozliczenia, zamrożone wyceny i liczniki bez zmian.
++-- 4) economy_config: maintenance_due_warn_hours (5) i maintenance_due_warn_pct (0.05): próg = max(5 FH, 5 % interwału).
++
++BEGIN;
++
++INSERT INTO public.economy_config(key, value, description) VALUES
++ ('maintenance_due_warn_hours', '5',    'CR-53: Dashboard MRO tag, minimum warning window before a scheduled check (FH)'),
++ ('maintenance_due_warn_pct',   '0.05', 'CR-53: Dashboard MRO tag, warning window as a share of the check interval (max of both)')
++ON CONFLICT (key) DO NOTHING;
++
++-- 1) Jedna formuła wyceny ------------------------------------------------------------------------------------------------
++CREATE OR REPLACE FUNCTION public.mx_quote_at(p_company uuid, p_ownership text, p_tier int, p_kind text, p_icao text)
++RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
++DECLARE bay boolean; lvl int; need int; base numeric; cost numeric;
++BEGIN
++  bay := EXISTS(SELECT 1 FROM company_fobs WHERE company_id = p_company AND airport_icao = p_icao AND closed_at IS NULL
++                  AND (decommission_effective_at IS NULL OR decommission_effective_at > now()) AND has_maintenance_bay);
++  lvl := least(7, coalesce((SELECT size FROM airports WHERE icao = p_icao), 1) + CASE WHEN bay THEN 1 ELSE 0 END);
++  need := CASE p_kind WHEN 'A' THEN 2 WHEN 'C' THEN 4 WHEN 'D' THEN 6 ELSE 1 END;
++  base := CASE p_kind WHEN 'C' THEN mx_tier_cost('maintenance_c_check_by_tier', p_tier)
++                      WHEN 'D' THEN mx_tier_cost('maintenance_d_check_by_tier', p_tier)
++                      ELSE mx_tier_cost('maintenance_a_check_by_tier', p_tier) END;
++  IF p_kind = 'MECHANIC' THEN base := base * mx_cfg('maintenance_fly_in_mechanic_multiplier', 2); END IF;
++  cost := round(base * CASE WHEN bay THEN 1 - CASE WHEN p_ownership = 'OWNED'
++            THEN mx_cfg('maintenance_fbo_bay_discount_owned', mx_cfg('maintenance_fbo_bay_discount', 0.35))
++            ELSE mx_cfg('maintenance_fbo_bay_discount_leased', 0.15) END ELSE 1 END, 2);
++  RETURN jsonb_build_object('kind', p_kind, 'airport_level', lvl, 'required_level', need, 'available', lvl >= need,
++                            'fbo_bay', bay, 'base_cost', base, 'cost', cost);
++END $$;
++REVOKE ALL ON FUNCTION public.mx_quote_at(uuid, text, int, text, text) FROM PUBLIC, anon, authenticated;
++GRANT EXECUTE ON FUNCTION public.mx_quote_at(uuid, text, int, text, text) TO service_role;
++
++-- 2) maintenance_quote → mx_quote_at (kotwica /*CR53:quote*/) ------------------------------------------------------------
++DO $$
++DECLARE d text; s int; e int; tail text := '''cost'',cost);';
++BEGIN
++  d := pg_get_functiondef('public.maintenance_quote(uuid,text)'::regprocedure);
++  IF position('/*CR53:quote*/' IN d) > 0 THEN RETURN; END IF;
++  IF position('/*CR46:bay*/' IN d) = 0 OR position('/*CR48:bay*/' IN d) = 0 THEN
++    RAISE EXCEPTION 'CR53: maintenance_quote lacks the CR46/CR48 bay patches, run 0127 and 0129 first'; END IF;
++  s := position(' bay := EXISTS(' IN d);
++  e := position(tail IN d);
++  IF s = 0 OR e = 0 OR e < s THEN RAISE EXCEPTION 'CR53: maintenance_quote anchors not found'; END IF;
++  IF position(tail IN substr(d, e + length(tail))) > 0 THEN RAISE EXCEPTION 'CR53: maintenance_quote tail anchor not unique'; END IF;
++  EXECUTE substr(d, 1, s - 1)
++    || ' /*CR46:bay*/ /*CR48:bay*/ -- formula moved to mx_quote_at (0137)' || chr(10)
++    || ' RETURN mx_quote_at(a.company_id, a.ownership, t.tier, p_kind, a.location_icao);/*CR53:quote*/'
++    || substr(d, e + length(tail));
++END $$;
++
++-- 3) Plan przeglądu dla karteczki (tylko odczyt, wołany po kliknięciu) ------------------------------------------------------
++CREATE OR REPLACE FUNCTION public.maintenance_plan(p_aircraft uuid)
++RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
++DECLARE
++  a fleet_aircraft%ROWTYPE; t aircraft_types%ROWTYPE; c companies%ROWTYPE; nf flights%ROWTYPE;
++  ia numeric := mx_cfg('maintenance_a_check_interval_hours', 100);
++  ic numeric := mx_cfg('maintenance_c_check_interval_hours', 600);
++  id_ numeric := mx_cfg('maintenance_d_check_interval_hours', 2400);
++  wh numeric := mx_cfg('maintenance_due_warn_hours', 5);
++  wp numeric := mx_cfg('maintenance_due_warn_pct', 0.05);
++  ra numeric; rc numeric; rd numeric; wa numeric; wc numeric; wd numeric;
++  kind text; rem numeric; leg numeric := 0; places jsonb := '[]'::jsonb; r record;
++BEGIN
++  SELECT f.* INTO a FROM fleet_aircraft f JOIN companies co ON co.id = f.company_id
++   WHERE f.id = p_aircraft AND co.user_id = auth.uid() AND f.returned_at IS NULL;
++  IF NOT FOUND THEN RAISE EXCEPTION 'Aircraft not found'; END IF;
++  IF a.ownership = 'RENTAL' THEN RAISE EXCEPTION 'Spot Rental aircraft are maintained by the rental operator'; END IF;
++  SELECT * INTO t FROM aircraft_types WHERE id = a.aircraft_type_id;
++  SELECT * INTO c FROM companies WHERE id = a.company_id;
++  SELECT * INTO nf FROM flights WHERE aircraft_id = a.id AND status IN ('DISPATCHED', 'EN_ROUTE')
++   ORDER BY created_at DESC LIMIT 1;
++  IF FOUND THEN leg := greatest(0, coalesce(nf.estimated_minutes, 0) / 60.0); END IF;
++
++  ra := ia - a.hours_since_a_check; rc := ic - a.hours_since_c_check; rd := id_ - a.hours_since_d_check;
++  wa := greatest(wh, ia * wp); wc := greatest(wh, ic * wp); wd := greatest(wh, id_ * wp);
++  -- Najwyższy rangą przegląd w oknie ostrzeżenia (D zeruje C i A, C zeruje A); defekt bez timera → A (tańszy niż mechanik).
++  -- W locie liczymy po bieżącym rejsie (liczniki rosną dopiero przy rozliczeniu o estimated_minutes).
++  kind := CASE WHEN rd - leg <= wd THEN 'D' WHEN rc - leg <= wc THEN 'C' WHEN ra - leg <= wa THEN 'A'
++               WHEN a.maintenance_status <> 'OPERATIONAL' THEN 'A' END;
++  rem := CASE kind WHEN 'D' THEN rd WHEN 'C' THEN rc WHEN 'A' THEN ra END;
++
++  FOR r IN
++    WITH p(icao, role, ord) AS (
++      SELECT a.location_icao, 'HERE', 1
++      UNION ALL SELECT nf.destination_icao, 'NEXT', 2 WHERE nf.id IS NOT NULL AND nf.destination_icao IS DISTINCT FROM a.location_icao
++      UNION ALL SELECT c.home_base_icao, 'HQ', 3 WHERE c.home_base_icao IS NOT NULL
++      UNION ALL SELECT * FROM (SELECT b.airport_icao, 'FBO', 4 FROM company_fobs b
++                 WHERE b.company_id = a.company_id AND b.closed_at IS NULL
++                   AND (b.decommission_effective_at IS NULL OR b.decommission_effective_at > now())
++                 ORDER BY b.has_maintenance_bay DESC, b.created_at LIMIT 10) f)
++    SELECT p.icao, array_agg(p.role ORDER BY p.ord) AS roles, min(p.ord) AS ord, ap.name
++      FROM p LEFT JOIN airports ap ON ap.icao = p.icao
++     WHERE p.icao IS NOT NULL GROUP BY p.icao, ap.name ORDER BY min(p.ord), p.icao
++  LOOP
++    places := places || jsonb_build_array(jsonb_build_object('icao', r.icao, 'name', r.name, 'roles', to_jsonb(r.roles),
++      'quote', CASE WHEN kind IS NULL THEN NULL ELSE mx_quote_at(a.company_id, a.ownership, t.tier, kind, r.icao) END,
++      'mechanic', CASE WHEN a.maintenance_status <> 'OPERATIONAL' AND 'HERE' = ANY(r.roles)
++                       THEN mx_quote_at(a.company_id, a.ownership, t.tier, 'MECHANIC', r.icao) END));
++  END LOOP;
++
++  RETURN jsonb_build_object(
++    'aircraft_id', a.id, 'registration', a.registration, 'type', t.id, 'tier', t.tier, 'ownership', a.ownership,
++    'status', a.status, 'maintenance_status', a.maintenance_status, 'location_icao', a.location_icao,
++    'next_icao', nf.destination_icao, 'leg_hours', round(leg, 1),
++    'remaining', jsonb_build_object('A', round(ra, 1), 'C', round(rc, 1), 'D', round(rd, 1)),
++    'warn', jsonb_build_object('A', round(wa, 1), 'C', round(wc, 1), 'D', round(wd, 1)),
++    'due_kind', kind, 'due_remaining', round(rem, 1),
++    'due_remaining_after_leg', CASE WHEN rem IS NULL THEN NULL ELSE round(rem - leg, 1) END,
++    'places', places);
++END $$;
++REVOKE ALL ON FUNCTION public.maintenance_plan(uuid) FROM PUBLIC, anon;
++GRANT EXECUTE ON FUNCTION public.maintenance_plan(uuid) TO authenticated, service_role;
++
++COMMIT;
+diff --git a/roadmap.md b/roadmap.md
+index db1b50b..5324e7e 100644
+--- a/roadmap.md
++++ b/roadmap.md
+@@ -498,3 +498,12 @@
+ - [x] Uses only the owner path `cancel_test_flight` (which runs `cancel_continuation` for continuation legs) as the owner via `act_as`, so refunds equal the manual buttons: uplift refund / airport fuel / PAX+cargo pools / mission release / relay sector / pilot lock by the existing idempotent status triggers; Spot Rental retired with deposit refund (not for continuation legs: the rental stays DIVERTED), base rental fee not refunded. Settled flights and frozen quotes untouched; reason stamped in `telemetry.auto_cancel_reason`.
+ - [x] Local PostgreSQL 16 with stubbed cancel paths: 13 scenarios (stale/fresh EN_ROUTE, WEB_MANUAL ignored, preflight cap, CR-01 timeout, DIVERTED rental untouched, continuation leg on the ground untouched, airborne continuation back to DIVERTED, freelancer pilot with owner absent, malformed timestamp, failure isolation, company lock skip, re-run without double refunds, dry run, caller refused). Not run against PROD function bodies.
+ - [ ] Follow-ups: cap for a simulator left flying indefinitely (EN_ROUTE with live positions far beyond `estimated_minutes`); job-board with pilot acceptance / freelance approvals (separate topic).
++
++## CR-53 — Dashboard MRO tag ("MRO · CHECK DUE") + picture light over the community board
++- [x] Decisions (Maciek, 2026-12-11): telescopic desk arm from the board's bottom-left corner; leased + owned aircraft (Spot Rental excluded, maintained by the operator); warning window max(5 FH, 5 % of the interval) = A 5 / C 30 / D 120 FH; red for overdue, AOG and major defect; prices from one read-only RPC fetched only on click. Penalty for overdue C/D (today none) → separate CR.
++- [x] `docs/sql/0137_cr53_maintenance_plan.sql` (manual, replayable; requires 0090, 0127, 0129): internal `mx_quote_at()` is the single check-pricing formula (airport size +1 with own bay, CR-48 bay discount owned 35 % / leased 15 %, CR-46 decommissioned bay ignored, Fly-in Mechanic ×2); `maintenance_quote` re-pointed to it via anchor `/*CR53:quote*/` (same JSON; CR46/CR48 markers kept, so replaying 0127/0129 is a no-op); `maintenance_plan(uuid)` (authenticated, STABLE, owner via `auth.uid()`) returns the due check, A/C/D hours left, the leg in progress and the price/availability HERE, at the NEXT stop, HQ and every active FBO (~1.3 KB). Config keys `maintenance_due_warn_hours` (5), `maintenance_due_warn_pct` (0.05). Read-only: ledger, counters, settlements and frozen quotes untouched.
++- [x] Dashboard: `MaintenanceTag.tsx` (orange / red tag on a brushed-brass telescopic arm under the board's bottom-left corner, over the Fleet column; stack "1 / N" + "+N more"; popover with an aircraft switcher, price table HERE / NEXT / HQ / FBO with ✓/✗ and bay discount, "Show in Fleet" scrolls and rings the fleet card, "Ferry to <ICAO>" opens /dispatch with the cheapest base that can do the check). Below lg a plain strip above Fleet. Which aircraft are due is computed client-side (`maintenanceDue` in `lib/maintenance.ts`) from the cached ["fleet-overview"], ["economy"] and ["operational-board"] (projection + `estimated_minutes`, to count the leg in progress): showing the tag costs no request. `["maintenance-plan", id]` staleTime 10 min, only while open, no focus/reconnect refetch; marked stale on arrival (`dashboardRefreshKeys`). Fleet cards show "● C-check in 3 FH".
++- [x] Community board: decorative picture light (long dark-brass hood on two C-shaped arms clipped to the top frame, pointer-events none, hidden below md) and a warm wash from the top at opacity 0.06, painted under the notes. Notes, pinLayout and fleet fit unchanged.
++- [x] MaintenancePanel text: bay discount 35 % owned / 15 % leased (was a flat 35 %).
++- [x] Local PostgreSQL 16 with all migrations to 0136: 39/39 (3× replay, maintenance_quote identical before/after on 7 aircraft × 4 kinds and 8 airports, discount paths, replay of 0127/0129 after 0137, plan rules C>A / D window / defect → A + mechanic / overdue / leg projection / places and roles, RENTAL and foreign aircraft refused, permissions, read-only, perform_maintenance charges the quote). `tsc --noEmit` clean, Vitest 901/901 (6 new), `vite build` OK, headless-Chrome render of the tag, popover and lamp with seeded caches.
++- [ ] 0137 on PROD + signed-in visual check.
+diff --git a/src/components/game/CommunityBoard.tsx b/src/components/game/CommunityBoard.tsx
+index 4c115a3..6a578e8 100644
+--- a/src/components/game/CommunityBoard.tsx
++++ b/src/components/game/CommunityBoard.tsx
+@@ -115,6 +115,65 @@ function PropellerBlade() {
+   );
+ }
+ 
++/**
++ * CR-53 · old dispatch-office picture light over the top frame: a long brushed dark-brass hood on two C-shaped arms that
++ * clip onto the frame. Pure decoration (pointer-events none, hidden below md), same metal as the MRO telescopic arm.
++ */
++function PictureLight() {
++  return (
++    <svg
++      aria-hidden="true"
++      viewBox="0 0 300 62"
++      className="pointer-events-none absolute -top-[46px] left-[34%] z-20 hidden h-[62px] w-[300px] -translate-x-1/2 drop-shadow-[0_5px_5px_rgba(0,0,0,0.5)] md:block"
++    >
++      <defs>
++        <linearGradient id="cr53-brass" x1="0" y1="0" x2="0" y2="1">
++          <stop offset="0" stopColor="#c2a971" />
++          <stop offset="0.3" stopColor="#7a6a49" />
++          <stop offset="0.65" stopColor="#3f3729" />
++          <stop offset="1" stopColor="#1c1813" />
++        </linearGradient>
++        <linearGradient id="cr53-arm" x1="0" y1="0" x2="1" y2="1">
++          <stop offset="0" stopColor="#8f7c55" />
++          <stop offset="0.5" stopColor="#4a4030" />
++          <stop offset="1" stopColor="#221d15" />
++        </linearGradient>
++        <linearGradient id="cr53-slot" x1="0" y1="0" x2="0" y2="1">
++          <stop offset="0" stopColor="#ffe2b0" stopOpacity="0.55" />
++          <stop offset="1" stopColor="#ffc878" stopOpacity="0" />
++        </linearGradient>
++        <pattern id="cr53-brush" width="7" height="2" patternUnits="userSpaceOnUse">
++          <rect width="5" height="0.6" fill="#ffffff" opacity="0.07" />
++        </pattern>
++      </defs>
++      {/* two C-shaped arms: clip on the top frame, curve back and up, then forward into the hood */}
++      {[74, 226].map((x) => (
++        <g key={x}>
++          <path d={`M${x} 52 C ${x - 26} 50 ${x - 26} 22 ${x} 20`} fill="none" stroke="#14110c" strokeWidth="6.5" strokeLinecap="round" />
++          <path d={`M${x} 52 C ${x - 26} 50 ${x - 26} 22 ${x} 20`} fill="none" stroke="url(#cr53-arm)" strokeWidth="4.5" strokeLinecap="round" />
++          <rect x={x - 9} y="49" width="18" height="9" rx="2" fill="#3f3729" stroke="#14110c" strokeWidth="0.9" />
++          <circle cx={x} cy="53.5" r="1.8" fill="#b39b68" />
++        </g>
++      ))}
++      {/* hood: long half-cylinder shade with a slightly lower front lip */}
++      <path d="M14 13 Q 14 4 26 4 L 274 4 Q 286 4 286 13 L 283 27 Q 282 31 274 31 L 26 31 Q 18 31 17 27 Z" fill="url(#cr53-brass)" stroke="#14110c" strokeWidth="1.1" />
++      <path d="M14 13 Q 14 4 26 4 L 274 4 Q 286 4 286 13 L 283 27 Q 282 31 274 31 L 26 31 Q 18 31 17 27 Z" fill="url(#cr53-brush)" />
++      <path d="M26 8 L 274 8" stroke="#f1e2b8" strokeWidth="0.9" opacity="0.5" />
++      <path d="M20 22 L 280 22" stroke="#14110c" strokeWidth="0.6" opacity="0.6" />
++      <rect x="8" y="7" width="9" height="22" rx="3" fill="#2c261b" stroke="#14110c" strokeWidth="0.9" />
++      <rect x="283" y="7" width="9" height="22" rx="3" fill="#2c261b" stroke="#14110c" strokeWidth="0.9" />
++      {/* faint warm slot under the shade */}
++      <rect x="24" y="30" width="252" height="6" fill="url(#cr53-slot)" />
++    </svg>
++  );
++}
++
++/** Barely-there warm wash from the picture light (opacity 0.06), painted under the notes so they stay crisp. */
++const lampGlowStyle: CSSProperties = {
++  background: "radial-gradient(ellipse 55% 85% at 34% 0%, #ffc878 0%, rgba(255,200,120,0.45) 45%, transparent 75%)",
++  opacity: 0.06,
++};
++
+ export function CommunityBoard() {
+   const { data, isPending, isError } = useQuery(missionsQuery);
+   // Both are cached by the Dashboard route (beforeLoad / loader); these observers read the cache, never poll.
+@@ -143,6 +202,8 @@ export function CommunityBoard() {
+ 
+   return (
+     <section aria-labelledby="community-board-title" className="relative flex h-full min-h-[22rem] flex-col rounded-md border-[3px] border-[#22332b] px-3.5 pb-2.5 pt-3" style={corkStyle}>
++      <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-[3px]" style={lampGlowStyle} />
++      <PictureLight />
+       <PropellerBlade />
+       <Rivet className="left-1 top-1" />
+       <Rivet className="right-1 top-1" />
+diff --git a/src/components/game/FleetCarousel.tsx b/src/components/game/FleetCarousel.tsx
+index 7ebecc6..3a36584 100644
+--- a/src/components/game/FleetCarousel.tsx
++++ b/src/components/game/FleetCarousel.tsx
+@@ -15,7 +15,9 @@ type Aircraft = { id: string; registration: string; status: string; location_ica
+ const pills: { id: FleetFilter; label: string }[] = [{ id: "all", label: "All" }, { id: "available", label: "Available" }, { id: "flight", label: "In Flight" }, { id: "sale", label: "For Sale" }];
+ const statusLabel: Record<string, string> = { AVAILABLE: "Available", EN_ROUTE: "In flight", DISPATCHED: "Dispatched", DIVERTED: "Diverted", RESERVED: "Reserved" };
+ 
+-export function FleetCarousel({ companyId, fleet, contractEnd, onSelect, compact = false }: { companyId: string; fleet: Aircraft[]; contractEnd: (id: string) => string | undefined; onSelect: (id: string) => void; compact?: boolean }) {
++/** CR-53: optional maintenance flags (from the Dashboard MRO tag) and a focus request that scrolls a card into view. */
++export type FleetFlag = { label: string; tone: "amber" | "red" };
++export function FleetCarousel({ companyId, fleet, contractEnd, onSelect, compact = false, flags, focus, hoverId }: { companyId: string; fleet: Aircraft[]; contractEnd: (id: string) => string | undefined; onSelect: (id: string) => void; compact?: boolean; flags?: Map<string, FleetFlag>; focus?: { id: string; n: number } | null; hoverId?: string | null }) {
+   const { data: listed = [] } = useQuery({ queryKey: ["fleet-listings", companyId], enabled: !!companyId, queryFn: async () => {
+     const { data, error } = await supabase.from("used_aircraft_listings").select("fleet_aircraft_id").eq("seller_company_id", companyId).eq("status", "ACTIVE");
+     if (error) throw error; return data.map(r => r.fleet_aircraft_id).filter((x): x is string => !!x);
+@@ -30,6 +32,19 @@ export function FleetCarousel({ companyId, fleet, contractEnd, onSelect, compact
+   const [view, setView] = useState({ first: 0, perView: 1, atEnd: true });
+   const measure = () => { const el = ref.current; const card = el?.firstElementChild as HTMLElement | null; if (!el || !card) return setView({ first: 0, perView: 1, atEnd: true }); const w = card.offsetWidth + 12; setView({ first: Math.round(el.scrollLeft / w), perView: Math.max(1, Math.round(el.clientWidth / w)), atEnd: el.scrollLeft + el.clientWidth >= el.scrollWidth - 4 }); };
+   useEffect(() => { ref.current?.scrollTo({ left: 0 }); measure(); window.addEventListener("resize", measure); return () => window.removeEventListener("resize", measure); }, [items.length, filter]);
++  const [flash, setFlash] = useState<string | null>(null);
++  const handled = useRef(0);
++  // Focus request: show every aircraft, bring the card into view (carousel and page), ring it for a moment.
++  useEffect(() => { if (focus) setFilter("all"); }, [focus]);
++  useEffect(() => {
++    if (!focus || handled.current === focus.n) return;
++    const card = ref.current?.querySelector<HTMLElement>(`[data-aircraft="${focus.id}"]`);
++    if (!card) return; // filter switch still rendering; runs again when items change
++    handled.current = focus.n;
++    card.scrollIntoView({ behavior: "smooth", block: "center", inline: "start" });
++    setFlash(focus.id);
++    window.setTimeout(() => setFlash((id) => (id === focus.id ? null : id)), 2600);
++  }, [focus, items]);
+   const scroll = (dir: number) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth, behavior: "smooth" });
+   const onWheel = (e: React.WheelEvent) => { const el = ref.current; if (el && Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) { const max = el.scrollWidth - el.clientWidth; if ((e.deltaY > 0 && el.scrollLeft < max) || (e.deltaY < 0 && el.scrollLeft > 0)) { e.preventDefault(); el.scrollLeft += e.deltaY; } } };
+   const last = Math.min(items.length, view.first + view.perView);
+@@ -48,12 +63,13 @@ export function FleetCarousel({ companyId, fleet, contractEnd, onSelect, compact
+     </div>
+     {items.length === 0 ? <p className="mt-3 border-y border-border py-6 text-center text-sm text-muted-foreground">No aircraft match this filter.</p> : <div className="relative mt-3">
+       <div ref={ref} onScroll={measure} onWheel={onWheel} className="flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+-        {items.map(f => <div key={f.id} className={`instrument w-full shrink-0 snap-start p-4 ${compact ? "" : "md:w-[calc((100%-0.75rem)/2)] lg:w-[calc((100%-1.5rem)/3)]"}`}>
++        {items.map(f => { const flag = flags?.get(f.id); const lit = flash === f.id || hoverId === f.id; return <div key={f.id} data-aircraft={f.id} className={`instrument w-full shrink-0 snap-start p-4 transition-shadow ${lit ? (flag?.tone === "red" ? "ring-2 ring-[#f87171]" : "ring-2 ring-[#fb923c]") : ""} ${compact ? "" : "md:w-[calc((100%-0.75rem)/2)] lg:w-[calc((100%-1.5rem)/3)]"}`}>
+           <Button variant="ghost" aria-label={`Aircraft accounts ${f.registration}`} onClick={() => onSelect(f.id)} className="block h-auto w-full p-0 text-left font-normal whitespace-normal">
+           <div className="flex items-center justify-between gap-2">
+             <span className="readout text-lg text-primary">{f.registration}</span>
+             <span className="flex gap-1">{forSale.has(f.id) && <span className="rounded-sm bg-amber/15 px-2 py-0.5 text-xs text-amber">For sale</span>}<span className={`rounded-sm px-2 py-0.5 text-xs ${f.status === "DIVERTED" ? "bg-amber/15 text-amber" : isAirborne(f.status) ? "bg-primary/15 text-primary" : f.status === "AVAILABLE" ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"}`}>{statusLabel[f.status] ?? f.status}</span></span>
+           </div>
++          {flag && <p className={`readout mt-1 text-xs font-semibold ${flag.tone === "red" ? "text-destructive" : "text-[#fb923c]"}`}>● {flag.label}</p>}
+           <p className="mt-1 text-sm">{f.type?.manufacturer} {f.type?.model}{f.nickname && <span className="block text-xs italic text-primary">“{f.nickname}”</span>}</p>
+           <dl className="readout mt-3 grid grid-cols-2 gap-1 text-xs text-muted-foreground">
+             <dt>Location</dt><dd className="text-right text-foreground">{f.location_icao}</dd>
+@@ -67,7 +83,7 @@ export function FleetCarousel({ companyId, fleet, contractEnd, onSelect, compact
+             {activeFlight.has(f.id) && <FlightBriefing flightId={activeFlight.get(f.id) ?? ""} label="Flight plan" className="flex-1" />}
+             {f.status === "DIVERTED" && <Button asChild variant="outline" size="sm" className="h-auto flex-1 whitespace-normal py-2 text-amber"><Link to="/dispatch" search={{ aircraft: f.id }}><Navigation className="h-4 w-4" />Resolve in Dispatch</Link></Button>}
+           </div>}
+-        </div>)}
++        </div>; })}
+       </div>
+ {!compact && !view.atEnd && <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-16 bg-gradient-to-l from-background to-transparent" />}
+     </div>}
+diff --git a/src/components/game/MaintenancePanel.tsx b/src/components/game/MaintenancePanel.tsx
+index c624a71..83347e4 100644
+--- a/src/components/game/MaintenancePanel.tsx
++++ b/src/components/game/MaintenancePanel.tsx
+@@ -43,7 +43,7 @@ export function MaintenancePanel({ aircraft, state, idle }: { aircraft: string;
+     <Button size="sm" variant="outline" className="mt-2 w-full" disabled={!idle} onClick={show}><Wrench className="h-4 w-4" />Maintenance</Button>
+     <Dialog open={open} onOpenChange={o => !busy && setOpen(o)}><DialogContent>
+       <DialogTitle>Maintenance & MRO</DialogTitle>
+-      <DialogDescription>Check availability depends on airport size. Your FBO Maintenance Bay adds +1 facility level and applies a 35% discount.</DialogDescription>
++      <DialogDescription>Check availability depends on airport size. Your FBO Maintenance Bay adds +1 facility level and a discount (35% for owned aircraft, 15% for leased).</DialogDescription>
+       {!quotes ? <p className="text-sm text-muted-foreground">Loading quotes…</p> : <div className="divide-y divide-border">
+         {quotes.map((q, i) => <div key={q.kind} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+           <div className="space-y-0.5">
+diff --git a/src/components/game/MaintenanceTag.tsx b/src/components/game/MaintenanceTag.tsx
+new file mode 100644
+index 0000000..5208a5a
+--- /dev/null
++++ b/src/components/game/MaintenanceTag.tsx
+@@ -0,0 +1,188 @@
++import { useState } from "react";
++import { Link } from "@tanstack/react-router";
++import { useQuery } from "@tanstack/react-query";
++import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
++import { maintenancePlanQuery } from "@/lib/fleet";
++import type { MaintenancePlan, MaintenancePlanPlace } from "@/lib/fleet.functions";
++import { dueLabel, type MaintenanceDueAircraft } from "@/lib/maintenance";
++import { formatCr } from "@/lib/rules";
++
++// CR-53 · "MRO · CHECK DUE" tag clipped to a telescopic desk arm under the bottom-left corner of the community board.
++// Which aircraft are due comes from the Dashboard caches (maintenanceDue in lib/maintenance: ["fleet-overview"],
++// ["economy"], ["operational-board"]), so showing the tag costs no request. Prices and availability per airport come from
++// one read-only maintenance_plan RPC (docs/sql/0137), fetched only while the popover is open (staleTime 10 min, no polling).
++
++const ROLE: Record<MaintenancePlanPlace["roles"][number], string> = { HERE: "Here", NEXT: "Next stop", HQ: "HQ", FBO: "FBO" };
++const PAPER = { amber: "#fb923c", red: "#f87171" } as const;
++const BAND = { amber: "#c2410c", red: "#991b1b" } as const;
++
++/** Cheapest place where the due check can actually be done (ties → HERE first: no ferry needed). */
++export function bestPlace(plan: MaintenancePlan | undefined) {
++  const ok = (plan?.places ?? []).filter((p) => p.quote?.available);
++  return ok.reduce<MaintenancePlanPlace | null>((best, p) => (!best || Number(p.quote!.cost) < Number(best.quote!.cost) ? p : best), null);
++}
++
++/** Brushed dark-brass telescopic arm: pivot on the board's corner rivet, three sliding tubes, clip at the end. */
++function TelescopicArm() {
++  return (
++    <svg aria-hidden="true" viewBox="0 0 120 70" className="pointer-events-none absolute -left-4 -top-3 h-[70px] w-[120px] drop-shadow-[0_3px_3px_rgba(0,0,0,0.55)]">
++      <defs>
++        <linearGradient id="cr53-tube" x1="0" y1="0" x2="0" y2="1">
++          <stop offset="0" stopColor="#a08a5c" />
++          <stop offset="0.45" stopColor="#5d5038" />
++          <stop offset="1" stopColor="#2c261b" />
++        </linearGradient>
++      </defs>
++      <g transform="rotate(34 12 12)">
++        <rect x="12" y="7.5" width="44" height="9" rx="2" fill="url(#cr53-tube)" stroke="#1a1610" strokeWidth="0.8" />
++        <rect x="53" y="9" width="38" height="6" rx="1.5" fill="url(#cr53-tube)" stroke="#1a1610" strokeWidth="0.8" />
++        <rect x="88" y="10" width="26" height="4" rx="1.5" fill="url(#cr53-tube)" stroke="#1a1610" strokeWidth="0.8" />
++        <rect x="52" y="6.5" width="4" height="11" rx="1" fill="#2c261b" />
++        <rect x="87" y="8" width="3" height="8" rx="1" fill="#2c261b" />
++      </g>
++      <circle cx="12" cy="12" r="9" fill="#3a3326" stroke="#1a1610" strokeWidth="1.2" />
++      <circle cx="12" cy="12" r="3.2" fill="#a08a5c" />
++    </svg>
++  );
++}
++
++function PlanDetails({ due, plan, isPending, error, onShowInFleet }: { due: MaintenanceDueAircraft; plan: MaintenancePlan | undefined; isPending: boolean; error: Error | null; onShowInFleet: (id: string) => void }) {
++  const best = bestPlace(plan);
++  const here = plan?.places.find((p) => p.roles.includes("HERE"));
++  const ferry = best && !best.roles.includes("HERE") && due.status === "AVAILABLE" && (!here?.quote?.available || Number(best.quote!.cost) < Number(here.quote.cost)) ? best : null;
++  const mechanic = here?.mechanic;
++  return (
++    <div>
++      <p className="readout text-[11px] text-[#7c2d12]">{due.registration} · {due.typeLabel} · {due.ownership === "OWNED" ? "OWNED" : "LEASED"}</p>
++      <p className="mt-0.5 text-base font-semibold leading-tight">{dueLabel(due)}</p>
++      <p className="mt-0.5 text-xs text-[#5f3a1c]">
++        {due.nextIcao ? `In flight to ${due.nextIcao} · this leg ${due.legHours} FH` : `On the ground at ${due.location_icao}`}
++        {due.kind === "C" ? " · also resets the A-check" : due.kind === "D" ? " · resets A and C" : ""}
++      </p>
++      {isPending ? <p className="mt-3 text-xs">Pricing the check…</p> : error ? <p className="mt-3 text-xs text-[#991b1b]">{error.message}</p> : plan && (
++        <table className="mt-2.5 w-full text-xs">
++          <tbody>
++            {plan.places.map((p) => {
++              const q = p.quote;
++              return (
++                <tr key={p.icao} className={`border-t border-[#fdba74] ${best?.icao === p.icao ? "font-semibold" : ""}`}>
++                  <td className="py-1 pr-2"><span className="readout">{p.icao}</span> <span className="text-[#7c4a24]">{p.roles.map((r) => ROLE[r]).join(" · ")}</span></td>
++                  <td className={`readout py-1 pr-2 text-right ${q && !q.available ? "text-[#a8896b] line-through" : ""}`}>{q ? formatCr(q.cost) : "—"}</td>
++                  <td className="py-1 text-right">
++                    {!q ? "" : q.available
++                      ? <span className="text-[#166534]">✓{q.fbo_bay ? ` bay −${Math.round((1 - Number(q.cost) / Number(q.base_cost)) * 100)}%` : ""}</span>
++                      : <span className="text-[#991b1b]">✗ needs level {q.required_level} (here {q.airport_level})</span>}
++                  </td>
++                </tr>
++              );
++            })}
++          </tbody>
++        </table>
++      )}
++      {mechanic && <p className="mt-1.5 text-xs text-[#5f3a1c]">Fly-in Mechanic at {here?.icao}: {formatCr(mechanic.cost)} (clears the defect, keeps the timers)</p>}
++      {plan && !best && <p className="mt-1.5 text-xs text-[#991b1b]">None of your bases can host this check. Ferry to a larger airport.</p>}
++      <p className="mt-1.5 text-[11px] text-[#7c4a24]">Same price at every airport; only your FBO Maintenance Bay is cheaper. Airport size limits which checks are possible.</p>
++      <div className="mt-2.5 flex gap-2">
++        <button type="button" onClick={() => onShowInFleet(due.id)} className="flex-1 rounded bg-[#13221b] px-3 py-2 text-center text-sm font-semibold text-[#f0c060] hover:bg-[#1b2e25]">
++          Show in Fleet
++        </button>
++        {ferry && (
++          <Link to="/dispatch" search={{ aircraft: due.id, destination: ferry.icao }} className="flex-1 rounded bg-[#13221b] px-3 py-2 text-center text-sm font-semibold text-[#f0c060] hover:bg-[#1b2e25]">
++            Ferry to {ferry.icao}
++          </Link>
++        )}
++      </div>
++    </div>
++  );
++}
++
++function TagPopover({ due, onShowInFleet, children }: { due: MaintenanceDueAircraft[]; onShowInFleet: (id: string) => void; children: React.ReactNode }) {
++  const [open, setOpen] = useState(false);
++  const [pick, setPick] = useState<string | null>(null);
++  const current = due.find((d) => d.id === pick) ?? due[0]!;
++  const plan = useQuery(maintenancePlanQuery(current.id, open));
++  return (
++    <Popover open={open} onOpenChange={setOpen}>
++      <PopoverTrigger asChild>{children}</PopoverTrigger>
++      <PopoverContent align="start" className="w-[min(380px,calc(100vw-2rem))] border-[#c2410c] bg-[#fff7ed] p-4 text-[#2b1406]">
++        {due.length > 1 && (
++          <div className="mb-2.5 flex flex-wrap gap-1.5" role="group" aria-label="Aircraft due for maintenance">
++            {due.map((d) => (
++              <button key={d.id} type="button" aria-pressed={d.id === current.id} onClick={() => setPick(d.id)}
++                className={`readout rounded-sm px-1.5 py-0.5 text-[11px] ${d.id === current.id ? "bg-[#13221b] text-[#f0c060]" : d.tone === "red" ? "bg-[#fecaca] text-[#7f1d1d]" : "bg-[#fed7aa] text-[#7c2d12]"}`}>
++                {d.registration} · {d.kind}
++              </button>
++            ))}
++          </div>
++        )}
++        <PlanDetails due={current} plan={plan.data} isPending={plan.isPending} error={plan.error} onShowInFleet={(id) => { setOpen(false); onShowInFleet(id); }} />
++      </PopoverContent>
++    </Popover>
++  );
++}
++
++/** Second line of the tag (the check kind is already in the title). */
++function faceLine(d: MaintenanceDueAircraft) {
++  if (d.defect === "AOG") return "AOG · grounded";
++  if (d.defect === "MAJOR_DEFECT") return "Major defect · ferry only";
++  const h = d.remainingAfterLeg;
++  return h <= 0 ? `Overdue ${Math.abs(h).toLocaleString("en-US")} FH` : `${h.toLocaleString("en-US")} FH left${d.legHours > 0 ? " after landing" : ""}`;
++}
++
++function TagFace({ due }: { due: MaintenanceDueAircraft[] }) {
++  const top = due[0]!;
++  const red = due.some((d) => d.tone === "red");
++  return (
++    <>
++      <span className="flex items-center justify-between px-2.5 py-0.5 text-[10px] font-bold tracking-[0.08em] text-[#fff7ed]" style={{ background: BAND[red ? "red" : "amber"] }}>
++        <span>{red ? "MRO · OVERDUE / AOG" : "MRO · CHECK DUE"}</span>
++        {due.length > 1 && <span className="readout">1 / {due.length}</span>}
++      </span>
++      <span className="block px-2.5 pb-2 pt-1.5">
++        <span className="readout block truncate text-sm font-bold">{top.registration} · {top.typeLabel} · {top.kind}-check</span>
++        <span className="block truncate text-[11px]">{faceLine(top)} · {top.nextIcao ? `→ ${top.nextIcao}` : `at ${top.location_icao}`}</span>
++        <span className="block truncate text-[11px] font-semibold underline-offset-2 group-hover:underline">Where is it cheaper? Open</span>
++        {due.length > 1 && <span className="block truncate text-[10px] text-[#7c2d12]">+{due.length - 1} more · {due.slice(1, 3).map((d) => `${d.registration} ${d.kind}`).join(", ")}</span>}
++      </span>
++    </>
++  );
++}
++
++/** lg+: hangs from the board's bottom-left corner on the telescopic arm, over the Fleet column. */
++export function MaintenanceTag({ due, onShowInFleet, onHover }: { due: MaintenanceDueAircraft[]; onShowInFleet: (id: string) => void; onHover?: (id: string | null) => void }) {
++  if (due.length === 0) return null;
++  const red = due.some((d) => d.tone === "red");
++  return (
++    <div className="absolute left-0 top-full z-20 hidden lg:block">
++      <TelescopicArm />
++      <TagPopover due={due} onShowInFleet={onShowInFleet}>
++        <button
++          type="button"
++          aria-haspopup="dialog"
++          aria-label={`Maintenance due: ${due.map((d) => `${d.registration} ${dueLabel(d)}`).join("; ")}`}
++          onMouseEnter={() => onHover?.(due[0]!.id)}
++          onMouseLeave={() => onHover?.(null)}
++          className="group relative ml-[70px] mt-[18px] block w-[236px] -rotate-[3deg] cursor-pointer text-left text-[#2b1406] shadow-[0_5px_10px_rgba(0,0,0,0.45)] transition-[rotate,box-shadow] hover:rotate-0 hover:shadow-[0_8px_16px_rgba(0,0,0,0.5)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none"
++          style={{ background: PAPER[red ? "red" : "amber"] }}
++        >
++          {/* bulldog clip at the end of the arm */}
++          <span aria-hidden="true" className="absolute -left-2 top-3 h-7 w-3.5 rounded-[2px] border border-[#1a1610] bg-gradient-to-b from-[#5d5038] to-[#2c261b]" />
++          <TagFace due={due} />
++        </button>
++      </TagPopover>
++    </div>
++  );
++}
++
++/** Below lg (single column) the arm has nowhere to hang: a plain strip above the Fleet heading instead. */
++export function MaintenanceStrip({ due, onShowInFleet }: { due: MaintenanceDueAircraft[]; onShowInFleet: (id: string) => void }) {
++  if (due.length === 0) return null;
++  const red = due.some((d) => d.tone === "red");
++  return (
++    <TagPopover due={due} onShowInFleet={onShowInFleet}>
++      <button type="button" aria-haspopup="dialog" className="mb-3 block w-full rounded-sm text-left text-[#2b1406] shadow lg:hidden" style={{ background: PAPER[red ? "red" : "amber"] }}>
++        <TagFace due={due} />
++      </button>
++    </TagPopover>
++  );
++}
+diff --git a/src/lib/dashboard-operations.ts b/src/lib/dashboard-operations.ts
+index c18dcf8..93921b1 100644
+--- a/src/lib/dashboard-operations.ts
++++ b/src/lib/dashboard-operations.ts
+@@ -14,5 +14,5 @@ export function newlyArrivedFlights<T extends OperationSnapshot>(previous: Reado
+ 
+ export function dashboardRefreshKeys(companyId: string) {
+   return [["company"], ["fleet", companyId], ["ledger", companyId], ["ledger-aircraft", companyId],
+-    ["transaction-history", companyId], ["fleet-overview"], ["aircraft-finance"], ["bases"], ["company-results"], ["operations"], ["flight-logbook", companyId], ["pilot-career"], ["airlift-board"]];
++    ["transaction-history", companyId], ["fleet-overview"], ["aircraft-finance"], ["bases"], ["company-results"], ["operations"], ["maintenance-plan"], ["flight-logbook", companyId], ["pilot-career"], ["airlift-board"]];
+ }
+\ No newline at end of file
+diff --git a/src/lib/fleet.functions.ts b/src/lib/fleet.functions.ts
+index 5b8aa70..53e23dc 100644
+--- a/src/lib/fleet.functions.ts
++++ b/src/lib/fleet.functions.ts
+@@ -188,3 +188,21 @@ export const performMaintenance = createServerFn({ method: "POST" })
+     if (result.error) throw new Error(result.error.message);
+     return result.data as MaintenanceQuote;
+   });
++
++// CR-53: read-only plan for the Dashboard MRO tag (docs/sql/0137). Called only when the tag is opened.
++export type MaintenancePlanPlace = { icao: string; name: string | null; roles: ("HERE" | "NEXT" | "HQ" | "FBO")[]; quote: MaintenanceQuote | null; mechanic: MaintenanceQuote | null };
++export type MaintenancePlan = {
++  aircraft_id: string; registration: string; type: string; tier: number; ownership: string; status: string; maintenance_status: string;
++  location_icao: string; next_icao: string | null; leg_hours: number;
++  remaining: Record<"A" | "C" | "D", number>; warn: Record<"A" | "C" | "D", number>;
++  due_kind: "A" | "C" | "D" | null; due_remaining: number | null; due_remaining_after_leg: number | null; places: MaintenancePlanPlace[];
++};
++export const getMaintenancePlan = createServerFn({ method: "POST" })
++  .middleware([requireSupabaseAuth])
++  .inputValidator(z.object({ aircraft: z.string().uuid() }))
++  .handler(async ({ data, context }) => {
++    const rpc = context.supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
++    const result = await rpc.call(context.supabase, "maintenance_plan", { p_aircraft: data.aircraft });
++    if (result.error) throw new Error(result.error.message);
++    return result.data as MaintenancePlan;
++  });
+diff --git a/src/lib/fleet.ts b/src/lib/fleet.ts
+index fd42475..79c3516 100644
+--- a/src/lib/fleet.ts
++++ b/src/lib/fleet.ts
+@@ -1,6 +1,8 @@
+ import { queryOptions } from "@tanstack/react-query";
+-import { getFleetOverview, getAircraftFinance, getCompanyResults, getRegistrationRules } from "./fleet.functions";
++import { getFleetOverview, getAircraftFinance, getCompanyResults, getRegistrationRules, getMaintenancePlan } from "./fleet.functions";
+ export const fleetOverviewQuery = queryOptions({ queryKey: ["fleet-overview"], queryFn: () => getFleetOverview(), staleTime: 5 * 60_000, refetchInterval: false });
+ export const aircraftFinanceQuery = (aircraft: string) => queryOptions({ queryKey: ["aircraft-finance", aircraft], queryFn: () => getAircraftFinance({ data: { aircraft } }), enabled: !!aircraft, staleTime: 5 * 60_000, refetchOnWindowFocus: false, refetchInterval: false });
+ export const companyResultsQuery = queryOptions({ queryKey: ["company-results"], queryFn: () => getCompanyResults(), staleTime: 10 * 60_000, refetchInterval: false });
+ export const registrationRulesQuery = queryOptions({ queryKey: ["registration-rules"], queryFn: () => getRegistrationRules() });
++// CR-53: maintenance_plan only while the Dashboard MRO tag is open; no polling, no focus/reconnect refetch.
++export const maintenancePlanQuery = (aircraft: string, enabled = true) => queryOptions({ queryKey: ["maintenance-plan", aircraft], queryFn: () => getMaintenancePlan({ data: { aircraft } }), enabled: enabled && !!aircraft, staleTime: 10 * 60_000, refetchOnWindowFocus: false, refetchOnReconnect: false, refetchInterval: false, retry: false });
+diff --git a/src/lib/game.ts b/src/lib/game.ts
+index 484dbad..edaeff4 100644
+--- a/src/lib/game.ts
++++ b/src/lib/game.ts
+@@ -129,7 +129,7 @@ export const operationalBoardQuery = (companyId: string) => queryOptions({
+   // Active flights need timely status; an idle board only checks once a minute.
+   refetchInterval: (q) => (q.state.data?.active.length ? 30_000 : false),
+   queryFn: async () => {
+-    const projection = "id, company_id, flight_number, aircraft_id, origin_icao, destination_icao, status, pilot_mode, passengers, created_at, completed_at, divert_state, aircraft:fleet_aircraft(registration)" as const;
++    const projection = "id, company_id, flight_number, aircraft_id, origin_icao, destination_icao, status, pilot_mode, passengers, estimated_minutes, created_at, completed_at, divert_state, aircraft:fleet_aircraft(registration)" as const;
+     const [active, recent] = await Promise.all([
+       supabase.from("flights").select(projection).eq("company_id", companyId).in("status", ACTIVE_OPERATION_STATUSES).order("created_at", { ascending: false }),
+       supabase.from("flights").select(projection).eq("company_id", companyId).in("status", ["COMPLETED", "CANCELLED"]).order("completed_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).limit(8),
+diff --git a/src/lib/maintenance-due.test.ts b/src/lib/maintenance-due.test.ts
+new file mode 100644
+index 0000000..2969dfb
+--- /dev/null
++++ b/src/lib/maintenance-due.test.ts
+@@ -0,0 +1,55 @@
++import { describe, expect, it } from "vitest";
++import { dueLabel, maintenanceDue, maintenanceDueConfig, warnWindow } from "./maintenance";
++
++const cfg = maintenanceDueConfig({ maintenance_a_check_interval_hours: 100, maintenance_c_check_interval_hours: 600, maintenance_d_check_interval_hours: 2400 });
++const row = (id: string, a: number, c = 0, d = 0, extra: Record<string, unknown> = {}) => ({
++  id, company_id: "co", registration: `SP-${id}`, ownership: "LEASED", status: "AVAILABLE", location_icao: "EPKT",
++  hours_since_a_check: a, hours_since_c_check: c, hours_since_d_check: d, maintenance_status: "OPERATIONAL",
++  type: { id: "B738", model: "737-800" }, ...extra,
++});
++
++describe("CR-53 maintenanceDue", () => {
++  it("uses max(5 FH, 5 % of the interval) and economy overrides", () => {
++    expect([warnWindow(cfg, "A"), warnWindow(cfg, "C"), warnWindow(cfg, "D")]).toEqual([5, 30, 120]);
++    const custom = maintenanceDueConfig({ maintenance_due_warn_hours: 8, maintenance_due_warn_pct: 0 });
++    expect(warnWindow(custom, "D")).toBe(8);
++    expect(maintenanceDueConfig(undefined).interval.A).toBe(100);
++  });
++
++  it("flags A inside 5 FH and ignores aircraft outside the window", () => {
++    const due = maintenanceDue([row("1", 96), row("2", 94)], "co", cfg);
++    expect(due.map((d) => [d.id, d.kind, d.remaining, d.tone])).toEqual([["1", "A", 4, "amber"]]);
++  });
++
++  it("C beats A, D beats C (higher check resets lower ones)", () => {
++    expect(maintenanceDue([row("1", 99, 580)], "co", cfg)[0]!.kind).toBe("C");
++    expect(maintenanceDue([row("1", 99, 599, 2290)], "co", cfg)[0]!.kind).toBe("D");
++  });
++
++  it("includes owned, excludes Spot Rental, other companies and returned aircraft", () => {
++    const due = maintenanceDue([
++      row("own", 99, 0, 0, { ownership: "OWNED" }), row("rent", 99, 0, 0, { ownership: "RENTAL" }),
++      row("other", 99, 0, 0, { company_id: "x" }), row("gone", 99, 0, 0, { returned_at: "2026-12-01" }),
++    ], "co", cfg);
++    expect(due.map((d) => d.id)).toEqual(["own"]);
++    expect(maintenanceDue([row("1", 99)], null, cfg)).toEqual([]);
++  });
++
++  it("projects the leg in progress (counters grow only at settlement)", () => {
++    const legs = [{ aircraft_id: "1", destination_icao: "EPWA", estimated_minutes: 180, status: "EN_ROUTE" }];
++    const [d] = maintenanceDue([row("1", 93, 0, 0, { status: "EN_ROUTE" })], "co", cfg, legs);
++    expect(d).toMatchObject({ kind: "A", remaining: 7, remainingAfterLeg: 4, legHours: 3, nextIcao: "EPWA", tone: "amber" });
++    expect(dueLabel(d!)).toBe("A-check in 4 FH after landing");
++    expect(maintenanceDue([row("1", 93)], "co", cfg, [{ ...legs[0]!, status: "COMPLETED" }])).toEqual([]);
++  });
++
++  it("red for overdue, AOG and major defect; defect without timer proposes A; red first", () => {
++    const due = maintenanceDue([
++      row("amber", 97), row("over", 130), row("aog", 10, 0, 0, { maintenance_status: "AOG" }),
++      row("minor", 10, 0, 0, { maintenance_status: "MINOR_DEFECT" }),
++    ], "co", cfg);
++    expect(due.map((d) => [d.id, d.tone])).toEqual([["over", "red"], ["aog", "red"], ["amber", "amber"], ["minor", "amber"]]);
++    expect(dueLabel(due[0]!)).toBe("A-check overdue 30 FH");
++    expect(dueLabel(due[1]!)).toBe("AOG · A-check");
++  });
++});
+diff --git a/src/lib/maintenance.ts b/src/lib/maintenance.ts
+index 3e61087..6145727 100644
+--- a/src/lib/maintenance.ts
++++ b/src/lib/maintenance.ts
+@@ -13,3 +13,78 @@ export function landingMaintenanceNote(fpm: number, rental: boolean) {
+   if (rental) return a > 900 ? "Severe landing: Spot Rental deposit forfeited." : a > 600 ? "Hard landing: +25% Spot Rental surcharge." : "Gear and airframe within limits.";
+   return a > 900 ? "Severe landing: −15 reliability, aircraft grounded (AOG)." : a > 600 ? "Hard landing: −5 reliability, gear inspection (minor defect)." : a > 300 ? "Firm landing: −1 reliability." : "Gear and airframe within limits.";
+ }
++
++// CR-53 · Dashboard "MRO · CHECK DUE" tag. Pure functions over data the Dashboard already caches (["fleet-overview"],
++// ["economy"], ["operational-board", company]); the same rules as public.maintenance_plan (docs/sql/0137), which prices
++// the check only when the tag is opened.
++export type CheckKind = "A" | "C" | "D";
++export type MaintenanceDueConfig = { interval: Record<CheckKind, number>; warnHours: number; warnPct: number };
++export type MaintenanceDueAircraft = {
++  id: string; registration: string; typeLabel: string; ownership: string; status: string; location_icao: string;
++  nextIcao: string | null; kind: CheckKind; remaining: number; remainingAfterLeg: number; legHours: number;
++  defect: string | null; tone: "amber" | "red";
++};
++type DueRow = MaintenanceState & {
++  id: string; company_id: string; registration: string; ownership: string; status: string; location_icao: string;
++  returned_at?: string | null; type?: { id?: string | null; manufacturer?: string | null; model?: string | null } | null;
++};
++type Leg = { aircraft_id: string; destination_icao: string; estimated_minutes?: number | null; status: string };
++
++const num = (v: unknown, fallback: number) => { const n = Number(v); return Number.isFinite(n) && v !== null && v !== "" ? n : fallback; };
++
++export function maintenanceDueConfig(economy: Record<string, unknown> | undefined): MaintenanceDueConfig {
++  const e = economy ?? {};
++  return {
++    interval: { A: num(e["maintenance_a_check_interval_hours"], 100), C: num(e["maintenance_c_check_interval_hours"], 600), D: num(e["maintenance_d_check_interval_hours"], 2400) },
++    warnHours: num(e["maintenance_due_warn_hours"], 5),
++    warnPct: num(e["maintenance_due_warn_pct"], 0.05),
++  };
++}
++
++/** Warning window per check: max(warnHours, warnPct × interval) → A 5 / C 30 / D 120 FH with the defaults. */
++export function warnWindow(cfg: MaintenanceDueConfig, kind: CheckKind) {
++  return Math.max(cfg.warnHours, cfg.interval[kind] * cfg.warnPct);
++}
++
++const round1 = (n: number) => Math.round(n * 10) / 10;
++
++/**
++ * Airline aircraft (leased + owned, never Spot Rental) whose next scheduled check falls inside the warning window,
++ * counted after the leg in progress (counters only grow at settlement), plus any aircraft with an open defect / AOG.
++ * The highest check wins (D resets C and A, C resets A). Red = overdue, AOG or major defect; sorted most urgent first.
++ */
++export function maintenanceDue(fleet: DueRow[], companyId: string | null | undefined, cfg: MaintenanceDueConfig, legs: Leg[] = []): MaintenanceDueAircraft[] {
++  if (!companyId) return [];
++  const active = new Map<string, Leg>();
++  for (const l of legs) if ((l.status === "DISPATCHED" || l.status === "EN_ROUTE") && !active.has(l.aircraft_id)) active.set(l.aircraft_id, l);
++  const out: MaintenanceDueAircraft[] = [];
++  for (const f of fleet) {
++    if (f.company_id !== companyId || f.returned_at || f.ownership === "RENTAL") continue;
++    const leg = active.get(f.id);
++    const legHours = leg ? Math.max(0, Number(leg.estimated_minutes ?? 0) / 60) : 0;
++    const rem: Record<CheckKind, number> = {
++      A: cfg.interval.A - Number(f.hours_since_a_check ?? 0),
++      C: cfg.interval.C - Number(f.hours_since_c_check ?? 0),
++      D: cfg.interval.D - Number(f.hours_since_d_check ?? 0),
++    };
++    const status = f.maintenance_status ?? "OPERATIONAL";
++    const kind = (["D", "C", "A"] as const).find((k) => rem[k] - legHours <= warnWindow(cfg, k)) ?? (status !== "OPERATIONAL" ? "A" : null);
++    if (!kind) continue;
++    const after = rem[kind] - legHours;
++    const defect = status !== "OPERATIONAL" ? status : null;
++    out.push({
++      id: f.id, registration: f.registration, typeLabel: f.type?.id ?? f.type?.model ?? "", ownership: f.ownership, status: f.status,
++      location_icao: f.location_icao, nextIcao: leg?.destination_icao ?? null, kind, remaining: round1(rem[kind]),
++      remainingAfterLeg: round1(after), legHours: round1(legHours), defect,
++      tone: after <= 0 || defect === "AOG" || defect === "MAJOR_DEFECT" ? "red" : "amber",
++    });
++  }
++  return out.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "red" ? -1 : 1) || a.remainingAfterLeg - b.remainingAfterLeg);
++}
++
++/** Short line for the tag and the fleet card: "C-check in 3.2 FH", "A-check overdue 4 FH", "AOG · A-check". */
++export function dueLabel(d: MaintenanceDueAircraft) {
++  if (d.defect === "AOG" || d.defect === "MAJOR_DEFECT") return `${d.defect === "AOG" ? "AOG" : "Major defect"} · ${d.kind}-check`;
++  const h = d.remainingAfterLeg;
++  return h <= 0 ? `${d.kind}-check overdue ${Math.abs(h).toLocaleString("en-US")} FH` : `${d.kind}-check in ${h.toLocaleString("en-US")} FH${d.legHours > 0 ? " after landing" : ""}`;
++}
+diff --git a/src/routes/_authenticated/dashboard.tsx b/src/routes/_authenticated/dashboard.tsx
+index 120e4ee..6b3b344 100644
+--- a/src/routes/_authenticated/dashboard.tsx
++++ b/src/routes/_authenticated/dashboard.tsx
+@@ -2,13 +2,13 @@ import { displayTerminology } from "@/lib/display-terminology";
+ import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+ import { MapPin } from "lucide-react";
+-import { companyQuery, fleetQuery, ledgerQuery } from "@/lib/game";
++import { companyQuery, fleetQuery, ledgerQuery, operationalBoardQuery } from "@/lib/game";
+ import { economyQuery } from "@/lib/game";
+ import { formatCr } from "@/lib/rules";
+ import { Button } from "@/components/ui/button";
+ import { SmoothCoin } from "@/components/game/SmoothCoin";
+ import { AppShell } from "@/components/game/AppShell";
+-import { useState } from "react";
++import { useMemo, useState } from "react";
+ import { PublicDossierButton } from "@/components/game/CompanyDossier";
+ import { fleetOverviewQuery, companyResultsQuery } from "@/lib/fleet";
+ import { FleetCarousel } from "@/components/game/FleetCarousel";
+@@ -28,6 +28,8 @@ import { DashboardAtmosphere } from "@/components/game/DashboardAtmosphere";
+ import { DashboardFlightSync } from "@/components/game/DashboardFlightSync";
+ import { CrisisHeadlines } from "@/components/game/CrisisHeadlines";
+ import { CommunityBoard } from "@/components/game/CommunityBoard";
++import { MaintenanceStrip, MaintenanceTag } from "@/components/game/MaintenanceTag";
++import { dueLabel, maintenanceDue, maintenanceDueConfig } from "@/lib/maintenance";
+ import { TransactionHistoryPanel } from "@/components/game/TransactionHistoryPanel";
+ 
+ export const Route = createFileRoute("/_authenticated/dashboard")({
+@@ -55,6 +57,14 @@ function Dashboard() {
+   const c = company;
+   const { data: ledger = [] } = useQuery(ledgerQuery(c?.id ?? ""));
+   const { data: fleet = [] } = useQuery(fleetQuery(c?.id ?? ""));
++  // CR-53: aircraft due for a check, from caches the Dashboard already holds (no extra request; the operational board
++  // query is the same one OperationalFlightsBoard observes).
++  const { data: board } = useQuery({ ...operationalBoardQuery(c?.id ?? ""), enabled: !!c?.id });
++  const due = useMemo(() => maintenanceDue(overview.fleet, c?.id, maintenanceDueConfig(economy), board?.active ?? []), [overview, c?.id, economy, board]);
++  const dueFlags = useMemo(() => new Map(due.map((d) => [d.id, { label: dueLabel(d), tone: d.tone }] as const)), [due]);
++  const [fleetFocus, setFleetFocus] = useState<{ id: string; n: number } | null>(null);
++  const [dueHover, setDueHover] = useState<string | null>(null);
++  const showInFleet = (id: string) => setFleetFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }));
+   const balance = bases.health?.balance ?? ledger[0]?.balance_after ?? 0;
+   if (!c) return null;
+   const hb = c.home_base;
+@@ -91,12 +101,13 @@ function Dashboard() {
+ 
+       {/* CR-50 UI: notice board (2/3) beside Operational flights (1/3); Fleet (1/3) beside Transaction history (2/3). */}
+       <div className="mt-6 grid items-stretch gap-8 lg:grid-cols-3">
+-        <div className="min-w-0 lg:col-span-2"><CommunityBoard /></div>
++        <div className="relative min-w-0 lg:col-span-2"><CommunityBoard /><MaintenanceTag due={due} onShowInFleet={showInFleet} onHover={setDueHover} /></div>
+         <OperationalFlightsBoard companyId={c.id} />
+       </div>
+ 
+       <div className="mt-8 grid items-start gap-8 lg:grid-cols-3">
+-      <section className="min-w-0">
++      <section className={`min-w-0 ${due.length > 0 ? "lg:pt-[92px]" : ""}`}>
++        <MaintenanceStrip due={due} onShowInFleet={showInFleet} />
+         <div className="flex items-center justify-between">
+           <h2 className="text-lg font-semibold">Fleet <span className="block text-xs font-normal text-muted-foreground">{fleet.filter(f=>f.ownership === "LEASED").length} / {Number(economy?.["max_active_leases"] ?? 3)} leased · {fleet.filter(f=>f.ownership === "OWNED").length} owned · {fleet.filter(f=>f.ownership === "RENTAL").length} rentals</span></h2>
+           <Button asChild size="sm" variant="outline"><Link to="/market">Aircraft market</Link></Button>
+@@ -107,7 +118,7 @@ function Dashboard() {
+             <Button asChild className="mt-4"><Link to="/market">Lease your first aircraft</Link></Button>
+           </div>
+         ) : (
+-          <FleetCarousel compact companyId={c.id} fleet={fleet} contractEnd={id => overview.contracts.find(k => k.aircraft_id === id)?.ends_at} onSelect={setSelected} />
++          <FleetCarousel compact companyId={c.id} fleet={fleet} contractEnd={id => overview.contracts.find(k => k.aircraft_id === id)?.ends_at} onSelect={setSelected} flags={dueFlags} focus={fleetFocus} hoverId={dueHover} />
+         )}
+       </section>
+       <div className="min-w-0 lg:col-span-2"><TransactionHistoryPanel companyId={c.id} /></div>
