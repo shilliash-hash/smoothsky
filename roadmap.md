@@ -447,7 +447,8 @@
 - [x] Local PostgreSQL 16 with migrations to 0131: 43/43 tests (3× replay + replay with data, hotspot rules, ring/runway/size, caps, cooldown, variety, refresh target, board privacy/sort/throttle/expiry, permissions, accept via unchanged RPC); `tsc --noEmit` clean, `vite build` OK.
 - [x] 0132 run on PROD, frontend deployed (2026-12-11).
 - [x] UI follow-up (frontend only, no SQL): notice board 2/3 beside Operational flights 1/3, Fleet 1/3 beside Transaction history 2/3; offers farther than 150 NM greyed; larger propeller blade. Transaction history: compact `MM/DD HH:mm` stamps (full time in tooltip), Dashboard preview of 8 rows (one small keyset read instead of 20-row pages), "Show more" opens `TransactionHistoryPanel` modal with Newer/Older keyset pages of 25 (cursor stack on `transaction_history_page`, no offset, reads only while open; Accounts column in the modal).
-- [ ] Manual signed-in visual check of the UI follow-up (desktop + mobile).
+- [x] UI round 3 (frontend only): stationary Dashboard — Operational flights widget fixed height with 2 flights, "Expand for full view · N more" footer opens the departures board and refreshes it; refresh spinner and header Board button removed, Flight operations moved into the Active / Recent / Global row; Global view polls only while Expand is open (company active-flight check for the arrival sync unchanged). Notice board stretches to the widget's height with 6 notes in two staggered rows, tilt/offset/pin derived from the mission id (stable). Transaction rows single-line (description truncated, full text in tooltip). Target: 1920×1080 browser with a short scroll for the bottom of Fleet / history; phones not a target.
+- [ ] Manual signed-in visual check of the UI rounds.
 
 ## Post-1.0 backlog
 - [ ] CR-45 — Commercial FBO tiers & guest revenue (needs anti-laundering design between own companies / multi-accounts).

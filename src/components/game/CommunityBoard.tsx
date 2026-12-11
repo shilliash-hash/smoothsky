@@ -11,9 +11,23 @@ import { formatCr } from "@/lib/rules";
 // OPEN offer, nearest to the player's aircraft first, and simply the nearest anywhere when nothing is close.
 
 const NEAR_NM = 150;
-const PAPERS = ["#fde68a", "#fef3c7", "#fcd34d", "#fde68a"];
-const TILTS = ["-2deg", "1.5deg", "-1deg", "2.2deg"];
-const PINS = ["#c2410c", "#2563eb", "#15803d", "#7c3aed"];
+const NOTES = 6;
+const PAPERS = ["#fde68a", "#fef3c7", "#fcd34d", "#fef08a"];
+const PINS = ["#c2410c", "#2563eb", "#15803d", "#7c3aed", "#be123c"];
+
+/** Stable "hand-pinned" look: tilt, offset, paper and pin come from the mission id, so the board never jumps between renders. */
+function pinLayout(id: string) {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  const r = (shift: number, mod: number) => ((h >>> shift) & 0xffff) % mod;
+  return {
+    rotate: `${(r(0, 61) - 30) / 10}deg`,          // -3.0° … +3.0°
+    translate: `${r(4, 13) - 6}px ${r(8, 11) - 4}px`, // small x / y drift
+    paper: PAPERS[r(12, PAPERS.length)],
+    pin: PINS[r(16, PINS.length)],
+    pinLeft: `${38 + r(20, 25)}%`,
+  };
+}
 
 const corkStyle: CSSProperties = {
   background:
@@ -87,7 +101,8 @@ function PropellerBlade() {
 
 export function CommunityBoard() {
   const { data, isPending, isError } = useQuery(missionsQuery);
-  const notes = useMemo(() => communityBoardNotes(data?.missions ?? []), [data]);
+  const notes = useMemo(() => communityBoardNotes(data?.missions ?? [], NOTES), [data]);
+  const rows = [notes.slice(0, 3), notes.slice(3, NOTES)].filter((r) => r.length > 0);
   const closeCount = notes.filter(isNear).length;
   const subtitle = isPending
     ? "Reading the board…"
@@ -100,7 +115,7 @@ export function CommunityBoard() {
           : "Nothing close — nearest jobs anywhere";
 
   return (
-    <section aria-labelledby="community-board-title" className="relative rounded-md border-[3px] border-[#22332b] px-3.5 pb-2.5 pt-3" style={corkStyle}>
+    <section aria-labelledby="community-board-title" className="relative flex h-full min-h-[22rem] flex-col rounded-md border-[3px] border-[#22332b] px-3.5 pb-2.5 pt-3" style={corkStyle}>
       <PropellerBlade />
       <Rivet className="left-1 top-1" />
       <Rivet className="right-1 top-1" />
@@ -115,43 +130,51 @@ export function CommunityBoard() {
       </div>
 
       {notes.length === 0 ? (
-        <div className="mx-auto mb-2 mt-1 max-w-xs -rotate-1 bg-[#fff7d6] px-3.5 py-3 text-[#2b2410] shadow-[0_4px_8px_rgba(0,0,0,0.4)]">
+        <div className="m-auto max-w-xs -rotate-1 bg-[#fff7d6] px-3.5 py-3 text-[#2b2410] shadow-[0_4px_8px_rgba(0,0,0,0.4)]">
           <p className="text-base font-semibold">{isPending ? "Pinning today's jobs…" : "Board is quiet."}</p>
           {!isPending && <p className="mt-1 text-xs">New local jobs are pinned every few hours near airports where pilots have been flying.</p>}
         </div>
       ) : (
-        <div className="flex gap-3 overflow-x-auto px-0.5 pb-2 pt-1.5">
-          {notes.map((m, i) => (
-            <Popover key={m.id}>
-              <PopoverTrigger asChild>
-                <button
-                  type="button"
-                  aria-haspopup="dialog"
-                  className="relative max-w-[220px] flex-[1_0_150px] cursor-pointer px-2.5 pb-2.5 pt-4 text-left text-[#2b2410] shadow-[0_4px_8px_rgba(0,0,0,0.4)] transition-transform hover:-translate-y-0.5 hover:!rotate-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none"
-                  style={{ background: PAPERS[i % 4], rotate: TILTS[i % 4] }}
-                >
-                  <span aria-hidden="true" className="absolute left-1/2 top-1 h-2.5 w-2.5 -translate-x-1/2 rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.4)]" style={{ background: PINS[i % 4] }} />
-                  <span className="readout block text-[10px] tracking-wide text-[#5c4a14]">{kindLabel(m)}</span>
-                  <span className="mt-1 line-clamp-2 text-sm font-semibold leading-tight">{noteTitle(m)}</span>
-                  <span className="readout mt-1.5 block text-[11px]">{m.origin_icao} → {m.destination_icao}</span>
-                  <span className={`mt-0.5 block text-[11px] font-semibold ${isNear(m) ? "text-[#6b3d00]" : "text-[#5f584b]"}`}>{near(m)}</span>
-                </button>
-              </PopoverTrigger>
-              <PopoverContent align="center" className="w-[min(340px,calc(100vw-2rem))] border-[#8a7440] bg-[#fff7d6] p-4 text-[#2b2410]">
-                <p className="readout text-[11px] text-[#5c4a14]">{kindLabel(m)} · deadline {Number(m.deadline_hours)} h after acceptance</p>
-                <p className="mt-1 text-lg font-semibold leading-tight">{noteTitle(m)}</p>
-                <p className="readout mt-1 text-xs">{m.origin_icao} → {m.destination_icao} · {Math.round(Number(m.distance_nm))} NM</p>
-                {m.local_story && <p className="mt-2 text-sm leading-snug">{m.local_story}</p>}
-                <p className={`mt-2 text-xs ${isNear(m) ? "text-[#6b3d00]" : "text-[#5f584b]"}`}>{near(m)} · load {load(m)} · payout {formatCr(Number(m.payout))}</p>
-                <Link
-                  to="/missions"
-                  search={{ mission: m.id }}
-                  className="mt-3 block rounded bg-[#13221b] px-3 py-2.5 text-center text-sm font-semibold text-[#f0c060] hover:bg-[#1b2e25]"
-                >
-                  Open in Missions
-                </Link>
-              </PopoverContent>
-            </Popover>
+        <div className="flex flex-1 flex-col justify-evenly gap-3 overflow-hidden px-1 pb-2 pt-1">
+          {rows.map((row, r) => (
+            <div key={r} className={`flex gap-4 ${r === 1 ? "pl-[9%] pr-[2%]" : "pr-[9%]"}`}>
+              {row.map((m) => {
+                const pin = pinLayout(m.id);
+                return (
+                  <Popover key={m.id}>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        className="relative min-w-0 flex-1 basis-0 cursor-pointer px-3 pb-2.5 pt-4 text-left text-[#2b2410] shadow-[0_4px_8px_rgba(0,0,0,0.4)] transition-[rotate,box-shadow] hover:z-10 hover:!rotate-0 hover:shadow-[0_8px_16px_rgba(0,0,0,0.5)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none"
+                        style={{ background: pin.paper, rotate: pin.rotate, translate: pin.translate }}
+                      >
+                        <span aria-hidden="true" className="absolute top-1 h-2.5 w-2.5 -translate-x-1/2 rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.4)]" style={{ background: pin.pin, left: pin.pinLeft }} />
+                        <span className="readout block truncate text-[10px] tracking-wide text-[#5c4a14]">{kindLabel(m)}</span>
+                        <span className="mt-1 line-clamp-2 text-sm font-semibold leading-tight">{noteTitle(m)}</span>
+                        <span className="readout mt-1.5 block truncate text-[11px]">{m.origin_icao} → {m.destination_icao}</span>
+                        <span className={`mt-0.5 block truncate text-[11px] font-semibold ${isNear(m) ? "text-[#6b3d00]" : "text-[#5f584b]"}`}>{near(m)}</span>
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="center" className="w-[min(340px,calc(100vw-2rem))] border-[#8a7440] bg-[#fff7d6] p-4 text-[#2b2410]">
+                      <p className="readout text-[11px] text-[#5c4a14]">{kindLabel(m)} · deadline {Number(m.deadline_hours)} h after acceptance</p>
+                      <p className="mt-1 text-lg font-semibold leading-tight">{noteTitle(m)}</p>
+                      <p className="readout mt-1 text-xs">{m.origin_icao} → {m.destination_icao} · {Math.round(Number(m.distance_nm))} NM</p>
+                      {m.local_story && <p className="mt-2 text-sm leading-snug">{m.local_story}</p>}
+                      <p className={`mt-2 text-xs ${isNear(m) ? "text-[#6b3d00]" : "text-[#5f584b]"}`}>{near(m)} · load {load(m)} · payout {formatCr(Number(m.payout))}</p>
+                      <Link
+                        to="/missions"
+                        search={{ mission: m.id }}
+                        className="mt-3 block rounded bg-[#13221b] px-3 py-2.5 text-center text-sm font-semibold text-[#f0c060] hover:bg-[#1b2e25]"
+                      >
+                        Open in Missions
+                      </Link>
+                    </PopoverContent>
+                  </Popover>
+                );
+              })}
+              {row.length < 3 && Array.from({ length: 3 - row.length }, (_, k) => <span key={`gap-${k}`} aria-hidden="true" className="flex-1 basis-0" />)}
+            </div>
           ))}
         </div>
       )}

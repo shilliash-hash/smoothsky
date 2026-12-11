@@ -36,8 +36,8 @@ function Rows({ rows, pending, error, accounts }: { rows: TransactionHistoryRow[
       {!pending && !error && rows.map((e) => (
         <tr key={e.id} className="border-b border-border/50 last:border-0">
           <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground" title={new Date(e.created_at).toLocaleString("en-US")}>{compactStamp(e.created_at)}</td>
-          <td className="px-3 py-2">{entryTypeLabel(e.entry_type)}</td>
-          <td className="px-3 py-2 font-sans">{flightTransactionContext(e) ? <span className="readout text-primary">{flightTransactionContext(e)}</span> : displayTerminology(cleanLedgerDescription(e.description))}</td>
+          <td className="whitespace-nowrap px-3 py-2">{entryTypeLabel(e.entry_type)}</td>
+          <td className={`px-3 py-2 font-sans ${accounts ? "" : "w-full max-w-0 truncate"}`} title={accounts ? undefined : displayTerminology(cleanLedgerDescription(e.description))}>{flightTransactionContext(e) ? <span className="readout text-primary">{flightTransactionContext(e)}</span> : displayTerminology(cleanLedgerDescription(e.description))}</td>
           {accounts && <td className="px-3 py-2 text-xs text-muted-foreground">{accountLabel(e.debit_account)} / {accountLabel(e.credit_account)}</td>}
           <td className={`whitespace-nowrap px-3 py-2 text-right ${e.company_delta >= 0 ? "text-success" : "text-destructive"}`}>{e.company_delta >= 0 ? "+" : ""}{formatCr(e.company_delta)}</td>
           <td className="whitespace-nowrap px-3 py-2 text-right">{formatCr(e.balance_after)}</td>
@@ -107,7 +107,7 @@ export function TransactionHistoryPanel({ companyId }: { companyId: string }) {
         </Select>
       </div>
       <div className="mt-3 overflow-x-auto border-y border-border">
-        <table className="w-full min-w-[620px] text-sm">
+        <table className="w-full min-w-[620px] table-auto text-sm">
           <Head accounts={false} />
           <Rows rows={rows} pending={preview.isPending} error={preview.error} accounts={false} />
         </table>

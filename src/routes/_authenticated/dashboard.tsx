@@ -90,7 +90,7 @@ function Dashboard() {
       </section>
 
       {/* CR-50 UI: notice board (2/3) beside Operational flights (1/3); Fleet (1/3) beside Transaction history (2/3). */}
-      <div className="mt-6 grid items-start gap-8 lg:grid-cols-3">
+      <div className="mt-6 grid items-stretch gap-8 lg:grid-cols-3">
         <div className="min-w-0 lg:col-span-2"><CommunityBoard /></div>
         <OperationalFlightsBoard companyId={c.id} />
       </div>
