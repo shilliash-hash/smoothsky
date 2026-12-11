@@ -62,8 +62,12 @@ export function radarContextQuery(codes: string[]) {
       return { airports: results.flatMap(r => r.airports), metrics: results.flatMap(r => r.metrics), pools: results.flatMap(r => r.pools) };
     },
     enabled: codes.length > 0,
-    staleTime: 60_000,
-    refetchInterval: 60_000,
-    refetchIntervalInBackground: false,
+    // CR-57 hotfix: no 60 s poll (it ran 3 queries per 200 airports every minute, even while the radar was idle).
+    // Refetched only when the set of codes changes or the radar is reopened after 10 min.
+    staleTime: 10 * 60_000,
+    gcTime: 20 * 60_000,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }

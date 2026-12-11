@@ -64,11 +64,8 @@ function Radar() {
   // CR-35: public FBO registry — fetched once (staleTime 15 min, no polling) and only while the layer is on.
   const [showFbo, setShowFbo] = useState(true);
   const { data: fboRegistry = null, isError: fboError } = useQuery(fboRegistryQuery(showFbo));
-  const { data: worldActivity = [], isError: worldError } = useQuery({
-    ...radarWorldQuery,
-    refetchInterval: radarPaused ? false : 60000,
-    refetchIntervalInBackground: false,
-  });
+  // CR-56 D10 / CR-57 hotfix: 7-day aggregates use radarWorldQuery's own 10 min staleTime, never a 60 s poll.
+  const { data: worldActivity = [], isError: worldError } = useQuery(radarWorldQuery);
   const { data: tierAirports = [], isError: tierError } = useQuery(radarTierQuery(tiers));
   const priorityCodes = useMemo(
     () =>

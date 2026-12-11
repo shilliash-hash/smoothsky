@@ -33,8 +33,8 @@ describe('bounded world radar reads', () => {
     expect(rows).toHaveLength(1001);
     expect(range.mock.calls).toEqual([[0, 999], [1000, 1999]]);
     expect(rows?.at(-1)).toEqual({ icao: 'LAST' });
-    expect(radarWorldQuery.refetchInterval).toBe(60_000);
-    expect(radarWorldQuery.refetchIntervalInBackground).toBe(false);
+    expect(radarWorldQuery.refetchInterval).toBe(false);
+    expect(radarWorldQuery.staleTime).toBe(10 * 60_000);
   });
   it('loads pools and metrics only for visible codes in batches of at most 200', async () => {
     const scopes: string[][] = [];
@@ -43,8 +43,8 @@ describe('bounded world radar reads', () => {
     const codes = Array.from({ length: 503 }, (_, i) => `P${i}`);
     const query = radarContextQuery(codes);
     await query.queryFn?.({} as never);
-    expect(query.refetchInterval).toBe(60_000);
-    expect(query.refetchIntervalInBackground).toBe(false);
+    expect(query.refetchInterval).toBe(false);
+    expect(query.staleTime).toBe(10 * 60_000);
     expect(scopes.map(s => s.length)).toEqual([200, 200, 200, 200, 103, 103]);
     expect(fake.rpc.mock.calls.map(call => call[1]?.p_icaos.length)).toEqual([200, 200, 103]);
     expect(scopes.flat().every(code => codes.includes(code))).toBe(true);

@@ -1,0 +1,65 @@
+diff --git a/src/lib/radar-world.test.ts b/src/lib/radar-world.test.ts
+index 296d502..600dc90 100644
+--- a/src/lib/radar-world.test.ts
++++ b/src/lib/radar-world.test.ts
+@@ -33,8 +33,8 @@ describe('bounded world radar reads', () => {
+     expect(rows).toHaveLength(1001);
+     expect(range.mock.calls).toEqual([[0, 999], [1000, 1999]]);
+     expect(rows?.at(-1)).toEqual({ icao: 'LAST' });
+-    expect(radarWorldQuery.refetchInterval).toBe(60_000);
+-    expect(radarWorldQuery.refetchIntervalInBackground).toBe(false);
++    expect(radarWorldQuery.refetchInterval).toBe(false);
++    expect(radarWorldQuery.staleTime).toBe(10 * 60_000);
+   });
+   it('loads pools and metrics only for visible codes in batches of at most 200', async () => {
+     const scopes: string[][] = [];
+@@ -43,8 +43,8 @@ describe('bounded world radar reads', () => {
+     const codes = Array.from({ length: 503 }, (_, i) => `P${i}`);
+     const query = radarContextQuery(codes);
+     await query.queryFn?.({} as never);
+-    expect(query.refetchInterval).toBe(60_000);
+-    expect(query.refetchIntervalInBackground).toBe(false);
++    expect(query.refetchInterval).toBe(false);
++    expect(query.staleTime).toBe(10 * 60_000);
+     expect(scopes.map(s => s.length)).toEqual([200, 200, 200, 200, 103, 103]);
+     expect(fake.rpc.mock.calls.map(call => call[1]?.p_icaos.length)).toEqual([200, 200, 103]);
+     expect(scopes.flat().every(code => codes.includes(code))).toBe(true);
+diff --git a/src/lib/radar-world.ts b/src/lib/radar-world.ts
+index 5b1b9ea..96b5e34 100644
+--- a/src/lib/radar-world.ts
++++ b/src/lib/radar-world.ts
+@@ -62,8 +62,12 @@ export function radarContextQuery(codes: string[]) {
+       return { airports: results.flatMap(r => r.airports), metrics: results.flatMap(r => r.metrics), pools: results.flatMap(r => r.pools) };
+     },
+     enabled: codes.length > 0,
+-    staleTime: 60_000,
+-    refetchInterval: 60_000,
+-    refetchIntervalInBackground: false,
++    // CR-57 hotfix: no 60 s poll (it ran 3 queries per 200 airports every minute, even while the radar was idle).
++    // Refetched only when the set of codes changes or the radar is reopened after 10 min.
++    staleTime: 10 * 60_000,
++    gcTime: 20 * 60_000,
++    refetchInterval: false,
++    refetchOnWindowFocus: false,
++    refetchOnReconnect: false,
+   });
+ }
+\ No newline at end of file
+diff --git a/src/routes/_authenticated/radar.tsx b/src/routes/_authenticated/radar.tsx
+index e418893..14bd130 100644
+--- a/src/routes/_authenticated/radar.tsx
++++ b/src/routes/_authenticated/radar.tsx
+@@ -64,11 +64,8 @@ function Radar() {
+   // CR-35: public FBO registry — fetched once (staleTime 15 min, no polling) and only while the layer is on.
+   const [showFbo, setShowFbo] = useState(true);
+   const { data: fboRegistry = null, isError: fboError } = useQuery(fboRegistryQuery(showFbo));
+-  const { data: worldActivity = [], isError: worldError } = useQuery({
+-    ...radarWorldQuery,
+-    refetchInterval: radarPaused ? false : 60000,
+-    refetchIntervalInBackground: false,
+-  });
++  // CR-56 D10 / CR-57 hotfix: 7-day aggregates use radarWorldQuery's own 10 min staleTime, never a 60 s poll.
++  const { data: worldActivity = [], isError: worldError } = useQuery(radarWorldQuery);
+   const { data: tierAirports = [], isError: tierError } = useQuery(radarTierQuery(tiers));
+   const priorityCodes = useMemo(
+     () =>
