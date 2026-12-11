@@ -22,6 +22,7 @@ import type { Quote } from "@/lib/operations";
 import { formatCr } from "@/lib/rules";
 import { RelayBoard } from "@/components/game/RelayBoard";
 import { CrisisBadge } from "@/components/game/CrisisBadge";
+import { AirliftPanel } from "@/components/game/AirliftPanel";
 import { crisisTagOf } from "@/lib/crisis";
 
 export const Route = createFileRoute("/_authenticated/missions")({
@@ -97,6 +98,7 @@ function Missions() {
         MEDEVAC flights carry 150–300 kg with airport fees waived and a 2–3 h deadline. AOG freight needs at least 1,500 kg capacity and a 4 h deadline. VIP and Group charters need enough seats for the whole party plus baggage space. Relief flights (marked LIVE CRISIS) bring supplies to airports near real-world earthquakes, wildfires, volcanoes and storms. To accept, an aircraft must already be parked at the origin; the clock starts when you accept and late delivery halves the payout.
       </p>
       {active.map((m) => <ActiveMission key={m.id} mission={m} now={now} companyId={company?.id ?? null} />)}
+      <AirliftPanel now={now} />
       <section className="mt-8">
         <h2 className="text-lg font-semibold">Mission board · {open.length} open</h2>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">

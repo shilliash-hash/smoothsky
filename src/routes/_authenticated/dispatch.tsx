@@ -36,6 +36,7 @@ import { FlightDebrief } from '@/components/game/FlightDebrief';
 import { FlightBriefing } from '@/components/game/FlightBriefing';
 import { FuelTankPanel } from "@/components/game/FuelTankPanel";
 import { WeightBalancePanel } from "@/components/game/WeightBalancePanel";
+import { AirliftDispatchHint } from "@/components/game/AirliftDispatchHint";
 import { InfoHint } from "@/components/game/InfoHint";
 import { CorridorSaturationBadge } from "@/components/game/CorridorSaturationBadge";
 import { FlightModeSelector } from '@/components/game/FlightModeSelector';
@@ -753,6 +754,8 @@ function Dispatch() {
                 <span>{origin?.icao ?? "—"} → {destination || "—"}</span>
                 <RouteSignals paxTop={paxTopRoute === destination} categories={selectedMatches} fuel={fuelSignal(selectedFuelRow)} savings={selectedFuelRow?.tankering_savings_per_gal} />
               </h2>
+              {quote && <AirliftDispatchHint origin={origin} destination={selectedDestination} cargoKg={Number(quote.cargo_kg ?? 0)} passengers={Number(quote.passengers ?? 0)}
+                capacityKg={cargoCapacity} seats={Number(selected?.type?.pax ?? 0)} ferry={ferry} acars />}
               {quoteError && (
                 <p role="alert" className="mt-4 text-destructive">
                   {quoteError}

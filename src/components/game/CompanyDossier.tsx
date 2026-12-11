@@ -28,6 +28,7 @@ export function CompanyDossier({ icao, open, onOpenChange }: { icao: string | nu
       <DialogHeader>
         <DialogTitle className="flex flex-wrap items-center gap-2"><span className="readout rounded-sm border border-primary px-1.5 text-sm text-primary">{p?.icao_code ?? icao}</span>{p?.name ?? "Airline dossier"}{p?.is_supporter && <SupporterBadge />}</DialogTitle>
         {p && <LeagueBadges badges={p.league_badges} tiers={p.butter_tiers} asOf={p.leagues_as_of} />}
+        {p && <AirliftBadges badges={p.airlift_badges} />}
         <DialogDescription className="readout text-xs uppercase">{p ? <>CEO {p.owner} · Main hub {p.hub.icao} ({p.hub.name}) · Fleet {p.fleet.length} ({owned} owned · {p.fleet.length - owned} leased/rented)</> : "Public operations dossier"}</DialogDescription>
       </DialogHeader>
       {isLoading && <p className="py-10 text-center text-muted-foreground">Loading dossier…</p>}
@@ -90,6 +91,16 @@ export function PublicDossierButton({ icao }: { icao: string }) {
 }
 
 const MEDAL = ["", "🥇", "🥈", "🥉"];
+/** docs/sql/0133: Airlift badges from the same dossier request (participant per company, Pioneer top 3 pilots). */
+function AirliftBadges({ badges }: { badges: { kind: "PARTICIPANT" | "PIONEER"; rank: number | null; title: string; date: string }[] | undefined }) {
+  const list = (badges ?? []).slice(0, 6);
+  if (list.length === 0) return null;
+  return <ul aria-label="Airlift badges" className="flex flex-wrap gap-1.5">
+    {list.map((b, i) => <li key={`${b.kind}-${b.date}-${i}`} title={`${b.title} · ${new Date(b.date).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}`}
+      className="readout max-w-[22rem] truncate rounded-sm border border-amber/40 bg-amber/10 px-1.5 py-0.5 text-[11px] text-amber">
+      {b.kind === "PIONEER" ? `${MEDAL[b.rank ?? 0] ?? ""} 🛩 Airlift Pioneer` : "🤝 Airlift"} · {b.title}</li>)}
+  </ul>;
+}
 /** docs/sql/0128: TOP-3 Specialization League placements and Butter Boss tiers, from the same dossier request. */
 function LeagueBadges({ badges, tiers, asOf }: { badges: { league: string; rank: number }[] | undefined; tiers: number[] | undefined; asOf: string | null | undefined }) {
   const known = (badges ?? []).filter(b => isSpecializationLeague(b.league) && b.rank >= 1 && b.rank <= 3);
