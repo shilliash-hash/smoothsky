@@ -133,7 +133,8 @@ export function RadarAirportDetails({ airport, metric, passengerStock, passenger
     </div>
 
     {fbo && <FboOperators icao={airport.icao} />}
-    {fbo && <AirportPanel embedded icao={airport.icao} airport={airport} />}
+    {/* CR-44: airports with an FBO bake on demand; T2–T7 are pre-baked into R2 (batch), so their layout is shown too. T1 strips keep no panel. */}
+    {(fbo || airport.size >= 2) && <AirportPanel embedded icao={airport.icao} airport={airport} />}
 
     <div className="mt-4 rounded-lg border border-border/60 bg-panel/50 p-3">
       <p className="readout mb-3 flex items-center gap-2 text-[10px] uppercase tracking-wider text-muted-foreground"><Package className="h-3.5 w-3.5 text-primary" />Air freight profile</p>
