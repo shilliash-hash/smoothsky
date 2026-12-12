@@ -1200,6 +1200,7 @@ export type Database = {
           callsign: string | null
           career_role: string | null
           created_at: string
+          discord_feed_opt_out: boolean
           id: string
           last_position_at: string | null
           pilot_home_icao: string | null
@@ -1216,6 +1217,7 @@ export type Database = {
           callsign?: string | null
           career_role?: string | null
           created_at?: string
+          discord_feed_opt_out?: boolean
           id: string
           last_position_at?: string | null
           pilot_home_icao?: string | null
@@ -1231,6 +1233,7 @@ export type Database = {
           callsign?: string | null
           career_role?: string | null
           created_at?: string
+          discord_feed_opt_out?: boolean
           id?: string
           last_position_at?: string | null
           pilot_home_icao?: string | null
@@ -2353,6 +2356,10 @@ export type Database = {
       set_company_supporter: {
         Args: { p_company: string; p_supporter: boolean }
         Returns: undefined
+      }
+      set_discord_feed_opt_out: {
+        Args: { p_opt_out: boolean }
+        Returns: boolean
       }
       set_flight_route: {
         Args: { p_flight: string; p_waypoints: Json }

@@ -14,8 +14,9 @@ export const getPilotProfile = createServerFn({ method: "GET" })
     const { data, error } = await context.supabase.rpc("ensure_my_profile");
     if (error) throw new Error(error.message);
     const p = data as { acars_api_key: string; acars_last_seen: string | null; simbrief_username: string | null };
-    const p2 = p as typeof p & { recruit_unseen?: number | null };
-    return { acarsKey: p.acars_api_key, lastSeen: p.acars_last_seen, simbriefUsername: p.simbrief_username, recruitUnseen: Number(p2.recruit_unseen ?? 0), serverTime: Date.now() };
+    const p2 = p as typeof p & { recruit_unseen?: number | null; discord_feed_opt_out?: boolean | null };
+    // CR-59: discord_feed_opt_out arrives in the same ensure_my_profile row (no extra request); missing before 0144 = false.
+    return { acarsKey: p.acars_api_key, lastSeen: p.acars_last_seen, simbriefUsername: p.simbrief_username, recruitUnseen: Number(p2.recruit_unseen ?? 0), discordFeedOptOut: p2.discord_feed_opt_out === true, serverTime: Date.now() };
   });
 
 export const regenerateAcarsKey = createServerFn({ method: "POST" })

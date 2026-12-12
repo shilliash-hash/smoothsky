@@ -11,6 +11,7 @@ import { PilotCareerCard } from "@/components/game/PilotCareerCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { PilotApplicationsPanel } from "@/components/game/PilotApplicationsPanel";
 import { supabase } from "@/integrations/supabase/client";
@@ -74,6 +75,16 @@ function Profile() {
     await qc.invalidateQueries({ queryKey: ["pilot-profile"] });
     toast.success("SimBrief ID saved");
   };
+  // CR-59 D5: one RPC on toggle, then the cached pilot-profile row is refreshed once (no polling).
+  const [savingFeed, setSavingFeed] = useState(false);
+  const saveDiscordFeed = async (show: boolean) => {
+    setSavingFeed(true);
+    const { error } = await supabase.rpc("set_discord_feed_opt_out", { p_opt_out: !show });
+    setSavingFeed(false);
+    if (error) { toast.error(error.message); return; }
+    await qc.invalidateQueries({ queryKey: ["pilot-profile"] });
+    toast.success(show ? "Your callsign can appear in the Discord feed" : "Your callsign is hidden from the Discord feed");
+  };
 
   const role = c?.career_role ?? (company ? "ENTREPRENEUR" : null);
   const trainingCompany = c?.training_company;
@@ -113,6 +124,14 @@ function Profile() {
         <Label htmlFor="sb" className="mt-3 block">Username or pilot ID</Label>
         <div className="mt-2 flex gap-2"><Input id="sb" value={simbrief} onChange={e => setSimbrief(e.target.value)} placeholder="e.g. smoothpilot or 123456" /><Button onClick={saveSimbrief}>Save</Button></div>
         <p className="mt-2 text-xs text-muted-foreground">Used to prefill Dispatch from your latest OFP.</p>
+        <div className="mt-5 border-t border-border pt-4">
+          <p className="text-xs uppercase text-muted-foreground">Discord feed</p>
+          <div className="mt-3 flex items-center justify-between gap-4">
+            <Label htmlFor="discord-feed" className="text-sm font-normal">Show my callsign in landing records and digests</Label>
+            <Switch id="discord-feed" checked={pilot ? !pilot.discordFeedOptOut : true} disabled={!pilot || savingFeed} onCheckedChange={v => void saveDiscordFeed(v)} />
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">When off, posts name only your airline (or “a SmoothSky pilot”). Applies to posts still waiting to be sent.</p>
+        </div>
       </div>
       <div className="instrument p-5">
         <p className="flex items-center gap-2 text-xs uppercase text-muted-foreground"><BadgeCheck className="h-4 w-4" /> Type ratings</p>

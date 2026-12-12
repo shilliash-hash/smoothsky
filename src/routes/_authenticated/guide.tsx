@@ -163,6 +163,7 @@ const MANUAL: ChapterDef[] = [
         <>Butter Boss crowns the softest average touchdown from ACARS, overall and per aircraft tier.</>,
         <>A Business & Community group adds <K>Freighter Kings</K>, <K>Contract Hunter</K> and <K>Apes Strong Together</K> for relay partners.</>,
         <>A top-3 place in any league earns a badge on your public company dossier; click an airline on the leaderboard to see its badges and Butter Boss tiers.</>,
+        <>Landing records, new airlines, new bases, hiring airlines, crises and a twice-daily ops digest are posted automatically to the SmoothSky Discord. Only your callsign, airline, aircraft and route are shown, never money; you can hide your callsign on your <L to="/profile">Pilot profile</L>.</>,
       ] },
     ],
     captain: <>Pick one league that fits your flying and aim for it. A focused airline climbs faster than one that tries everything at once.</>,
