@@ -165,12 +165,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT public.discord_escape(p_icao, 8) || coalesce(' — ' || (SELECT public.discord_escape(a.name, 40) FROM public.airports a WHERE a.icao = p_icao), '')
 $$;
 
--- Lot nadal ważny w chwili wysyłki (R4): COMPLETED, bez flag review i bez unieważnienia ACARS
+-- Lot nadal ważny w chwili wysyłki (R4): COMPLETED, bez flag review i bez unieważnienia ACARS.
+-- CR-60 (0146): Override & Settle zostawia cancellation_reason w telemetrii — lot zatwierdzony przez admina (review.state
+-- = OVERRIDDEN) jest ważny (0148 / CR-59c; ta sama definicja tutaj, żeby replay 0144 jej nie cofnął).
 CREATE OR REPLACE FUNCTION public.discord_feed_flight_ok(p_flight uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT coalesce((
     SELECT f.status = 'COMPLETED'
-       AND NOT coalesce(f.telemetry ? 'cancellation_reason', false)
+       AND (NOT coalesce(f.telemetry ? 'cancellation_reason', false) OR coalesce(f.telemetry->'review'->>'state', '') = 'OVERRIDDEN')
        AND CASE WHEN jsonb_typeof(f.telemetry->'review_flags') = 'array' THEN jsonb_array_length(f.telemetry->'review_flags') = 0 ELSE true END
       FROM public.flights f WHERE f.id = p_flight), false)
 $$;

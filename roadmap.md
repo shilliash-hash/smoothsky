@@ -563,7 +563,9 @@
 - [x] Discord channels (read-only for @everyone) + Vault secrets `discord_feed_webhook_world` / `discord_feed_webhook_airlines` on PROD.
 - [x] 0144 on PROD + `discord_feed_test` on both channels, frontend pushed (2026-12-12, Maciek: webhooks and /profile switch work).
 - [x] CR-59b `docs/sql/0145_cr59b_discord_flights_logbook.sql` (manual, replayable; requires 0144): `#flights-logbook` (Vault `discord_feed_webhook_logbook`) — one post per settled flight (callsign/airline, aircraft, route, NM, block time, arrival, touchdown fpm + grade; HARD without fpm by `flight_hide_hard_landing`), 30 min delay + re-verification, outside the D8 cap; render shared with 0144 (0144 in repo carries the FLIGHT branch, so replay order does not matter). Local: 101/101 incl. PROD order 0144 → 0145 ×3 → 0144 replay.
-- [ ] 0145 on PROD + `discord_feed_test('logbook')`; after 2 weeks review volume (step 2: Airlift milestones tuning, FLEET_DELIVERY).
+- [ ] 0145 on PROD (webhook test passed 2026-12-12, but `FLIGHT` hook not installed yet: FJO300C had no logbook entry) + one-time enqueue of FJO300C.
+- [x] CR-59c `docs/sql/0148_cr59c_feed_pirep_review.sql` (manual, replayable; requires 0144/0145/0146): `discord_feed_flight_ok` accepts `review.state = OVERRIDDEN` (Override & Settle keeps `cancellation_reason`; NLR162 would have been dropped), same definition in 0144; AFTER UPDATE OF state on `pirep_reviews` → DISMISSED / OVERRIDDEN revive FLIGHT_INVALID entries of that flight (< 24 h): logbook + debut, record only if still best on type; CLAWED_BACK / CONFIRMED stay out. Local: 13/13 (real admin DISMISS, record beaten, clawback, 24 h, override) + CR-59 suite 101/101.
+- [ ] 0148 on PROD; after 2 weeks review volume (step 2: FLEET_DELIVERY).
 
 ## CR-60 — Optimistic PIREP settlement + PIREP audit in Admin
 - [x] Trigger (2026-12-12): NLR162 (CCZ2 → CYHO, resumed after `gps_reconnect_at`) cancelled at PIREP for `IMPLAUSIBLE_LOW_FUEL_BURN`; the gateway answered HTTP 200 with `{ok:false,status:'CANCELLED'}` and ACARS 1.3.1 logged `[PIREP OK] Flight settled`.

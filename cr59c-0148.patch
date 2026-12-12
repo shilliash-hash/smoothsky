@@ -1,0 +1,120 @@
+diff --git a/docs/sql/0144_cr59_discord_feed.sql b/docs/sql/0144_cr59_discord_feed.sql
+index c9ec673..8383262 100644
+--- a/docs/sql/0144_cr59_discord_feed.sql
++++ b/docs/sql/0144_cr59_discord_feed.sql
+@@ -165,12 +165,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+   SELECT public.discord_escape(p_icao, 8) || coalesce(' — ' || (SELECT public.discord_escape(a.name, 40) FROM public.airports a WHERE a.icao = p_icao), '')
+ $$;
+ 
+--- Lot nadal ważny w chwili wysyłki (R4): COMPLETED, bez flag review i bez unieważnienia ACARS
++-- Lot nadal ważny w chwili wysyłki (R4): COMPLETED, bez flag review i bez unieważnienia ACARS.
++-- CR-60 (0146): Override & Settle zostawia cancellation_reason w telemetrii — lot zatwierdzony przez admina (review.state
++-- = OVERRIDDEN) jest ważny (0148 / CR-59c; ta sama definicja tutaj, żeby replay 0144 jej nie cofnął).
+ CREATE OR REPLACE FUNCTION public.discord_feed_flight_ok(p_flight uuid) RETURNS boolean
+ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+   SELECT coalesce((
+     SELECT f.status = 'COMPLETED'
+-       AND NOT coalesce(f.telemetry ? 'cancellation_reason', false)
++       AND (NOT coalesce(f.telemetry ? 'cancellation_reason', false) OR coalesce(f.telemetry->'review'->>'state', '') = 'OVERRIDDEN')
+        AND CASE WHEN jsonb_typeof(f.telemetry->'review_flags') = 'array' THEN jsonb_array_length(f.telemetry->'review_flags') = 0 ELSE true END
+       FROM public.flights f WHERE f.id = p_flight), false)
+ $$;
+diff --git a/docs/sql/0148_cr59c_feed_pirep_review.sql b/docs/sql/0148_cr59c_feed_pirep_review.sql
+new file mode 100644
+index 0000000..ed0f3b9
+--- /dev/null
++++ b/docs/sql/0148_cr59c_feed_pirep_review.sql
+@@ -0,0 +1,78 @@
++-- 0148 — CR-59c: Discord feed × PIREP review (CR-60, 0146/0147).
++-- Ręczna, powtarzalna migracja (Supabase SQL Editor). WYMAGA 0144/0145 (CR-59) i 0146 (CR-60). Drugie uruchomienie niczego nie zmienia.
++--
++-- Problem: Override & Settle (0146) zmienia lot CANCELLED → COMPLETED, ale telemetry.cancellation_reason zostaje.
++--   discord_feed_flight_ok traktował to jako unieważnienie, więc wpisy lotu (#flights-logbook), rekordu i debiutu
++--   przepadały jako DROPPED / FLIGHT_INVALID mimo zatwierdzenia przez admina (np. NLR162).
++-- Zmiany:
++--   1. discord_feed_flight_ok: lot z review.state = 'OVERRIDDEN' jest ważny (ta sama definicja jest w 0144 w repo).
++--   2. Trigger na pirep_reviews (AFTER UPDATE OF state): po DISMISSED albo OVERRIDDEN wpisy tego lotu odrzucone jako
++--      FLIGHT_INVALID wracają do kolejki (PENDING, wysyłka w najbliższym przebiegu), jeśli lot zakończył się < 24 h temu:
++--        * FLIGHT (#flights-logbook) i AIRLINE_DEBUT (gdy debiut był tym lotem) — zawsze,
++--        * LANDING_RECORD — tylko gdy nadal jest najlepszy na typie (flaga „all-time” przeliczona na nowo).
++--      Override: fakt lotu powstaje dopiero przy Override (completed_at = now()), więc wpisy idą normalną ścieżką
++--      z 30-min opóźnieniem; trigger dotyczy wtedy tylko wcześniej odrzuconych wierszy (zwykle brak).
++--      CLAWBACK / CONFIRM: nic nie wraca.
++--   Hook na pirep_reviews (rzadkie UPDATE-y), nie na flights (telemetry zmienia się przy każdej pozycji ACARS).
++-- Rollback: DROP TRIGGER IF EXISTS cr59_feed_pirep_review ON public.pirep_reviews; (definicja flight_ok może zostać)
++
++BEGIN;
++
++DO $$ BEGIN
++  IF to_regclass('public.discord_feed_outbox') IS NULL THEN RAISE EXCEPTION '0148 needs 0144 (CR-59) first'; END IF;
++  IF to_regclass('public.pirep_reviews') IS NULL THEN RAISE EXCEPTION '0148 needs 0146 (CR-60) first'; END IF;
++END $$;
++
++-- Lot nadal ważny w chwili wysyłki (R4): COMPLETED, bez flag review i bez unieważnienia ACARS.
++-- CR-60 (0146): Override & Settle zostawia cancellation_reason w telemetrii — lot zatwierdzony przez admina (review.state
++-- = OVERRIDDEN) jest ważny (0148 / CR-59c; ta sama definicja tutaj, żeby replay 0144 jej nie cofnął).
++CREATE OR REPLACE FUNCTION public.discord_feed_flight_ok(p_flight uuid) RETURNS boolean
++LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
++  SELECT coalesce((
++    SELECT f.status = 'COMPLETED'
++       AND (NOT coalesce(f.telemetry ? 'cancellation_reason', false) OR coalesce(f.telemetry->'review'->>'state', '') = 'OVERRIDDEN')
++       AND CASE WHEN jsonb_typeof(f.telemetry->'review_flags') = 'array' THEN jsonb_array_length(f.telemetry->'review_flags') = 0 ELSE true END
++      FROM public.flights f WHERE f.id = p_flight), false)
++$$;
++
++CREATE OR REPLACE FUNCTION public.cr59_pirep_review_trigger() RETURNS trigger
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
++DECLARE fx public.flight_career_facts; o public.discord_feed_outbox; min_nm integer; min_vs integer; prev_type integer; prev_all integer;
++BEGIN
++  SELECT * INTO fx FROM public.flight_career_facts WHERE flight_id = NEW.flight_id;
++  IF NOT FOUND OR fx.completed_at < now() - interval '24 hours' OR NOT public.discord_feed_flight_ok(NEW.flight_id) THEN RETURN NULL; END IF;
++
++  UPDATE public.discord_feed_outbox SET status = 'PENDING', reason = NULL, not_before = now(), attempts = 0, request_id = NULL
++   WHERE status = 'DROPPED' AND reason = 'FLIGHT_INVALID'
++     AND (dedup_key = 'flight:' || NEW.flight_id
++          OR (kind = 'AIRLINE_DEBUT' AND dedup_key = 'debut:' || fx.company_id AND payload->>'flight_id' = NEW.flight_id::text));
++
++  SELECT * INTO o FROM public.discord_feed_outbox WHERE dedup_key = 'record:' || NEW.flight_id AND status = 'DROPPED' AND reason = 'FLIGHT_INVALID';
++  IF FOUND THEN
++    min_nm := coalesce((public.discord_feed_cfg('record_min_nm'))::text::integer, 20);
++    min_vs := coalesce((public.discord_feed_cfg('record_min_vs'))::text::integer, 5);
++    SELECT min(x.landing_vs_abs) INTO prev_type FROM public.flight_career_facts x
++     WHERE x.is_acars AND x.landing_vs_abs IS NOT NULL AND x.aircraft_type_id IS NOT DISTINCT FROM fx.aircraft_type_id
++       AND x.landing_vs_abs >= min_vs AND x.distance_nm >= min_nm AND x.flight_id <> fx.flight_id;
++    SELECT min(x.landing_vs_abs) INTO prev_all FROM public.flight_career_facts x
++     WHERE x.is_acars AND x.landing_vs_abs IS NOT NULL AND x.landing_vs_abs >= min_vs AND x.distance_nm >= min_nm AND x.flight_id <> fx.flight_id;
++    IF prev_type IS NULL OR fx.landing_vs_abs < prev_type THEN
++      UPDATE public.discord_feed_outbox SET status = 'PENDING', reason = NULL, not_before = now(), attempts = 0, request_id = NULL,
++             payload = payload || jsonb_build_object('prev_type', prev_type, 'prev_all', prev_all,
++                                                     'global', (prev_all IS NULL OR fx.landing_vs_abs < prev_all))
++       WHERE id = o.id;
++    END IF;
++  END IF;
++  RETURN NULL;
++EXCEPTION WHEN OTHERS THEN
++  RAISE WARNING 'cr59_pirep_review_trigger(%) failed: %', NEW.flight_id, SQLERRM; RETURN NULL;
++END $$;
++DROP TRIGGER IF EXISTS cr59_feed_pirep_review ON public.pirep_reviews;
++CREATE TRIGGER cr59_feed_pirep_review AFTER UPDATE OF state ON public.pirep_reviews
++  FOR EACH ROW WHEN (NEW.state IN ('DISMISSED','OVERRIDDEN') AND OLD.state IS DISTINCT FROM NEW.state)
++  EXECUTE FUNCTION public.cr59_pirep_review_trigger();
++
++REVOKE ALL ON FUNCTION public.discord_feed_flight_ok(uuid) FROM PUBLIC, anon, authenticated;
++REVOKE ALL ON FUNCTION public.cr59_pirep_review_trigger() FROM PUBLIC, anon, authenticated;
++
++COMMIT;
+diff --git a/roadmap.md b/roadmap.md
+index 3f8f405..82c21ea 100644
+--- a/roadmap.md
++++ b/roadmap.md
+@@ -563,7 +563,9 @@
+ - [x] Discord channels (read-only for @everyone) + Vault secrets `discord_feed_webhook_world` / `discord_feed_webhook_airlines` on PROD.
+ - [x] 0144 on PROD + `discord_feed_test` on both channels, frontend pushed (2026-12-12, Maciek: webhooks and /profile switch work).
+ - [x] CR-59b `docs/sql/0145_cr59b_discord_flights_logbook.sql` (manual, replayable; requires 0144): `#flights-logbook` (Vault `discord_feed_webhook_logbook`) — one post per settled flight (callsign/airline, aircraft, route, NM, block time, arrival, touchdown fpm + grade; HARD without fpm by `flight_hide_hard_landing`), 30 min delay + re-verification, outside the D8 cap; render shared with 0144 (0144 in repo carries the FLIGHT branch, so replay order does not matter). Local: 101/101 incl. PROD order 0144 → 0145 ×3 → 0144 replay.
+-- [ ] 0145 on PROD + `discord_feed_test('logbook')`; after 2 weeks review volume (step 2: Airlift milestones tuning, FLEET_DELIVERY).
++- [ ] 0145 on PROD (webhook test passed 2026-12-12, but `FLIGHT` hook not installed yet: FJO300C had no logbook entry) + one-time enqueue of FJO300C.
++- [x] CR-59c `docs/sql/0148_cr59c_feed_pirep_review.sql` (manual, replayable; requires 0144/0145/0146): `discord_feed_flight_ok` accepts `review.state = OVERRIDDEN` (Override & Settle keeps `cancellation_reason`; NLR162 would have been dropped), same definition in 0144; AFTER UPDATE OF state on `pirep_reviews` → DISMISSED / OVERRIDDEN revive FLIGHT_INVALID entries of that flight (< 24 h): logbook + debut, record only if still best on type; CLAWED_BACK / CONFIRMED stay out. Local: 13/13 (real admin DISMISS, record beaten, clawback, 24 h, override) + CR-59 suite 101/101.
++- [ ] 0148 on PROD; after 2 weeks review volume (step 2: FLEET_DELIVERY).
+ 
+ ## CR-60 — Optimistic PIREP settlement + PIREP audit in Admin
+ - [x] Trigger (2026-12-12): NLR162 (CCZ2 → CYHO, resumed after `gps_reconnect_at`) cancelled at PIREP for `IMPLAUSIBLE_LOW_FUEL_BURN`; the gateway answered HTTP 200 with `{ok:false,status:'CANCELLED'}` and ACARS 1.3.1 logged `[PIREP OK] Flight settled`.
