@@ -28,6 +28,7 @@
 --   DROP TRIGGER IF EXISTS cr59_feed_airlift_ins ON public.crisis_airlifts; DROP TRIGGER IF EXISTS cr59_feed_airlift_upd ON public.crisis_airlifts;
 --   DROP TRIGGER IF EXISTS cr59_feed_fbo ON public.company_fobs; DROP TRIGGER IF EXISTS cr59_feed_hq ON public.companies;
 --   DROP TRIGGER IF EXISTS cr59_feed_hiring ON public.companies;
+--   (0145: DROP TRIGGER IF EXISTS cr59_feed_flight ON public.flight_career_facts;)
 --   (tabele discord_feed_outbox / discord_feed_config i kolumna profiles.discord_feed_opt_out mogą zostać)
 
 BEGIN;
@@ -85,7 +86,7 @@ $$;
 CREATE TABLE IF NOT EXISTS public.discord_feed_outbox (
   id           bigserial PRIMARY KEY,
   kind         text NOT NULL CHECK (kind IN ('CRISIS_NEW','AIRLIFT_OPEN','AIRLIFT_MILESTONE','AIRLIFT_DONE','AIRLINE_DEBUT',
-                                             'FBO_OPEN','HQ_MOVE','HIRING','LANDING_RECORD','DIGEST','FLEET_DELIVERY','TEST')),
+                                             'FBO_OPEN','HQ_MOVE','HIRING','LANDING_RECORD','DIGEST','FLEET_DELIVERY','TEST','FLIGHT')),
   channel      text NOT NULL CHECK (channel IN ('world','airlines','logbook')),
   dedup_key    text NOT NULL UNIQUE,
   company_id   uuid,                       -- do capu D8 (NULL = wpis świata / digest, bez capu)
@@ -483,6 +484,21 @@ BEGIN
          CASE WHEN r.payload->>'prev_type' IS NOT NULL THEN 'Previous best on type: ' || (r.payload->>'prev_type') || ' fpm'
               ELSE 'First record on this type' END),
       'color', 13938487);
+
+  ELSIF r.kind = 'FLIGHT' THEN                -- CR-59b (0145): #logbook, każdy rozliczony lot
+    SELECT * INTO fx FROM public.flight_career_facts WHERE flight_id = r.ref_id;
+    IF NOT FOUND OR NOT public.discord_feed_flight_ok(fx.flight_id) THEN drop_reason := 'FLIGHT_INVALID'; RETURN; END IF;
+    embed := jsonb_build_object(
+      'title', left(coalesce(public.discord_escape(fx.flight_number, 10) || ' · ', '') || public.discord_escape(fx.origin_icao, 8) || ' → '
+                    || public.discord_escape(fx.dest_icao, 8), 250),
+      'description', concat_ws(E'\n', public.discord_feed_who(fx.operator_id, fx.company_id),
+         public.discord_feed_type_label(fx.aircraft_type_id) || ' · ' || fx.distance_nm || ' NM · '
+           || (fx.minutes / 60) || 'h ' || lpad((fx.minutes % 60)::text, 2, '0') || 'm',
+         'Arrived at ' || public.discord_feed_airport_label(fx.dest_icao),
+         CASE WHEN fx.landing_vs_abs IS NOT NULL
+               AND NOT (fx.landing_grade = 'HARD' AND coalesce((public.discord_feed_cfg('flight_hide_hard_landing'))::text, 'true') = 'true')
+              THEN 'Touchdown: ' || fx.landing_vs_abs || ' fpm' || coalesce(' · ' || initcap(lower(fx.landing_grade)), '') END),
+      'color', CASE fx.landing_grade WHEN 'BUTTER' THEN 13938487 WHEN 'SMOOTH' THEN 3394662 WHEN 'NORMAL' THEN 4099806 ELSE 9147813 END);
 
   ELSIF r.kind = 'DIGEST' THEN
     t0 := (r.payload->>'from')::timestamptz; t1 := (r.payload->>'to')::timestamptz;
