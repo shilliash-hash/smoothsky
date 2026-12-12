@@ -100,6 +100,7 @@ export const isMaintenanceKey = (key: string) => key in maintenanceTierFields ||
 export const reputationSwitches: Record<string, string> = {
   reputation_enabled: "Reputation system (quotes + rating updates)",
   reputation_freelancer_enabled: "Freelancer / roster pilots of other accounts affect the airline rating",
+  reputation_mission_short_exempt: "Missions (board, Local Ops, Crisis, Relay) may raise the rating even when shorter than the minimum",
 };
 export const reputationFields: Record<string, { label: string; min: number; max: number; step: number; integer?: boolean }> = {
   reputation_alpha: { label: "Rating step per flight (EWMA α)", min: 0.005, max: 0.5, step: 0.005 },
