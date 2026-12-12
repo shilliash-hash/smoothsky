@@ -5,7 +5,7 @@ export type AnchorRow = DiagramAnchor & { name?: string | null; elevation_ft?: n
 export type BakeDeps = {
   anchor: (icao: string) => Promise<AnchorRow | null>;
   /** Must throw on any transport / quota / timeout problem (the caller then answers 502 and does NOT store anything). */
-  overpass: (query: string) => Promise<OverpassElement[]>;
+  overpass: (query: string, at: { lat: number; lon: number }) => Promise<OverpassElement[]>;
   now?: () => Date;
   /** Server-side Overpass is paused/disabled (blocked Cloudflare IPs): answer 502 + anchor at once so the browser can bake. */
   skipOverpass?: boolean;
@@ -30,10 +30,10 @@ export async function bakeDiagram(deps: BakeDeps, rawIcao: string): Promise<Bake
   if (deps.skipOverpass) return { status: 502, body: { error: "OpenStreetMap data temporarily unavailable", detail: "server-side Overpass paused", anchor: hint }, cacheSeconds: 120, persist: false };
   try {
     // 1) bounding box around the catalogue position: one cheap indexed query
-    const radius = aroundRadiusM(anchor.longest_runway_ft);
-    let d = normalizeOverpass(await deps.overpass(overpassBboxQuery(anchor.lat, anchor.lon, radius)), anchor, today);
+    const radius = aroundRadiusM(anchor.longest_runway_ft), at = { lat: anchor.lat, lon: anchor.lon };
+    let d = normalizeOverpass(await deps.overpass(overpassBboxQuery(anchor.lat, anchor.lon, radius), at), anchor, today);
     if (d.rwy.length === 0) { // 2) nothing found: one retry with a box twice as wide (catalogue position off the runway)
-      const wider = normalizeOverpass(await deps.overpass(overpassBboxQuery(anchor.lat, anchor.lon, radius * 2)), anchor, today);
+      const wider = normalizeOverpass(await deps.overpass(overpassBboxQuery(anchor.lat, anchor.lon, radius * 2), at), anchor, today);
       if (wider.rwy.length > 0 || d.src === "empty") d = wider;
     }
     return { status: 200, body: d, cacheSeconds: d.src === "osm" ? 90 * DAY : 30 * DAY, persist: true };

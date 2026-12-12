@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Info } from "lucide-react";
 import { AirportDiagram } from "@/components/game/AirportDiagram";
 import { mergeRunways } from "@/lib/airport-diagram-geo";
-import { airportDiagramQuery, runwayTitle, schematicDiagram, type DiagramAirport } from "@/lib/airport-diagram";
+import { airportDiagramQuery, diagramFailureText, requestDiagramRetry, runwayTitle, schematicDiagram, type DiagramAirport } from "@/lib/airport-diagram";
 import { airportTrafficQuery, shareRows } from "@/lib/airport-traffic";
 
 const SHADES = ["#d1fae5", "#a7f3d0", "#6ee7b7", "#34d399", "#10b981"], OTHER = "#27403a";
@@ -40,7 +40,7 @@ export function AirportPanel({ airport, icao, baseType, isHq = false, embedded =
       <div className="flex min-w-0 flex-col">
         <div className="grid grid-cols-2 gap-5">{stat("Taxiways", real ? d.n.twy : "—")}{stat("Gates", real ? d.n.gate : "—")}{stat("Stands", real ? d.n.stand : "—")}{stat("Elev", airport?.elevation_ft != null ? `${Math.round(airport.elevation_ft)} FT` : "—")}</div>
         <ul className="mt-5 divide-y divide-border border-t border-border text-sm">{d.rwy.map((r, i) => <li key={i} className="flex items-center justify-between gap-3 py-2"><span className="readout text-primary">{real ? runwayTitle(r) : "RWY"}</span><span className="readout text-muted-foreground">{r.l} × {r.w} M{r.s ? ` · ${r.s}` : ""}</span></li>)}{d.rwy.length === 0 && <li className="py-2 text-xs text-muted-foreground">No runway data in the catalogue.</li>}</ul>
-        <p className="mt-auto pt-4 text-[11px] text-muted-foreground">{real ? <>Layout © OpenStreetMap contributors (ODbL){d.baked_at ? ` · baked ${d.baked_at}` : ""}</> : diagramQ.isPending ? "Loading airport layout…" : "Schematic runway from the airport catalogue — no detailed layout is mapped for this airfield yet."}</p>
+        <p className="mt-auto pt-4 text-[11px] text-muted-foreground">{real ? <>Layout © OpenStreetMap contributors (ODbL){d.baked_at ? ` · baked ${d.baked_at}` : ""}</> : diagramQ.isError ? <span role="status" className="text-amber" title={diagramQ.error instanceof Error ? diagramQ.error.message : undefined}>{diagramFailureText(diagramQ.error)} Showing the catalogue runway. <button type="button" className="underline underline-offset-2 hover:text-foreground disabled:opacity-50" disabled={diagramQ.isFetching} onClick={() => { requestDiagramRetry(icao); void diagramQ.refetch(); }}>{diagramQ.isFetching ? "Retrying…" : "Retry"}</button></span> : diagramQ.isPending ? "Loading airport layout… (a new airport is fetched from OpenStreetMap once and can take up to a minute)" : "Schematic runway from the airport catalogue — no detailed layout is mapped for this airfield yet."}</p>
       </div>
     </div>
     <div className="mt-5 border-t border-border pt-3">

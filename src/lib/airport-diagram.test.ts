@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { vi } from "vitest";
-import { BROWSER_OVERPASS_URLS, ClientBakeNeeded, DIAGRAM_TTL, bakeInBrowser, clientAssistedBake, diagramView, fetchDiagram, isDiagram, niceScale, readCachedDiagram, runwayTitle, schematicDiagram, uploadDiagram, writeCachedDiagram, type StorageLike } from "./airport-diagram";
+import { ClientBakeNeeded, DIAGRAM_TTL, bakeInBrowser, clientAssistedBake, diagramFailureText, diagramView, fetchDiagram, isDiagram, niceScale, readCachedDiagram, runwayTitle, schematicDiagram, uploadDiagram, writeCachedDiagram, type StorageLike } from "./airport-diagram";
+import { mirrorsFor } from "./overpass-mirrors";
 import type { Diagram } from "./airport-diagram-geo";
 
 const mem = (): StorageLike & { data: Map<string, string> } => { const data = new Map<string, string>(); return { data, getItem: k => data.get(k) ?? null, setItem: (k, v) => { data.set(k, v); }, removeItem: k => { data.delete(k); } }; };
@@ -73,6 +74,7 @@ describe("client-assisted bake", () => {
   const k = Math.cos((63.457 * Math.PI) / 180) * 111_320;
   const elements = [{ type: "way", tags: { aeroway: "runway", ref: "09/27" }, geometry: [{ lat: 63.457, lon: 10.924 - 1375 / k }, { lat: 63.457, lon: 10.924 + 1375 / k }] }];
   const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  const MIRRORS = mirrorsFor(anchor.lat, anchor.lon).map(m => m.url); // Norway: Europe extract first, then the three global instances
 
   it("fetchDiagram turns a 502 with an anchor into ClientBakeNeeded, other failures stay plain errors", async () => {
     const f = vi.fn(async () => ok({ error: "x", detail: "403", anchor }, 502)) as unknown as typeof fetch;
@@ -85,26 +87,33 @@ describe("client-assisted bake", () => {
     const urls: string[] = [];
     const f = (async (url: string, init: RequestInit) => { urls.push(url); expect(decodeURIComponent(String(init.body))).toContain("[timeout:12][bbox:"); return urls.length === 1 ? ok({}, 429) : ok({ elements }); }) as unknown as typeof fetch;
     const d = await bakeInBrowser("enva", anchor, f);
-    expect(urls).toEqual(BROWSER_OVERPASS_URLS.slice(0, 2)); // stops at the first instance that answers
+    expect(urls).toEqual(MIRRORS.slice(0, 2)); // stops at the first instance that answers
     expect(d).toMatchObject({ icao: "ENVA", src: "osm", rwy: [{ ends: ["09", "27"], l: 2750 }] });
   });
   it("retries with a wider box, and returns null when OSM has no runway at all", async () => {
     const queries: string[] = [];
-    const f = (async (_u: string, init: RequestInit) => { queries.push(decodeURIComponent(String(init.body))); return ok({ elements: queries.length === 2 ? elements : [] }); }) as unknown as typeof fetch;
+    const f = (async (_u: string, init: RequestInit) => { const q = decodeURIComponent(String(init.body)); queries.push(q); return ok({ elements: q === queries[0] ? [] : elements }); }) as unknown as typeof fetch;
     expect(await bakeInBrowser("ENVA", anchor, f)).not.toBeNull();
-    expect(queries[1]).toContain("[bbox:"); expect(queries[1]).not.toBe(queries[0]);
-    expect(await bakeInBrowser("ENVA", anchor, (async () => ok({ elements: [] })) as typeof fetch)).toBeNull();
+    const distinct = [...new Set(queries)];
+    expect(distinct).toHaveLength(2); expect(distinct[1]).toContain("[bbox:");
+    expect(await bakeInBrowser("ENVA", anchor, (async () => ok({ elements: [] })) as typeof fetch)).toBeNull(); // global instances agree: nothing mapped
     await expect(bakeInBrowser("ENVA", anchor, (async () => ok({}, 403)) as typeof fetch)).rejects.toThrow("HTTP 403");
+  });
+  it("an empty answer from a continent extract is never taken for 'OSM has nothing here'", async () => {
+    const f = (async (url: string) => (url.includes("dresel") ? ok({ elements: [] }) : ok({}, 504))) as unknown as typeof fetch;
+    await expect(bakeInBrowser("ENVA", anchor, f)).rejects.toThrow(/nothing in this continent extract.*HTTP 504/);
+    const g = (async (url: string) => (url.includes("dresel") ? ok({ elements: [] }) : ok({ elements }))) as unknown as typeof fetch;
+    expect(await bakeInBrowser("ENVA", anchor, g)).toMatchObject({ src: "osm" }); // the next mirror decides
   });
   it("a 504, a network error or a timeout on one instance never stops the fallback chain", async () => {
     const seen: string[] = [];
     const f = (async (url: string) => { seen.push(url); if (seen.length === 1) return ok({}, 504); if (seen.length === 2) throw new DOMException("timed out", "TimeoutError"); return ok({ elements }); }) as unknown as typeof fetch;
     expect(await bakeInBrowser("ENVA", anchor, f)).toMatchObject({ src: "osm" });
-    expect(seen).toEqual(BROWSER_OVERPASS_URLS);
+    expect(seen).toEqual(MIRRORS.slice(0, 3));
     const signals: AbortSignal[] = [];
     const g = (async (_u: string, init: RequestInit) => { signals.push(init.signal as AbortSignal); return ok({}, 504); }) as unknown as typeof fetch;
-    await expect(bakeInBrowser("ENVA", anchor, g)).rejects.toThrow(/HTTP 504.*HTTP 504.*HTTP 504/);
-    expect(new Set(signals).size).toBe(3); // independent timeout per instance, none shared
+    await expect(bakeInBrowser("ENVA", anchor, g)).rejects.toThrow(/HTTP 504.*HTTP 504.*HTTP 504.*HTTP 504/);
+    expect(new Set(signals).size).toBe(MIRRORS.length); // independent timeout per instance, none shared
   });
   it("uploads with the user's token and accepts only a valid diagram back", async () => {
     const f = vi.fn(async (_u: string, init: RequestInit) => { expect((init.headers as Record<string, string>)["authorization"]).toBe("Bearer tok"); return ok({ ok: true, diagram: osm("ENVA") }, 201); }) as unknown as typeof fetch;
@@ -121,7 +130,7 @@ describe("client-assisted bake", () => {
     expect(calls.filter(c => c.includes("overpass"))).toHaveLength(1);
     expect(calls.filter(c => c.startsWith("POST /api/"))).toHaveLength(1);
   });
-  it("does not upload when signed out, and pauses 30 minutes after a failed bake", async () => {
+  it("does not upload when signed out, pauses 3 minutes after a failed bake, and Retry (force) ignores the pause", async () => {
     const calls: string[] = [], storage = mem();
     const ok1 = (async (url: string) => { calls.push(url); return ok({ elements }); }) as unknown as typeof fetch;
     await clientAssistedBake("ENGM", anchor, { fetchImpl: ok1, getToken: async () => null, storage });
@@ -131,6 +140,21 @@ describe("client-assisted bake", () => {
     const again = vi.fn();
     await expect(clientAssistedBake("ENBR", anchor, { fetchImpl: again as unknown as typeof fetch, storage, now: T + 60_000 })).rejects.toThrow("paused");
     expect(again).not.toHaveBeenCalled();
-    await expect(clientAssistedBake("ENBR", anchor, { fetchImpl: ok1, getToken: async () => null, storage, now: T + 31 * 60_000 })).resolves.toMatchObject({ src: "osm" });
+    await expect(clientAssistedBake("ENBR", anchor, { fetchImpl: ok1, getToken: async () => null, storage, now: T + 60_000, force: true })).resolves.toMatchObject({ src: "osm" });
+    await expect(clientAssistedBake("ENBR", anchor, { fetchImpl: ok1, getToken: async () => null, storage, now: T + 4 * 60_000 })).resolves.toMatchObject({ src: "osm" });
+  });
+});
+
+describe("Retry and failure text", () => {
+  it("fetchDiagram asks the Worker to skip its cached failure only on Retry", async () => {
+    const urls: string[] = [];
+    const f = (async (u: string) => { urls.push(u); return new Response(JSON.stringify(osm("ENVA"))); }) as unknown as typeof fetch;
+    await fetchDiagram("enva", f); await fetchDiagram("enva", f, { retry: true });
+    expect(urls).toEqual(["/api/public/airport-diagram/ENVA", "/api/public/airport-diagram/ENVA?retry=1"]);
+  });
+  it("turns technical errors into one readable sentence", () => {
+    expect(diagramFailureText(new Error("overpass.private.coffee: HTTP 200 but not JSON | maps.vk.com: HTTP 504"))).toMatch(/not answering/);
+    expect(diagramFailureText(new Error("Airport diagram bake paused after a recent failure"))).toMatch(/press Retry/);
+    expect(diagramFailureText(new Error("No runway data in OpenStreetMap for this airport"))).toMatch(/no runway data/);
   });
 });

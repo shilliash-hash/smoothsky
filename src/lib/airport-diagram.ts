@@ -2,6 +2,7 @@
 // No polling: the diagram is immutable once baked (staleTime Infinity) and read from localStorage before any network call.
 import { queryOptions } from "@tanstack/react-query";
 import { parseOverpassReply } from "./overpass-reply";
+import { mirrorsFor, queryMirrors } from "./overpass-mirrors";
 import { FT_TO_M, normalizeOverpass, overpassBboxQuery, type Diagram, type OverpassElement } from "./airport-diagram-geo";
 export type { Diagram, DiagramRunway, DiagramTaxiway } from "./airport-diagram-geo";
 
@@ -82,8 +83,9 @@ export class ClientBakeNeeded extends Error {
 }
 const isAnchor = (a: unknown): a is ClientBakeAnchor => { const x = a as ClientBakeAnchor | null; return Boolean(x && typeof x === "object" && Number.isFinite(x.lat) && Number.isFinite(x.lon) && Number.isFinite(x.radius_m) && Math.abs(x.lat) <= 90 && Math.abs(x.lon) <= 180); };
 
-export async function fetchDiagram(icao: string, fetchImpl: typeof fetch = fetch): Promise<Diagram> {
-  const res = await fetchImpl(`/api/public/airport-diagram/${encodeURIComponent(icao.toUpperCase())}`, { headers: { accept: "application/json" } });
+/** `retry` = the player pressed "Retry": the Worker skips its cached failure and its pause (rate limited on the server). */
+export async function fetchDiagram(icao: string, fetchImpl: typeof fetch = fetch, opts: { retry?: boolean } = {}): Promise<Diagram> {
+  const res = await fetchImpl(`/api/public/airport-diagram/${encodeURIComponent(icao.toUpperCase())}${opts.retry ? "?retry=1" : ""}`, { headers: { accept: "application/json" } });
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { anchor?: unknown; detail?: string } | null;
     if (res.status === 502 && body && isAnchor(body.anchor)) throw new ClientBakeNeeded(body.anchor, body.detail);
@@ -94,24 +96,19 @@ export async function fetchDiagram(icao: string, fetchImpl: typeof fetch = fetch
   return d;
 }
 
-/** Public Overpass instances that answer browsers (CORS). Requests come from the player's own IP, not from Cloudflare. */
-export const BROWSER_OVERPASS_URLS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
-/** Every instance gets its own timeout signal; any failure (HTTP 429/504, network error, abort) simply moves on to the next instance. */
-async function overpassFromBrowser(query: string, fetchImpl: typeof fetch): Promise<OverpassElement[]> {
-  const failures: string[] = [];
-  for (const url of BROWSER_OVERPASS_URLS) {
-    try {
-      const res = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `data=${encodeURIComponent(query)}`, signal: AbortSignal.timeout(18_000) });
-      return parseOverpassReply(res.status, await res.text());
-    } catch (e) { failures.push(`${new URL(url).host}: ${e instanceof Error ? e.message : String(e)}`); }
-  }
-  throw new Error(failures.join(" | "));
+/** Asks the same mirrors as the Worker (continent extract first, then global instances); every one gets its own 15 s timeout signal.
+ *  Requests come from the player's own IP, not from Cloudflare. A mirror that is down, blocks CORS or times out simply hands over to the next one. */
+async function overpassFromBrowser(query: string, anchor: ClientBakeAnchor, fetchImpl: typeof fetch): Promise<OverpassElement[]> {
+  return queryMirrors(mirrorsFor(anchor.lat, anchor.lon), async (url) => {
+    const res = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `data=${encodeURIComponent(query)}`, signal: AbortSignal.timeout(15_000) });
+    return parseOverpassReply(res.status, await res.text());
+  });
 }
 /** Runs the Overpass query in the browser and converts it with the same normalizer the Worker uses. Null when OSM has no runway here. */
 export async function bakeInBrowser(icao: string, anchor: ClientBakeAnchor, fetchImpl: typeof fetch = fetch): Promise<Diagram | null> {
   const base = { icao: icao.toUpperCase(), lat: anchor.lat, lon: anchor.lon, size: anchor.size ?? null, longest_runway_ft: anchor.longest_runway_ft ?? null };
-  let d = normalizeOverpass(await overpassFromBrowser(overpassBboxQuery(anchor.lat, anchor.lon, anchor.radius_m), fetchImpl), base);
-  if (d.rwy.length === 0) d = normalizeOverpass(await overpassFromBrowser(overpassBboxQuery(anchor.lat, anchor.lon, anchor.radius_m * 2), fetchImpl), base);
+  let d = normalizeOverpass(await overpassFromBrowser(overpassBboxQuery(anchor.lat, anchor.lon, anchor.radius_m), anchor, fetchImpl), base);
+  if (d.rwy.length === 0) d = normalizeOverpass(await overpassFromBrowser(overpassBboxQuery(anchor.lat, anchor.lon, anchor.radius_m * 2), anchor, fetchImpl), base);
   return d.rwy.length > 0 ? d : null;
 }
 /** Hands the baked diagram to the Worker (stored once in R2 for every later player). Resolves to the diagram the server holds, or null when it did not accept. */
@@ -122,15 +119,15 @@ export async function uploadDiagram(icao: string, diagram: Diagram, token: strin
   return body && isDiagram(body.diagram) ? body.diagram : null;
 }
 
-const CB_LOCK = `${PREFIX}cb:`, CB_BACKOFF = 30 * 60_000;
+const CB_LOCK = `${PREFIX}cb:`, CB_BACKOFF = 3 * 60_000;
 const baking = new Map<string, Promise<Diagram>>();
-/** One bake per airport per tab, and at most one attempt per 30 minutes after a failure (no hammering of Overpass). */
-export function clientAssistedBake(icao: string, anchor: ClientBakeAnchor, opts: { fetchImpl?: typeof fetch; getToken?: () => Promise<string | null>; storage?: StorageLike | null; now?: number } = {}): Promise<Diagram> {
+/** One bake per airport per tab, and at most one attempt per 3 minutes after a failure (no hammering of Overpass); `force` (the Retry button) ignores that pause. */
+export function clientAssistedBake(icao: string, anchor: ClientBakeAnchor, opts: { fetchImpl?: typeof fetch; getToken?: () => Promise<string | null>; storage?: StorageLike | null; now?: number; force?: boolean } = {}): Promise<Diagram> {
   const code = icao.toUpperCase(), storage = opts.storage === undefined ? browserStorage() : opts.storage, now = opts.now ?? Date.now(), fetchImpl = opts.fetchImpl ?? fetch;
   const running = baking.get(code);
   if (running) return running;
   const last = Number(storage?.getItem(CB_LOCK + code) ?? 0);
-  if (last && now - last < CB_BACKOFF) return Promise.reject(new Error("Airport diagram bake paused after a recent failure"));
+  if (!opts.force && last && now - last < CB_BACKOFF) return Promise.reject(new Error("Airport diagram bake paused after a recent failure"));
   const job = (async () => {
     try {
       const diagram = await bakeInBrowser(code, anchor, fetchImpl);
@@ -148,15 +145,27 @@ async function defaultToken(): Promise<string | null> {
   return (await supabase.auth.getSession()).data.session?.access_token ?? null;
 }
 
+/** Icaos for which the player pressed "Retry": the next query run asks the Worker with ?retry=1 and ignores the browser's own pause. */
+const forceRetry = new Set<string>();
+export const requestDiagramRetry = (icao: string): void => { forceRetry.add(icao.toUpperCase()); };
+/** Short, player-facing reason (the long per-mirror detail stays in the error for the console / tooltip). */
+export const diagramFailureText = (e: unknown): string => {
+  const m = e instanceof Error ? e.message : "";
+  if (/paused after a recent failure/i.test(m)) return "The last attempt failed a moment ago — press Retry.";
+  if (/No runway data in OpenStreetMap/i.test(m)) return "OpenStreetMap has no runway data for this airfield.";
+  return "OpenStreetMap servers are not answering right now.";
+};
+
 export const airportDiagramQuery = (icao: string) => queryOptions({
   queryKey: ["airport-diagram", icao.toUpperCase(), 1],
   staleTime: Infinity, gcTime: DAY, retry: false, refetchInterval: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
   queryFn: async () => {
     const cached = readCachedDiagram(icao);
     if (cached) return cached;
+    const retry = forceRetry.delete(icao.toUpperCase());
     let d: Diagram;
-    try { d = await fetchDiagram(icao); }
-    catch (e) { if (!(e instanceof ClientBakeNeeded)) throw e; d = await clientAssistedBake(icao, e.anchor); }
+    try { d = await fetchDiagram(icao, fetch, { retry }); }
+    catch (e) { if (!(e instanceof ClientBakeNeeded)) throw e; d = await clientAssistedBake(icao, e.anchor, { force: retry }); }
     writeCachedDiagram(icao, d);
     return d;
   },

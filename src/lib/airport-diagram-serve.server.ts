@@ -5,14 +5,17 @@ import { bakeDiagram, ICAO_RE, type AnchorRow, type BakeResult } from "./airport
 import { MAX_DIAGRAM_BYTES } from "./airport-diagram-validate";
 import type { OverpassElement } from "./airport-diagram-geo";
 import { parseOverpassReply } from "./overpass-reply";
+import { mirrorsFor, queryMirrors } from "./overpass-mirrors";
 
 type R2Like = { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, o?: { httpMetadata?: { contentType?: string } }): Promise<unknown> };
 type CacheLike = { match(r: Request): Promise<Response | undefined>; put(r: Request, res: Response): Promise<void>; delete?(r: Request): Promise<boolean> };
-const DEFAULT_OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
 const USER_AGENT = "SmoothSky/1.0 (https://smoothsky.shilliash.workers.dev)";
 const inflight = new Map<string, Promise<BakeResult>>();
-/** After a failed server-side Overpass bake we stop asking for 15 min and let browsers bake (Cloudflare egress IPs are often blocked). */
+/** After a failed server-side Overpass bake we stop asking for 3 min and let browsers bake (Cloudflare egress IPs are often blocked). */
+const PAUSE_MS = 3 * 60_000;
 let pausedUntil = 0;
+/** "Retry" (?retry=1) skips the edge cache and the pause, but at most once per airport per 15 s so it cannot be used to hammer Overpass. */
+const lastRetry = new Map<string, number>();
 
 async function workerEnv(): Promise<Record<string, unknown>> {
   try { const spec = "cloudflare:workers"; const mod = await import(/* @vite-ignore */ spec) as { env?: Record<string, unknown> }; return mod.env ?? {}; } catch { return {}; }
@@ -26,19 +29,14 @@ async function anchorFromCatalogue(icao: string): Promise<AnchorRow | null> {
   if (!res.ok) throw new Error(`anchor rpc ${res.status}`);
   return (await res.json()) as AnchorRow | null;
 }
-/** Tries each instance in order (15 s server-side budget in the query, 18 s on the wire). Throws one error that names every instance and why it failed. */
-async function overpassRequest(query: string): Promise<OverpassElement[]> {
-  const urls = (process.env["OVERPASS_URLS"] ?? "").split(",").map(u => u.trim()).filter(u => u.startsWith("https://"));
-  const failures: string[] = [];
-  for (const url of urls.length ? urls : DEFAULT_OVERPASS) {
-    const host = new URL(url).host;
-    try {
-      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": USER_AGENT }, body: `data=${encodeURIComponent(query)}`, signal: AbortSignal.timeout(18_000) });
+/** Asks the mirrors for this airport in order (continent extract first, then the global instances; 15 s each). One error names every mirror and why it failed. */
+async function overpassRequest(query: string, at: { lat: number; lon: number }): Promise<OverpassElement[]> {
+  try {
+    return await queryMirrors(mirrorsFor(at.lat, at.lon, process.env["OVERPASS_URLS"]), async (url) => {
+      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": USER_AGENT }, body: `data=${encodeURIComponent(query)}`, signal: AbortSignal.timeout(15_000) });
       return parseOverpassReply(res.status, await res.text());
-    } catch (e) { failures.push(`${host}: ${e instanceof Error ? e.message : String(e)}`); }
-  }
-  console.error("airport-diagram overpass failed", failures.join(" | "));
-  throw new Error(failures.join(" | "));
+    });
+  } catch (e) { console.error("airport-diagram overpass failed", e instanceof Error ? e.message : String(e)); throw e; }
 }
 
 const headers = (cacheSeconds: number, source: string, ok = true) => ({ "content-type": "application/json; charset=utf-8", "cache-control": `public, max-age=${ok ? Math.min(cacheSeconds, 86_400) : 0}, s-maxage=${cacheSeconds}`, "x-diagram-source": source });
@@ -47,7 +45,9 @@ export async function serveAirportDiagram(request: Request, rawIcao: string): Pr
   const icao = rawIcao.trim().toUpperCase();
   if (!ICAO_RE.test(icao)) return Response.json({ error: "invalid airport code" }, { status: 400 });
   const cache = edgeCache(), cacheKey = new Request(`${new URL(request.url).origin}/api/public/airport-diagram/${icao}`);
-  const hit = await cache?.match(cacheKey).catch(() => undefined);
+  const wantsRetry = new URL(request.url).searchParams.get("retry") === "1" && Date.now() - (lastRetry.get(icao) ?? 0) > 15_000;
+  if (wantsRetry) lastRetry.set(icao, Date.now());
+  const hit = wantsRetry ? undefined : await cache?.match(cacheKey).catch(() => undefined);
   if (hit) return hit;
   const env = await workerEnv(), bucket = (env["AIRPORT_DIAGRAMS"] ?? null) as R2Like | null, r2Key = `diagrams/v1/${icao}.json`;
   if (bucket) {
@@ -65,16 +65,16 @@ export async function serveAirportDiagram(request: Request, rawIcao: string): Pr
   }
   let job = inflight.get(icao);
   if (!job) {
-    const skipOverpass = process.env["OVERPASS_SERVER_BAKE"] === "off" || Date.now() < pausedUntil;
+    const skipOverpass = process.env["OVERPASS_SERVER_BAKE"] === "off" || (!wantsRetry && Date.now() < pausedUntil);
     job = bakeDiagram({ anchor: anchorFromCatalogue, overpass: overpassRequest, skipOverpass }, icao).finally(() => inflight.delete(icao));
     inflight.set(icao, job);
   }
   const result = await job;
-  if (result.status === 502 && "anchor" in result.body && result.body.detail !== "server-side Overpass paused") pausedUntil = Date.now() + 15 * 60_000;
+  if (result.status === 502 && "anchor" in result.body && result.body.detail !== "server-side Overpass paused") pausedUntil = Date.now() + PAUSE_MS;
   const res = new Response(JSON.stringify(result.body), { status: result.status, headers: headers(result.cacheSeconds, result.status === 502 ? "client-bake" : "baked", result.status === 200) });
   if (result.persist && bucket) {
     const d = result.body as { src?: string };
-    await bucket.put(r2Key, JSON.stringify({ exp: d.src === "osm" ? undefined : Date.now() + 30 * 86_400_000, d: result.body }), { httpMetadata: { contentType: "application/json" } }).catch(() => undefined);
+    await bucket.put(r2Key, JSON.stringify({ exp: d.src === "osm" ? undefined : Date.now() + 30 * 86_400_000, d: result.body }), { httpMetadata: { contentType: "application/json" } }).catch((e) => { console.error("airport-diagram r2 put failed", icao, e instanceof Error ? e.message : String(e)); });
   }
   await cache?.put(cacheKey, res.clone()).catch(() => undefined);
   return res;
