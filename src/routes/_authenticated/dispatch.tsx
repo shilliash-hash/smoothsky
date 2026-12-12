@@ -72,6 +72,7 @@ import { VacationPanel } from '@/components/vacation/VacationPanel';
 import { dispatchActiveFlightQuery, type DispatchActiveFlight } from '@/lib/dispatch-gate-query';
 import { loadDispatchWithoutActiveFlight } from '@/lib/dispatch-gate';
 import { adhocAirportQuery, normalizeAdhocIcao, resolveSelectedDestination } from "@/lib/adhoc-destination";
+import { cancellationReasonLabel } from "@/lib/pirep-review";
 export const Route = createFileRoute("/_authenticated/dispatch")({
   validateSearch: (
     search: Record<string, unknown>,
@@ -890,6 +891,7 @@ function Dispatch() {
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {f.passengers} pax{Number((estimate as Quote | null)?.cargo_kg ?? 0) > 0 ? ` · ${(estimate as Quote).cargo_kg} kg cargo` : ""} · {f.status.replace("_", " ")}
+                    {f.status === "CANCELLED" && f.cancellation_reason && <span className="text-destructive"> · ACARS: {cancellationReasonLabel(f.cancellation_reason)}</span>}
                   </p>
                   {acars && active && (
                     <p className="readout mt-2 text-xs text-amber">

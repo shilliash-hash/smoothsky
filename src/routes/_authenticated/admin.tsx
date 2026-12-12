@@ -17,6 +17,7 @@ import { companyQuery } from "@/lib/game";
 import { formatCr } from "@/lib/rules";
 import { routeSaturationFields, specialMissionFields, isMaintenanceKey, maintenanceFields, freightMarketFields, isReputationKey, reputationFields, reputationSwitches, isSupplyKey, supplyFields, supplySwitches, type AircraftEdit } from "@/lib/admin-rules";
 import { SupplyWaveForecast, CrisisKindsEditor, CrisisImpactEvents } from "@/components/game/SupplyAdminPanel";
+import { AdminPirepReview } from "@/components/game/AdminPirepReview";
 import { recruitmentSettings } from "@/lib/recruitment-rules";
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { saveOperatingRules } from "@/lib/fleet.functions";
@@ -139,6 +140,7 @@ function Admin() {
           <TabsTrigger value="reputation">Reputation</TabsTrigger>
           <TabsTrigger value="supply">Demand wave</TabsTrigger>
           <TabsTrigger value="users">Users & companies</TabsTrigger>
+          <TabsTrigger value="pireps">PIREPs</TabsTrigger>
         </TabsList>
         <TabsContent value="economy" className="mt-6">
           <OperatingRulesEditor />
@@ -510,6 +512,10 @@ function Admin() {
               </div>
             </DialogContent>
           </Dialog>
+        </TabsContent>
+        <TabsContent value="pireps" className="mt-6">
+          {/* CR-60: mounted only while this tab is open — the queue is read on demand (docs/sql/0146). */}
+          <AdminPirepReview />
         </TabsContent>
       </Tabs>
     </AppShell>
