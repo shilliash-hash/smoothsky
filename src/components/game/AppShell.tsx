@@ -13,13 +13,14 @@ import { Logo } from "./Logo";
 import aurora from "@/assets/smoothsky-aurora-logo.png.asset.json";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SupporterBadge } from "./SupporterBadge";
+import { recruitmentDot } from "@/lib/recruitment";
 
 export function AppShell({
   children,
   company: suppliedCompany,
 }: {
   children: ReactNode;
-  company?: { icao_code: string; name: string; is_supporter?: boolean } | null;
+  company?: { icao_code: string; name: string; is_supporter?: boolean; recruit_pending?: number | null } | null;
 }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -32,6 +33,8 @@ export function AppShell({
   const [now, setNow] = useState(0);
   useEffect(() => { setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(t); }, []);
   const online = acarsOnline(pilot?.lastSeen, now);
+  // CR-58: columns already loaded by these two queries; no extra request and no polling.
+  const dot = recruitmentDot(pilot?.recruitUnseen, (company as { recruit_pending?: number | null } | null | undefined)?.recruit_pending);
   async function signOut() {
     await qc.cancelQueries();
     qc.clear();
@@ -121,6 +124,7 @@ export function AppShell({
             <Link to="/profile" title={`Pilot profile · ACARS ${online ? "online" : "offline"}`} className="readout flex items-center gap-1.5 rounded-sm border border-amber/40 px-2 py-0.5 text-xs text-amber hover:bg-amber/10" activeProps={{ className: "bg-amber/10" }}>
               <span aria-label={online ? "ACARS online" : "ACARS offline"} className={`h-2 w-2 rounded-full ${online ? "animate-pulse bg-primary" : "bg-muted-foreground/50"}`} />
               {company?.icao_code ?? "PROFILE"}
+              {dot > 0 && <span aria-label={`${dot} recruitment update${dot === 1 ? "" : "s"}`} className="ml-0.5 rounded-full bg-destructive px-1.5 text-[10px] leading-4 text-destructive-foreground">{dot}</span>}
             </Link>
             <Button variant="ghost" size="sm" onClick={signOut}>
               <LogOut className="h-4 w-4" /> Sign out

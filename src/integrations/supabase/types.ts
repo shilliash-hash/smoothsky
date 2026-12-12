@@ -329,6 +329,7 @@ export type Database = {
           created_at: string
           freelance_commission_pct: number
           home_base_icao: string
+          hiring_mode: string
           hq_relocated_at: string | null
           icao_code: string
           id: string
@@ -339,6 +340,7 @@ export type Database = {
           next_dividend_at: string
           next_flight_sequence: number
           prev_week_rank: number | null
+          recruit_pending: number
           roster_commission_pct: number
           stake_offer_pct: number
           user_id: string
@@ -352,6 +354,7 @@ export type Database = {
           created_at?: string
           freelance_commission_pct?: number
           home_base_icao: string
+          hiring_mode?: string
           hq_relocated_at?: string | null
           icao_code: string
           id?: string
@@ -362,6 +365,7 @@ export type Database = {
           next_dividend_at?: string
           next_flight_sequence?: number
           prev_week_rank?: number | null
+          recruit_pending?: number
           roster_commission_pct?: number
           stake_offer_pct?: number
           user_id: string
@@ -374,6 +378,7 @@ export type Database = {
           created_at?: string
           freelance_commission_pct?: number
           home_base_icao?: string
+          hiring_mode?: string
           hq_relocated_at?: string | null
           icao_code?: string
           id?: string
@@ -384,6 +389,7 @@ export type Database = {
           next_dividend_at?: string
           next_flight_sequence?: number
           prev_week_rank?: number | null
+          recruit_pending?: number
           roster_commission_pct?: number
           stake_offer_pct?: number
           user_id?: string
@@ -1197,6 +1203,7 @@ export type Database = {
           id: string
           last_position_at: string | null
           pilot_home_icao: string | null
+          recruit_unseen: number
           roster_company_id: string | null
           roster_joined_at: string | null
           simbrief_username: string | null
@@ -1212,6 +1219,7 @@ export type Database = {
           id: string
           last_position_at?: string | null
           pilot_home_icao?: string | null
+          recruit_unseen?: number
           roster_company_id?: string | null
           roster_joined_at?: string | null
           simbrief_username?: string | null
@@ -1226,6 +1234,7 @@ export type Database = {
           id?: string
           last_position_at?: string | null
           pilot_home_icao?: string | null
+          recruit_unseen?: number
           roster_company_id?: string | null
           roster_joined_at?: string | null
           simbrief_username?: string | null
@@ -1750,6 +1759,7 @@ export type Database = {
           id: string
           last_position_at: string | null
           pilot_home_icao: string | null
+          recruit_unseen: number
           roster_company_id: string | null
           roster_joined_at: string | null
           simbrief_username: string | null
@@ -2049,6 +2059,35 @@ export type Database = {
           is_fbo: boolean
         }[]
       }
+      applicant_career_card: {
+        Args: { p_before_id?: string; p_before_ts?: string; p_pilot: string }
+        Returns: Json
+      }
+      apply_to_airline: {
+        Args: { p_company: string; p_message?: string; p_mode: string }
+        Returns: Json
+      }
+      company_applications: {
+        Args: { p_before_id?: string; p_before_ts?: string }
+        Returns: Json
+      }
+      company_pilots: { Args: Record<PropertyKey, never>; Returns: Json }
+      decide_application: {
+        Args: { p_accept: boolean; p_id: string; p_reply?: string }
+        Returns: Json
+      }
+      dismiss_pilot: {
+        Args: { p_ban?: boolean; p_pilot: string; p_reason?: string }
+        Returns: Json
+      }
+      leave_freelance: { Args: { p_company: string }; Returns: undefined }
+      lift_pilot_ban: { Args: { p_pilot: string }; Returns: undefined }
+      mark_recruitment_seen: { Args: Record<PropertyKey, never>; Returns: undefined }
+      set_company_recruitment: {
+        Args: { p_freelance: number; p_mode: string; p_roster: number }
+        Returns: undefined
+      }
+      withdraw_application: { Args: { p_id: string }; Returns: undefined }
       get_vacation_status: { Args: Record<PropertyKey, never>; Returns: Json }
       hiring_companies: {
         Args: Record<PropertyKey, never>
@@ -2056,8 +2095,13 @@ export type Database = {
           company_id: string
           fleet_count: number
           freelance_commission_pct: number
+          flying_freelance: boolean
+          hiring_mode: string
           home_base_icao: string
           icao_code: string
+          my_application_id: string | null
+          my_application_mode: string | null
+          my_application_status: string | null
           name: string
           roster_commission_pct: number
         }[]

@@ -1,0 +1,1926 @@
+diff --git a/docs/sql/0143_cr58_pilot_applications.sql b/docs/sql/0143_cr58_pilot_applications.sql
+new file mode 100644
+index 0000000..f4b069c
+--- /dev/null
++++ b/docs/sql/0143_cr58_pilot_applications.sql
+@@ -0,0 +1,622 @@
++-- 0143 · CR-58 Pilot Applications & Approval (rekrutacja pilotów przez podania)
++-- Ręczna, powtarzalna migracja (PROD). Jedna transakcja: jeśli którakolwiek kotwica nie pasuje, nic się nie zmienia.
++-- Kolejność wdrożenia: ten plik na PROD → frontend na GitHub main. Wymaga: 0024/0025/0034 (kariera pilota), 0105 (CR-30),
++-- 0128 (flight_career_facts).
++--
++-- Decyzje Maćka (2026-12-12):
++--   * jeden tryb rekrutacji `companies.hiring_mode` = closed / approval (domyślny) / open, wspólny dla Roster i Freelance;
++--   * przy wdrożeniu freelancerzy aktywni w ostatnich 30 dniach dostają dostęp (PROD: 0 osób, kod bezpieczny dla zera);
++--   * pilot klika „Apply” przy obu formach i widzi odpowiedź w /profile; właściciel akceptuje z kartą kariery kandydata;
++--   * właściciel widzi listę swoich pilotów i może zwolnić (z blokadą ponownego podania, którą może zdjąć).
++--
++-- Zakres:
++--   * companies.hiring_mode + companies.recruit_pending (licznik kropki właściciela, przychodzi w istniejącym companyQuery);
++--     is_hiring zostaje i jest synchronizowany triggerem (stary set_company_hiring nadal działa).
++--   * profiles.recruit_unseen (licznik kropki pilota, przychodzi w istniejącym ensure_my_profile).
++--   * Tabele serwerowe (RLS bez polityk, odczyt/zapis wyłącznie przez RPC SECURITY DEFINER):
++--     pilot_applications, pilot_freelance_access, pilot_company_bans, pilot_membership_events (audyt).
++--   * RPC: apply_to_airline, withdraw_application, decide_application, company_applications, applicant_career_card,
++--     company_pilots, dismiss_pilot, lift_pilot_ban, leave_freelance, mark_recruitment_seen, set_company_recruitment.
++--   * Zmienione: pilot_mode_for (FREELANCE tylko z dostępem albo w trybie open, bez blokady), join_roster (= podanie Roster),
++--     leave_roster (+ wpis audytu), hiring_companies (+ tryb i status mojego podania), my_pilot_profile (+ podania i dostęp).
++--   * pilot_operations (łatki kotwicowe /*CR58:…*/): skan floty tylko linii, do których pilot ma dostęp (zamiast całej
++--     floty świata), wartość udziałów z JEDNEGO wywołania leaderboard_totals() zamiast jednego na każdy udział.
++--   * Indeksy: fleet_aircraft(company_id) aktywnych maszyn, pilot_ledger(user_id, id DESC).
++-- Nie zmienia: company_ledger, sald, rozliczeń, zamrożonych wycen (flights.pilot_mode / pilot_commission_pct są zamrażane
++-- przy dispatchu, więc zwolnienie nie dotyka trwających lotów), ACARS, CR-55.
++--
++-- Rollback (gdyby był potrzebny; najpierw zapisz pg_get_functiondef zmienianych funkcji sprzed 0143):
++--   DROP FUNCTION IF EXISTS public.apply_to_airline(uuid,text,text), public.withdraw_application(uuid),
++--     public.decide_application(uuid,boolean,text), public.company_applications(timestamptz,uuid),
++--     public.applicant_career_card(uuid,timestamptz,uuid), public.company_pilots(), public.dismiss_pilot(uuid,text,boolean),
++--     public.lift_pilot_ban(uuid), public.leave_freelance(uuid), public.mark_recruitment_seen(),
++--     public.set_company_recruitment(text,numeric,numeric), public.pilot_company_scope(uuid), public.cr58_career_summary(uuid),
++--     public.cr58_expire_company(uuid), public.cr58_company_hiring_sync();
++--   + przywrócenie pilot_mode_for / join_roster / leave_roster / hiring_companies / my_pilot_profile / pilot_operations.
++--   Tabele i kolumny mogą zostać (nic ich nie czyta po przywróceniu funkcji).
++
++BEGIN;
++
++DO $pre$ BEGIN
++  IF to_regclass('public.flight_career_facts') IS NULL THEN RAISE EXCEPTION '0143 needs 0128 (flight_career_facts) first'; END IF;
++  IF to_regprocedure('public.assert_aircraft_company_open(uuid)') IS NULL THEN RAISE EXCEPTION '0143 needs 0105 (CR-30) first'; END IF;
++  IF to_regprocedure('public.pilot_mode_for(uuid,uuid)') IS NULL THEN RAISE EXCEPTION '0143 needs pilot careers (0025) first'; END IF;
++END $pre$;
++
++-- 1) Kolumny -------------------------------------------------------------------------------------------------------------
++DO $cols$
++DECLARE first_run boolean := NOT EXISTS (SELECT 1 FROM information_schema.columns
++  WHERE table_schema='public' AND table_name='companies' AND column_name='hiring_mode');
++BEGIN
++  IF first_run THEN
++    ALTER TABLE public.companies ADD COLUMN hiring_mode text NOT NULL DEFAULT 'approval'
++      CONSTRAINT companies_hiring_mode_check CHECK (hiring_mode IN ('closed','approval','open'));
++    -- Dzisiejszy wybór właściciela zostaje: rekrutująca linia → approval, nierekrutująca → closed.
++    UPDATE public.companies SET hiring_mode = CASE WHEN is_hiring THEN 'approval' ELSE 'closed' END;
++  END IF;
++END $cols$;
++ALTER TABLE public.companies ADD COLUMN IF NOT EXISTS recruit_pending integer NOT NULL DEFAULT 0;
++ALTER TABLE public.profiles  ADD COLUMN IF NOT EXISTS recruit_unseen  integer NOT NULL DEFAULT 0;
++DO $chk$ BEGIN
++  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='companies_recruit_pending_check') THEN
++    ALTER TABLE public.companies ADD CONSTRAINT companies_recruit_pending_check CHECK (recruit_pending >= 0); END IF;
++  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='profiles_recruit_unseen_check') THEN
++    ALTER TABLE public.profiles ADD CONSTRAINT profiles_recruit_unseen_check CHECK (recruit_unseen >= 0); END IF;
++END $chk$;
++
++-- is_hiring <-> hiring_mode (stary klient i stare funkcje dalej widzą is_hiring)
++CREATE OR REPLACE FUNCTION public.cr58_company_hiring_sync() RETURNS trigger
++LANGUAGE plpgsql SET search_path = public AS $$
++BEGIN
++  IF TG_OP = 'INSERT' THEN
++    IF NEW.is_hiring AND NEW.hiring_mode = 'closed' THEN NEW.hiring_mode := 'approval'; END IF;
++    NEW.is_hiring := NEW.hiring_mode <> 'closed';
++  ELSIF NEW.hiring_mode IS DISTINCT FROM OLD.hiring_mode THEN
++    NEW.is_hiring := NEW.hiring_mode <> 'closed';
++  ELSIF NEW.is_hiring IS DISTINCT FROM OLD.is_hiring THEN
++    NEW.hiring_mode := CASE WHEN NEW.is_hiring THEN 'approval' ELSE 'closed' END;
++  END IF;
++  RETURN NEW;
++END $$;
++REVOKE ALL ON FUNCTION public.cr58_company_hiring_sync() FROM PUBLIC, anon, authenticated;
++DROP TRIGGER IF EXISTS companies_cr58_hiring_sync ON public.companies;
++CREATE TRIGGER companies_cr58_hiring_sync BEFORE INSERT OR UPDATE OF hiring_mode, is_hiring ON public.companies
++  FOR EACH ROW EXECUTE FUNCTION public.cr58_company_hiring_sync();
++
++-- 2) Tabele serwerowe ----------------------------------------------------------------------------------------------------
++DO $tables$
++DECLARE first_run boolean := to_regclass('public.pilot_freelance_access') IS NULL;
++BEGIN
++  CREATE TABLE IF NOT EXISTS public.pilot_applications (
++    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
++    pilot_id       uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
++    company_id     uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
++    requested_mode text NOT NULL CHECK (requested_mode IN ('ROSTER','FREELANCE')),
++    message        text CHECK (char_length(message) <= 280),
++    status         text NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','ACCEPTED','REJECTED','WITHDRAWN','EXPIRED')),
++    owner_reply    text CHECK (char_length(owner_reply) <= 280),
++    created_at     timestamptz NOT NULL DEFAULT now(),
++    decided_at     timestamptz,
++    decided_by     uuid
++  );
++  CREATE UNIQUE INDEX IF NOT EXISTS pilot_applications_one_pending ON public.pilot_applications (pilot_id, company_id) WHERE status = 'PENDING';
++  CREATE INDEX IF NOT EXISTS pilot_applications_company_pending ON public.pilot_applications (company_id, created_at DESC, id DESC) WHERE status = 'PENDING';
++  CREATE INDEX IF NOT EXISTS pilot_applications_pilot ON public.pilot_applications (pilot_id, created_at DESC);
++
++  CREATE TABLE IF NOT EXISTS public.pilot_freelance_access (
++    pilot_id       uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
++    company_id     uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
++    application_id uuid REFERENCES public.pilot_applications(id) ON DELETE SET NULL,
++    granted_at     timestamptz NOT NULL DEFAULT now(),
++    PRIMARY KEY (pilot_id, company_id)
++  );
++  CREATE INDEX IF NOT EXISTS pilot_freelance_access_company ON public.pilot_freelance_access (company_id, granted_at DESC);
++
++  CREATE TABLE IF NOT EXISTS public.pilot_company_bans (
++    company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
++    pilot_id   uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
++    banned_at  timestamptz NOT NULL DEFAULT now(),
++    reason     text CHECK (char_length(reason) <= 280),
++    PRIMARY KEY (company_id, pilot_id)
++  );
++  CREATE INDEX IF NOT EXISTS pilot_company_bans_pilot ON public.pilot_company_bans (pilot_id);
++
++  CREATE TABLE IF NOT EXISTS public.pilot_membership_events (
++    id         bigserial PRIMARY KEY,
++    company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
++    pilot_id   uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
++    event      text NOT NULL CHECK (event IN ('JOINED','LEFT','DISMISSED','BAN_LIFTED','GRANDFATHERED')),
++    mode       text CHECK (mode IN ('ROSTER','FREELANCE')),
++    reason     text CHECK (char_length(reason) <= 280),
++    actor_id   uuid,
++    created_at timestamptz NOT NULL DEFAULT now()
++  );
++  CREATE INDEX IF NOT EXISTS pilot_membership_events_pilot ON public.pilot_membership_events (pilot_id, created_at DESC);
++  CREATE INDEX IF NOT EXISTS pilot_membership_events_company ON public.pilot_membership_events (company_id, pilot_id, created_at DESC);
++
++  -- Decyzja Maćka: freelancerzy aktywni w ostatnich 30 dniach zachowują dostęp. Tylko przy pierwszym uruchomieniu,
++  -- żeby ponowne uruchomienie 0143 nie przywróciło dostępu zwolnionym pilotom.
++  IF first_run THEN
++    WITH g AS (
++      SELECT DISTINCT f.pilot_id, f.company_id
++      FROM public.flights f
++      JOIN public.companies c ON c.id = f.company_id AND NOT c.is_personal AND c.user_id <> f.pilot_id
++      JOIN public.profiles p ON p.id = f.pilot_id AND p.career_role = 'PILOT_ONLY'
++      WHERE f.pilot_mode = 'FREELANCE' AND f.created_at > now() - interval '30 days'),
++    ins AS (INSERT INTO public.pilot_freelance_access (pilot_id, company_id) SELECT pilot_id, company_id FROM g
++            ON CONFLICT DO NOTHING RETURNING pilot_id, company_id)
++    INSERT INTO public.pilot_membership_events (company_id, pilot_id, event, mode)
++    SELECT company_id, pilot_id, 'GRANDFATHERED', 'FREELANCE' FROM ins;
++  END IF;
++END $tables$;
++
++ALTER TABLE public.pilot_applications      ENABLE ROW LEVEL SECURITY;
++ALTER TABLE public.pilot_freelance_access  ENABLE ROW LEVEL SECURITY;
++ALTER TABLE public.pilot_company_bans      ENABLE ROW LEVEL SECURITY;
++ALTER TABLE public.pilot_membership_events ENABLE ROW LEVEL SECURITY;
++REVOKE ALL ON public.pilot_applications, public.pilot_freelance_access, public.pilot_company_bans, public.pilot_membership_events
++  FROM PUBLIC, anon, authenticated;
++REVOKE ALL ON SEQUENCE public.pilot_membership_events_id_seq FROM PUBLIC, anon, authenticated;
++
++-- Indeksy pod gorące ścieżki pilota (małe tabele, zwykły CREATE INDEX wystarcza)
++CREATE INDEX IF NOT EXISTS fleet_aircraft_company_active ON public.fleet_aircraft (company_id) WHERE returned_at IS NULL;
++CREATE INDEX IF NOT EXISTS pilot_ledger_user_id_desc ON public.pilot_ledger (user_id, id DESC);
++
++-- 3) Uprawnienia do floty ------------------------------------------------------------------------------------------------
++DO $mode$
++DECLARE d text := pg_get_functiondef('public.pilot_mode_for(uuid,uuid)'::regprocedure);
++BEGIN
++  IF position('/*CR58:mode*/' IN d) = 0 AND position('p.roster_company_id IS NULL AND c.is_hiring THEN ''FREELANCE''' IN d) = 0 THEN
++    RAISE EXCEPTION 'CR58: pilot_mode_for differs from the 0025 baseline — check PROD definition before applying';
++  END IF;
++END $mode$;
++
++CREATE OR REPLACE FUNCTION public.pilot_mode_for(p_user uuid, p_aircraft uuid) RETURNS text
++LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
++SELECT CASE WHEN c.is_personal AND c.user_id=p_user THEN 'PERSONAL'
++ WHEN NOT c.is_personal AND c.user_id<>p_user AND c.id=p.roster_company_id THEN 'ROSTER'
++ WHEN NOT c.is_personal AND c.user_id<>p_user AND p.roster_company_id IS NULL /*CR58:mode*/
++  AND NOT EXISTS (SELECT 1 FROM pilot_company_bans b WHERE b.company_id=c.id AND b.pilot_id=p_user)
++  AND (c.hiring_mode='open' OR EXISTS (SELECT 1 FROM pilot_freelance_access g WHERE g.pilot_id=p_user AND g.company_id=c.id))
++  THEN 'FREELANCE' END
++FROM fleet_aircraft a JOIN companies c ON c.id=a.company_id JOIN profiles p ON p.id=p_user
++WHERE a.id=p_aircraft AND a.returned_at IS NULL AND p.career_role='PILOT_ONLY' $$;
++
++-- Linie, których floty pilot może w ogóle zobaczyć (zawężenie skanu w pilot_operations; pilot_mode_for nadal rozstrzyga)
++CREATE OR REPLACE FUNCTION public.pilot_company_scope(p_user uuid) RETURNS uuid[]
++LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
++  SELECT coalesce(array_agg(DISTINCT x.id), '{}') FROM (
++    SELECT c.id FROM companies c WHERE c.user_id = p_user AND c.is_personal
++    UNION ALL SELECT p.roster_company_id FROM profiles p WHERE p.id = p_user AND p.career_role = 'PILOT_ONLY' AND p.roster_company_id IS NOT NULL
++    UNION ALL SELECT g.company_id FROM pilot_freelance_access g JOIN profiles p ON p.id = g.pilot_id
++      WHERE g.pilot_id = p_user AND p.career_role = 'PILOT_ONLY' AND p.roster_company_id IS NULL
++    UNION ALL SELECT c.id FROM companies c JOIN profiles p ON p.id = p_user AND p.career_role = 'PILOT_ONLY' AND p.roster_company_id IS NULL
++      WHERE c.hiring_mode = 'open' AND NOT c.is_personal AND c.user_id <> p_user) x $$;
++REVOKE ALL ON FUNCTION public.pilot_company_scope(uuid) FROM PUBLIC, anon, authenticated;
++
++-- 4) Pomocnicze -----------------------------------------------------------------------------------------------------------
++-- Wygasza podania starsze niż 14 dni w danej linii i odtwarza dokładny licznik kropki (samonaprawa licznika).
++CREATE OR REPLACE FUNCTION public.cr58_expire_company(p_company uuid) RETURNS void
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
++BEGIN
++  UPDATE pilot_applications SET status = 'EXPIRED', decided_at = now()
++   WHERE company_id = p_company AND status = 'PENDING' AND created_at < now() - interval '14 days';
++  UPDATE companies c SET recruit_pending = (SELECT count(*) FROM pilot_applications a WHERE a.company_id = c.id AND a.status = 'PENDING')
++   WHERE c.id = p_company;
++END $$;
++REVOKE ALL ON FUNCTION public.cr58_expire_company(uuid) FROM PUBLIC, anon, authenticated;
++
++-- Agregaty kariery (te same reguły co get_my_pilot_career z 0128), bez kwot i rozliczeń.
++CREATE OR REPLACE FUNCTION public.cr58_career_summary(p_pilot uuid) RETURNS jsonb
++LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
++  WITH facts AS (SELECT x.* FROM flight_career_facts x WHERE x.operator_id = p_pilot)
++  SELECT jsonb_build_object(
++    'flights', (SELECT count(*) FROM facts),
++    'acars_flights', (SELECT count(*) FROM facts WHERE is_acars),
++    'hours', (SELECT round(coalesce(sum(minutes), 0) / 60.0, 1) FROM facts),
++    'distance_nm', (SELECT coalesce(sum(distance_nm), 0) FROM facts),
++    'avg_vs', (SELECT round(avg(landing_vs_abs)) FROM facts),
++    'best_vs', (SELECT min(landing_vs_abs) FROM facts),
++    'grades', (SELECT jsonb_build_object(
++        'butter', count(*) FILTER (WHERE landing_grade = 'BUTTER'),
++        'smooth', count(*) FILTER (WHERE landing_grade = 'SMOOTH'),
++        'normal', count(*) FILTER (WHERE landing_grade = 'NORMAL'),
++        'hard',   count(*) FILTER (WHERE landing_grade = 'HARD')) FROM facts),
++    'last_flight_at', (SELECT max(completed_at) FROM facts)) $$;
++REVOKE ALL ON FUNCTION public.cr58_career_summary(uuid) FROM PUBLIC, anon, authenticated;
++
++-- 5) Pilot: podanie, wycofanie, wyjście -----------------------------------------------------------------------------------
++CREATE OR REPLACE FUNCTION public.apply_to_airline(p_company uuid, p_mode text, p_message text DEFAULT NULL) RETURNS jsonb
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
++DECLARE uid uuid := auth.uid(); p profiles; c companies; msg text; app_id uuid; r record; cooldown timestamptz;
++BEGIN
++  IF uid IS NULL THEN RAISE EXCEPTION 'Not authenticated'; END IF;
++  IF p_mode IS NULL OR p_mode NOT IN ('ROSTER','FREELANCE') THEN RAISE EXCEPTION 'Choose Roster or Freelance'; END IF;
++  msg := nullif(btrim(regexp_replace(coalesce(p_message, ''), '[[:cntrl:][:space:]]+', ' ', 'g')), '');
++  IF char_length(msg) > 280 THEN RAISE EXCEPTION 'Message is limited to 280 characters'; END IF;
++  SELECT * INTO p FROM profiles WHERE id = uid FOR UPDATE;
++  IF NOT FOUND OR p.career_role IS DISTINCT FROM 'PILOT_ONLY' THEN RAISE EXCEPTION 'Only Pilot Only careers can apply to airlines'; END IF;
++  SELECT * INTO c FROM companies WHERE id = p_company FOR UPDATE;
++  IF NOT FOUND OR c.is_personal OR c.user_id = uid THEN RAISE EXCEPTION 'Airline not found'; END IF;
++  IF c.hiring_mode = 'closed' THEN RAISE EXCEPTION 'This airline is not recruiting'; END IF;
++  IF EXISTS (SELECT 1 FROM pilot_company_bans WHERE company_id = c.id AND pilot_id = uid) THEN
++    RAISE EXCEPTION 'This airline is not accepting your applications'; END IF;
++  IF p.roster_company_id IS NOT NULL THEN
++    RAISE EXCEPTION '%', CASE WHEN p_mode = 'ROSTER' THEN 'End your current contract first' ELSE 'Roster pilots cannot fly freelance' END; END IF;
++  IF p_mode = 'FREELANCE' THEN
++    IF EXISTS (SELECT 1 FROM pilot_freelance_access WHERE pilot_id = uid AND company_id = c.id) THEN RAISE EXCEPTION 'You already fly freelance for this airline'; END IF;
++    IF c.hiring_mode = 'open' THEN RAISE EXCEPTION 'This airline is open: fly freelance without applying'; END IF;
++  END IF;
++
++  -- Własne przeterminowane podania → EXPIRED (zwalnia limit i unikalność); liczniki tych linii odtwarzane.
++  FOR r IN UPDATE pilot_applications SET status = 'EXPIRED', decided_at = now()
++           WHERE pilot_id = uid AND status = 'PENDING' AND created_at < now() - interval '14 days' RETURNING company_id LOOP
++    UPDATE companies SET recruit_pending = greatest(recruit_pending - 1, 0) WHERE id = r.company_id;
++  END LOOP;
++
++  IF EXISTS (SELECT 1 FROM pilot_applications WHERE pilot_id = uid AND company_id = c.id AND status = 'PENDING') THEN
++    RAISE EXCEPTION 'You already have a pending application with this airline'; END IF;
++  IF (SELECT count(*) FROM pilot_applications WHERE pilot_id = uid AND status = 'PENDING') >= 3 THEN
++    RAISE EXCEPTION 'You can have at most 3 pending applications'; END IF;
++  SELECT max(decided_at) + interval '7 days' INTO cooldown FROM pilot_applications
++   WHERE pilot_id = uid AND company_id = c.id AND status = 'REJECTED';
++  IF cooldown > now() THEN RAISE EXCEPTION 'You can apply to this airline again after % UTC', to_char(cooldown AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI'); END IF;
++
++  IF c.hiring_mode = 'open' THEN   -- tylko ROSTER (FREELANCE odrzucone wyżej): od razu przyjęte, ten sam ślad audytu
++    INSERT INTO pilot_applications (pilot_id, company_id, requested_mode, message, status, decided_at)
++    VALUES (uid, c.id, 'ROSTER', msg, 'ACCEPTED', now()) RETURNING id INTO app_id;
++    UPDATE profiles SET roster_company_id = c.id, roster_joined_at = now() WHERE id = uid;
++    FOR r IN UPDATE pilot_applications SET status = 'WITHDRAWN', decided_at = now()
++             WHERE pilot_id = uid AND status = 'PENDING' AND requested_mode = 'ROSTER' RETURNING company_id LOOP
++      UPDATE companies SET recruit_pending = greatest(recruit_pending - 1, 0) WHERE id = r.company_id;
++    END LOOP;
++    INSERT INTO pilot_membership_events (company_id, pilot_id, event, mode, actor_id) VALUES (c.id, uid, 'JOINED', 'ROSTER', uid);
++    RETURN jsonb_build_object('id', app_id, 'status', 'ACCEPTED');
++  END IF;
++
++  INSERT INTO pilot_applications (pilot_id, company_id, requested_mode, message)
++  VALUES (uid, c.id, p_mode, msg) RETURNING id INTO app_id;
++  UPDATE companies SET recruit_pending = recruit_pending + 1 WHERE id = c.id;
++  RETURN jsonb_build_object('id', app_id, 'status', 'PENDING');
++END $$;
++
++CREATE OR REPLACE FUNCTION public.withdraw_application(p_id uuid) RETURNS void
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
++DECLARE uid uuid := auth.uid(); a pilot_applications;
++BEGIN
++  IF uid IS NULL THEN RAISE EXCEPTION 'Not authenticated'; END IF;
++  SELECT * INTO a FROM pilot_applications WHERE id = p_id AND pilot_id = uid FOR UPDATE;
++  IF NOT FOUND THEN RAISE EXCEPTION 'Application not found'; END IF;
++  IF a.status <> 'PENDING' THEN RAISE EXCEPTION 'Only a pending application can be withdrawn'; END IF;
++  PERFORM 1 FROM companies WHERE id = a.company_id FOR UPDATE;
++  UPDATE pilot_applications SET status = 'WITHDRAWN', decided_at = now() WHERE id = a.id;
++  UPDATE companies SET recruit_pending = greatest(recruit_pending - 1, 0) WHERE id = a.company_id;
++END $$;
++
++CREATE OR REPLACE FUNCTION public.leave_freelance(p_company uuid) RETURNS void
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
++DECLARE uid uuid := auth.uid();
++BEGIN
++  IF uid IS NULL THEN RAISE EXCEPTION 'Not authenticated'; END IF;
++  DELETE FROM pilot_freelance_access WHERE pilot_id = uid AND company_id = p_company;
++  IF NOT FOUND THEN RAISE EXCEPTION 'You do not fly freelance for this airline'; END IF;
++  UPDATE fleet_aircraft SET reserved_by = NULL, reserved_until = NULL WHERE reserved_by = uid AND company_id = p_company;
++  INSERT INTO pilot_membership_events (company_id, pilot_id, event, mode, actor_id) VALUES (p_company, uid, 'LEFT', 'FREELANCE', uid);
++END $$;
++
++DO $leave$
++DECLARE d text := pg_get_functiondef('public.leave_roster()'::regprocedure);
++BEGIN
++  IF position('/*CR58:leave*/' IN d) = 0 AND position('UPDATE profiles SET roster_company_id=NULL, roster_joined_at=NULL WHERE id=auth.uid()' IN d) = 0 THEN
++    RAISE EXCEPTION 'CR58: leave_roster differs from the 0024 baseline';
++  END IF;
++END $leave$;
++CREATE OR REPLACE FUNCTION public.leave_roster() RETURNS void
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
++DECLARE uid uuid := auth.uid(); cid uuid; /*CR58:leave*/
++BEGIN
++  IF uid IS NULL THEN RAISE EXCEPTION 'Not authenticated'; END IF;
++  SELECT roster_company_id INTO cid FROM profiles WHERE id = uid FOR UPDATE;
++  UPDATE profiles SET roster_company_id=NULL, roster_joined_at=NULL WHERE id=auth.uid();
++  IF cid IS NOT NULL THEN
++    UPDATE fleet_aircraft SET reserved_by = NULL, reserved_until = NULL WHERE reserved_by = uid AND company_id = cid;
++    INSERT INTO pilot_membership_events (company_id, pilot_id, event, mode, actor_id) VALUES (cid, uid, 'LEFT', 'ROSTER', uid);
++  END IF;
++END $$;
++
++-- Stary klient: „Sign contract” = podanie Roster (w trybie approval nie wpuszcza już bez zgody właściciela).
++DO $join$
++DECLARE d text := pg_get_functiondef('public.join_roster(uuid)'::regprocedure);
++BEGIN
++  IF position('/*CR58:join*/' IN d) = 0 AND position('UPDATE profiles SET roster_company_id=p_company' IN d) = 0 THEN
++    RAISE EXCEPTION 'CR58: join_roster differs from the 0024 baseline';
++  END IF;
++END $join$;
++CREATE OR REPLACE FUNCTION public.join_roster(p_company uuid) RETURNS void
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
++BEGIN PERFORM public.apply_to_airline(p_company, 'ROSTER', NULL); /*CR58:join*/ END $$;
++
++CREATE OR REPLACE FUNCTION public.mark_recruitment_seen() RETURNS void
++LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
++  UPDATE profiles SET recruit_unseen = 0 WHERE id = auth.uid() AND recruit_unseen <> 0 $$;
++
++-- 6) Właściciel -----------------------------------------------------------------------------------------------------------
++CREATE OR REPLACE FUNCTION public.set_company_recruitment(p_mode text, p_roster numeric, p_freelance numeric) RETURNS void
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
++BEGIN
++  IF p_mode IS NULL OR p_mode NOT IN ('closed','approval','open') THEN RAISE EXCEPTION 'Unknown recruitment mode'; END IF;
++  PERFORM public.set_company_hiring(p_mode <> 'closed', p_roster, p_freelance);   -- walidacja prowizji i właściciela jak dziś
++  UPDATE companies SET hiring_mode = p_mode WHERE user_id = auth.uid() AND NOT is_personal;
++END $$;
++
++CREATE OR REPLACE FUNCTION public.decide_application(p_id uuid, p_accept boolean, p_reply text DEFAULT NULL) RETURNS jsonb
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
++DECLARE uid uuid := auth.uid(); a pilot_applications; c companies; p profiles; reply text; r record;
++BEGIN
++  IF uid IS NULL THEN RAISE EXCEPTION 'Not authenticated'; END IF;
++  IF p_accept IS NULL THEN RAISE EXCEPTION 'Accept or reject'; END IF;
++  reply := nullif(btrim(regexp_replace(coalesce(p_reply, ''), '[[:cntrl:][:space:]]+', ' ', 'g')), '');
++  IF char_length(reply) > 280 THEN RAISE EXCEPTION 'Reply is limited to 280 characters'; END IF;
++  SELECT * INTO a FROM pilot_applications WHERE id = p_id;
++  IF NOT FOUND THEN RAISE EXCEPTION 'Application not found'; END IF;
++  -- Kolejność blokad jak w apply_to_airline: profil pilota → linia → podanie.
++  SELECT * INTO p FROM profiles WHERE id = a.pilot_id FOR UPDATE;
++  SELECT * INTO c FROM companies WHERE id = a.company_id AND user_id = uid AND NOT is_personal FOR UPDATE;
++  IF NOT FOUND THEN RAISE EXCEPTION 'Application not found'; END IF;
++  SELECT * INTO a FROM pilot_applications WHERE id = p_id FOR UPDATE;
++  IF a.status <> 'PENDING' THEN RAISE EXCEPTION 'This application was already %', lower(a.status); END IF;
++
++  UPDATE companies SET recruit_pending = greatest(recruit_pending - 1, 0) WHERE id = c.id;
++  IF a.created_at < now() - interval '14 days' THEN
++    UPDATE pilot_applications SET status = 'EXPIRED', decided_at = now() WHERE id = a.id;
++    RETURN jsonb_build_object('status', 'EXPIRED');
++  END IF;
++  IF NOT p_accept THEN
++    UPDATE pilot_applications SET status = 'REJECTED', owner_reply = reply, decided_at = now(), decided_by = uid WHERE id = a.id;
++    UPDATE profiles SET recruit_unseen = recruit_unseen + 1 WHERE id = a.pilot_id;
++    RETURN jsonb_build_object('status', 'REJECTED');
++  END IF;
++  -- Kandydat zdążył zmienić karierę albo podpisać kontrakt gdzie indziej → podanie nieaktualne (nie błąd, licznik już zdjęty).
++  IF p.career_role IS DISTINCT FROM 'PILOT_ONLY' OR p.roster_company_id IS NOT NULL THEN
++    UPDATE pilot_applications SET status = 'WITHDRAWN', decided_at = now() WHERE id = a.id;
++    RETURN jsonb_build_object('status', 'WITHDRAWN', 'reason', 'pilot_unavailable');
++  END IF;
++
++  UPDATE pilot_applications SET status = 'ACCEPTED', owner_reply = reply, decided_at = now(), decided_by = uid WHERE id = a.id;
++  DELETE FROM pilot_company_bans WHERE company_id = c.id AND pilot_id = a.pilot_id;   -- akceptacja zdejmuje blokadę
++  IF a.requested_mode = 'ROSTER' THEN
++    UPDATE profiles SET roster_company_id = c.id, roster_joined_at = now() WHERE id = a.pilot_id;
++    FOR r IN UPDATE pilot_applications SET status = 'WITHDRAWN', decided_at = now()
++             WHERE pilot_id = a.pilot_id AND status = 'PENDING' AND requested_mode = 'ROSTER' RETURNING company_id LOOP
++      UPDATE companies SET recruit_pending = greatest(recruit_pending - 1, 0) WHERE id = r.company_id;
++    END LOOP;
++  ELSE
++    INSERT INTO pilot_freelance_access (pilot_id, company_id, application_id) VALUES (a.pilot_id, c.id, a.id) ON CONFLICT DO NOTHING;
++  END IF;
++  UPDATE profiles SET recruit_unseen = recruit_unseen + 1 WHERE id = a.pilot_id;
++  INSERT INTO pilot_membership_events (company_id, pilot_id, event, mode, actor_id) VALUES (c.id, a.pilot_id, 'JOINED', a.requested_mode, uid);
++  RETURN jsonb_build_object('status', 'ACCEPTED');
++END $$;
++
++-- Lista podań: keyset po (created_at, id), 20 na stronę, wąska projekcja (bez JSONB lotów).
++CREATE OR REPLACE FUNCTION public.company_applications(p_before_ts timestamptz DEFAULT NULL, p_before_id uuid DEFAULT NULL) RETURNS jsonb
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
++DECLARE uid uuid := auth.uid(); cid uuid; rows jsonb;
++BEGIN
++  IF uid IS NULL THEN RAISE EXCEPTION 'Not authenticated'; END IF;
++  SELECT id INTO cid FROM companies WHERE user_id = uid AND NOT is_personal;
++  IF cid IS NULL THEN RETURN jsonb_build_object('items', '[]'::jsonb, 'next', NULL); END IF;
++  IF p_before_ts IS NULL THEN PERFORM cr58_expire_company(cid); END IF;   -- pierwsza strona: wygaś stare + odtwórz licznik
++  SELECT coalesce(jsonb_agg(x ORDER BY (x->>'created_at')::timestamptz DESC, x->>'id' DESC), '[]') INTO rows FROM (
++    SELECT jsonb_build_object('id', a.id, 'pilot_id', a.pilot_id, 'callsign', p.callsign, 'home_icao', p.pilot_home_icao,
++      'mode', a.requested_mode, 'message', a.message, 'created_at', a.created_at,
++      'type_ratings', to_jsonb(p.type_ratings),
++      'hours', s.hours, 'flights', s.flights, 'graded', s.graded, 'butter_smooth', s.bs, 'hard', s.hard,
++      'previously_dismissed', EXISTS (SELECT 1 FROM pilot_membership_events e WHERE e.company_id = cid AND e.pilot_id = a.pilot_id AND e.event = 'DISMISSED')) x
++    FROM pilot_applications a
++    JOIN profiles p ON p.id = a.pilot_id
++    CROSS JOIN LATERAL (SELECT round(coalesce(sum(f.minutes), 0) / 60.0, 1) hours, count(*) flights,
++        count(f.landing_grade) graded, count(*) FILTER (WHERE f.landing_grade IN ('BUTTER','SMOOTH')) bs,
++        count(*) FILTER (WHERE f.landing_grade = 'HARD') hard
++      FROM flight_career_facts f WHERE f.operator_id = a.pilot_id) s
++    WHERE a.company_id = cid AND a.status = 'PENDING' AND a.created_at >= now() - interval '14 days'
++      AND (p_before_ts IS NULL OR (a.created_at, a.id) < (p_before_ts, p_before_id))
++    ORDER BY a.created_at DESC, a.id DESC LIMIT 20) q;
++  RETURN jsonb_build_object('items', rows,
++    'next', CASE WHEN jsonb_array_length(rows) = 20 THEN jsonb_build_object('ts', rows->19->>'created_at', 'id', rows->19->>'id') END);
++END $$;
++
++-- Pełna karta kandydata/pilota: tylko dla właściciela linii, do której pilot złożył aktywne podanie albo w której lata.
++-- Ostatnie loty keyset po (completed_at, flight_id), 20 na stronę. Bez kwot, bez settlementu.
++CREATE OR REPLACE FUNCTION public.applicant_career_card(p_pilot uuid, p_before_ts timestamptz DEFAULT NULL, p_before_id uuid DEFAULT NULL) RETURNS jsonb
++LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
++DECLARE uid uuid := auth.uid(); cid uuid; p profiles; recent jsonb;
++BEGIN
++  IF uid IS NULL THEN RAISE EXCEPTION 'Not authenticated'; END IF;
++  SELECT id INTO cid FROM companies WHERE user_id = uid AND NOT is_personal;
++  SELECT * INTO p FROM profiles WHERE id = p_pilot;
++  IF cid IS NULL OR NOT FOUND OR NOT (
++       EXISTS (SELECT 1 FROM pilot_applications a WHERE a.company_id = cid AND a.pilot_id = p_pilot AND a.status = 'PENDING')
++    OR coalesce(p.roster_company_id = cid, false)
++    OR EXISTS (SELECT 1 FROM pilot_freelance_access g WHERE g.company_id = cid AND g.pilot_id = p_pilot)) THEN
++    RAISE EXCEPTION 'Pilot not found';
++  END IF;
++  SELECT coalesce(jsonb_agg(x ORDER BY (x->>'completed_at')::timestamptz DESC, x->>'flight_id' DESC), '[]') INTO recent FROM (
++    SELECT jsonb_build_object('flight_id', f.flight_id, 'completed_at', f.completed_at, 'flight_number', f.flight_number,
++      'origin', f.origin_icao, 'destination', f.dest_icao, 'aircraft_type', f.aircraft_type_id, 'minutes', f.minutes,
++      'distance_nm', f.distance_nm, 'acars', f.is_acars, 'landing_vs', f.landing_vs_abs, 'grade', f.landing_grade,
++      'airline', co.icao_code) x
++    FROM flight_career_facts f LEFT JOIN companies co ON co.id = f.company_id
++    WHERE f.operator_id = p_pilot AND (p_before_ts IS NULL OR (f.completed_at, f.flight_id) < (p_before_ts, p_before_id))
++    ORDER BY f.completed_at DESC, f.flight_id DESC LIMIT 20) q;
++  RETURN jsonb_build_object(
++    'pilot_id', p.id, 'callsign', p.callsign, 'home_icao', p.pilot_home_icao, 'type_ratings', to_jsonb(p.type_ratings),
++    'since', p.created_at,
++    'summary', CASE WHEN p_before_ts IS NULL THEN cr58_career_summary(p.id) END,
++    'history_with_us', CASE WHEN p_before_ts IS NULL THEN coalesce((SELECT jsonb_agg(jsonb_build_object('event', e.event, 'mode', e.mode, 'at', e.created_at) ORDER BY e.created_at DESC)
++        FROM (SELECT * FROM pilot_membership_events e WHERE e.company_id = cid AND e.pilot_id = p.id ORDER BY e.created_at DESC LIMIT 10) e), '[]') END,
++    'recent', recent,
++    'next', CASE WHEN jsonb_array_length(recent) = 20 THEN jsonb_build_object('ts', recent->19->>'completed_at', 'id', recent->19->>'flight_id') END);
++END $$;
++
++-- Piloci linii (Roster z profiles, Freelance z dostępów) + zablokowani. Małe zbiory; twardy limit 200 na grupę.
++CREATE OR REPLACE FUNCTION public.company_pilots() RETURNS jsonb
++LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
++DECLARE uid uuid := auth.uid(); cid uuid;
++BEGIN
++  IF uid IS NULL THEN RAISE EXCEPTION 'Not authenticated'; END IF;
++  SELECT id INTO cid FROM companies WHERE user_id = uid AND NOT is_personal;
++  IF cid IS NULL THEN RETURN jsonb_build_object('pilots', '[]'::jsonb, 'banned', '[]'::jsonb); END IF;
++  RETURN jsonb_build_object(
++    'pilots', coalesce((SELECT jsonb_agg(x ORDER BY x->>'since' DESC) FROM (
++      SELECT jsonb_build_object('pilot_id', m.pid, 'callsign', p.callsign, 'home_icao', p.pilot_home_icao, 'mode', m.mode, 'since', m.since,
++        'flights_with_us', (SELECT count(*) FROM flight_career_facts f WHERE f.operator_id = m.pid AND f.company_id = cid),
++        'hard_with_us', (SELECT count(*) FROM flight_career_facts f WHERE f.operator_id = m.pid AND f.company_id = cid AND f.landing_grade = 'HARD')) x
++      FROM (SELECT p2.id pid, 'ROSTER'::text mode, p2.roster_joined_at since FROM profiles p2 WHERE p2.roster_company_id = cid AND p2.career_role = 'PILOT_ONLY'
++            UNION ALL
++            SELECT g.pilot_id, 'FREELANCE', g.granted_at FROM pilot_freelance_access g JOIN profiles p3 ON p3.id = g.pilot_id AND p3.career_role = 'PILOT_ONLY'
++            WHERE g.company_id = cid
++            ORDER BY 3 DESC LIMIT 200) m
++      JOIN profiles p ON p.id = m.pid) q), '[]'),
++    'banned', coalesce((SELECT jsonb_agg(jsonb_build_object('pilot_id', b.pilot_id, 'callsign', p.callsign, 'banned_at', b.banned_at, 'reason', b.reason) ORDER BY b.banned_at DESC)
++      FROM (SELECT * FROM pilot_company_bans WHERE company_id = cid ORDER BY banned_at DESC LIMIT 200) b JOIN profiles p ON p.id = b.pilot_id), '[]'));
++END $$;
++
++CREATE OR REPLACE FUNCTION public.dismiss_pilot(p_pilot uuid, p_reason text DEFAULT NULL, p_ban boolean DEFAULT true) RETURNS jsonb
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
++DECLARE uid uuid := auth.uid(); cid uuid; p profiles; reason text; dismissed text[] := '{}'; r record;
++BEGIN
++  IF uid IS NULL THEN RAISE EXCEPTION 'Not authenticated'; END IF;
++  reason := nullif(btrim(regexp_replace(coalesce(p_reason, ''), '[[:cntrl:][:space:]]+', ' ', 'g')), '');
++  IF char_length(reason) > 280 THEN RAISE EXCEPTION 'Reason is limited to 280 characters'; END IF;
++  SELECT * INTO p FROM profiles WHERE id = p_pilot FOR UPDATE;
++  IF NOT FOUND THEN RAISE EXCEPTION 'Pilot not found'; END IF;
++  SELECT id INTO cid FROM companies WHERE user_id = uid AND NOT is_personal FOR UPDATE;
++  IF cid IS NULL OR p_pilot = uid THEN RAISE EXCEPTION 'Pilot not found'; END IF;
++  IF p.roster_company_id = cid THEN
++    UPDATE profiles SET roster_company_id = NULL, roster_joined_at = NULL WHERE id = p_pilot;
++    dismissed := dismissed || 'ROSTER'::text;
++  END IF;
++  DELETE FROM pilot_freelance_access WHERE pilot_id = p_pilot AND company_id = cid;
++  IF FOUND THEN dismissed := dismissed || 'FREELANCE'::text; END IF;
++  IF cardinality(dismissed) = 0 AND NOT coalesce(p_ban, false) THEN RAISE EXCEPTION 'Pilot not found'; END IF;
++  -- Nowe dispatche i rezerwacje zablokowane; trwające loty kończą się na zamrożonych warunkach (flights.pilot_mode/pct).
++  UPDATE fleet_aircraft SET reserved_by = NULL, reserved_until = NULL WHERE reserved_by = p_pilot AND company_id = cid;
++  FOR r IN UPDATE pilot_applications SET status = 'REJECTED', decided_at = now(), decided_by = uid
++           WHERE pilot_id = p_pilot AND company_id = cid AND status = 'PENDING' RETURNING id LOOP
++    UPDATE companies SET recruit_pending = greatest(recruit_pending - 1, 0) WHERE id = cid;
++  END LOOP;
++  IF coalesce(p_ban, false) THEN
++    INSERT INTO pilot_company_bans (company_id, pilot_id, reason) VALUES (cid, p_pilot, reason)
++    ON CONFLICT (company_id, pilot_id) DO UPDATE SET reason = EXCLUDED.reason, banned_at = now();
++  END IF;
++  INSERT INTO pilot_membership_events (company_id, pilot_id, event, mode, reason, actor_id)
++  SELECT cid, p_pilot, 'DISMISSED', m, reason, uid FROM unnest(CASE WHEN cardinality(dismissed) = 0 THEN ARRAY[NULL::text] ELSE dismissed END) m;
++  UPDATE profiles SET recruit_unseen = recruit_unseen + 1 WHERE id = p_pilot;
++  RETURN jsonb_build_object('dismissed', to_jsonb(dismissed), 'banned', coalesce(p_ban, false));
++END $$;
++
++CREATE OR REPLACE FUNCTION public.lift_pilot_ban(p_pilot uuid) RETURNS void
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
++DECLARE uid uuid := auth.uid(); cid uuid;
++BEGIN
++  IF uid IS NULL THEN RAISE EXCEPTION 'Not authenticated'; END IF;
++  SELECT id INTO cid FROM companies WHERE user_id = uid AND NOT is_personal;
++  DELETE FROM pilot_company_bans WHERE company_id = cid AND pilot_id = p_pilot;
++  IF NOT FOUND THEN RAISE EXCEPTION 'Pilot not found'; END IF;
++  INSERT INTO pilot_membership_events (company_id, pilot_id, event, actor_id) VALUES (cid, p_pilot, 'BAN_LIFTED', uid);
++END $$;
++
++-- 7) Listy dla pilota ------------------------------------------------------------------------------------------------------
++DROP FUNCTION IF EXISTS public.hiring_companies();
++CREATE FUNCTION public.hiring_companies() RETURNS TABLE(company_id uuid, name text, icao_code text, home_base_icao text,
++  roster_commission_pct numeric, freelance_commission_pct numeric, fleet_count bigint, hiring_mode text,
++  my_application_id uuid, my_application_status text, my_application_mode text, flying_freelance boolean)
++LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
++SELECT c.id, c.name, c.icao_code, c.home_base_icao, c.roster_commission_pct, c.freelance_commission_pct,
++  (SELECT count(*) FROM fleet_aircraft f WHERE f.company_id = c.id AND f.returned_at IS NULL),
++  c.hiring_mode, a.id, a.status, a.requested_mode,
++  EXISTS (SELECT 1 FROM pilot_freelance_access g WHERE g.pilot_id = auth.uid() AND g.company_id = c.id)
++FROM companies c
++LEFT JOIN LATERAL (SELECT x.id, CASE WHEN x.status = 'PENDING' AND x.created_at < now() - interval '14 days' THEN 'EXPIRED' ELSE x.status END status,
++    x.requested_mode FROM pilot_applications x
++  WHERE x.pilot_id = auth.uid() AND x.company_id = c.id ORDER BY x.created_at DESC LIMIT 1) a ON true
++WHERE auth.uid() IS NOT NULL AND NOT c.is_personal AND c.user_id <> auth.uid()
++  AND (c.hiring_mode <> 'closed' OR EXISTS (SELECT 1 FROM pilot_freelance_access g WHERE g.pilot_id = auth.uid() AND g.company_id = c.id))
++  AND NOT EXISTS (SELECT 1 FROM pilot_company_bans b WHERE b.company_id = c.id AND b.pilot_id = auth.uid())
++ORDER BY c.name
++LIMIT 200 $$;
++
++DO $prof$
++DECLARE d text := pg_get_functiondef('public.my_pilot_profile()'::regprocedure); anchor text := '''prices'',jsonb_build_object(';
++BEGIN
++  IF position('/*CR58:profile*/' IN d) = 0 THEN
++    IF position(anchor IN d) = 0 THEN RAISE EXCEPTION 'CR58: my_pilot_profile anchor missing'; END IF;
++    d := replace(d, anchor,
++      '''recruit_unseen'',p.recruit_unseen,'
++   || '''applications'',coalesce((SELECT jsonb_agg(jsonb_build_object(''id'',a.id,''company_id'',a.company_id,''company_name'',c.name,''icao_code'',c.icao_code,'
++   || '''mode'',a.requested_mode,''status'',CASE WHEN a.status=''PENDING'' AND a.created_at<now()-interval ''14 days'' THEN ''EXPIRED'' ELSE a.status END,'
++   || '''owner_reply'',a.owner_reply,''created_at'',a.created_at,''decided_at'',a.decided_at) ORDER BY a.created_at DESC)'
++   || ' FROM (SELECT * FROM pilot_applications x WHERE x.pilot_id=p.id AND (x.status=''PENDING'' OR x.decided_at>now()-interval ''30 days'') ORDER BY x.created_at DESC LIMIT 10) a'
++   || ' JOIN companies c ON c.id=a.company_id),''[]''::jsonb),'
++   || '''freelance'',coalesce((SELECT jsonb_agg(jsonb_build_object(''company_id'',c.id,''name'',c.name,''icao_code'',c.icao_code,''commission_pct'',c.freelance_commission_pct,''since'',g.granted_at) ORDER BY c.name)'
++   || ' FROM pilot_freelance_access g JOIN companies c ON c.id=g.company_id WHERE g.pilot_id=p.id),''[]''::jsonb),'
++   || '''dismissals'',coalesce((SELECT jsonb_agg(jsonb_build_object(''company_name'',c.name,''icao_code'',c.icao_code,''mode'',e.mode,''reason'',e.reason,''at'',e.created_at) ORDER BY e.created_at DESC)'
++   || ' FROM (SELECT * FROM pilot_membership_events x WHERE x.pilot_id=p.id AND x.event=''DISMISSED'' AND x.created_at>now()-interval ''30 days'' ORDER BY x.created_at DESC LIMIT 5) e'
++   || ' JOIN companies c ON c.id=e.company_id),''[]''::jsonb), /*CR58:profile*/ ' || anchor);
++    EXECUTE d;
++  END IF;
++END $prof$;
++
++-- 8) pilot_operations: zawężony skan floty + jedna wycena udziałów ----------------------------------------------------------
++CREATE OR REPLACE FUNCTION pg_temp.cr58_patch(p_fn text, p_marker text, p_old text, p_new text) RETURNS void
++LANGUAGE plpgsql AS $$
++DECLARE d text;
++BEGIN
++  d := pg_get_functiondef(p_fn::regprocedure);
++  IF position('/*CR58:' || p_marker || '*/' IN d) > 0 THEN RETURN; END IF;
++  IF position(p_old IN d) = 0 THEN RAISE EXCEPTION 'CR58: anchor % not found in %', p_marker, p_fn; END IF;
++  IF position(p_old IN substr(d, position(p_old IN d) + length(p_old))) > 0 THEN
++    RAISE EXCEPTION 'CR58: anchor % is not unique in %', p_marker, p_fn; END IF;
++  EXECUTE replace(d, p_old, p_new || '/*CR58:' || p_marker || '*/');
++END $$;
++
++-- 8a) Skan tylko flot linii z dostępu pilota (było: cała flota świata + 2× pilot_mode_for na maszynę).
++--     Kotwica 0105 („WHERE a.returned_at IS NULL AND pilot_mode_for(uid,a.id) IS NOT NULL”) zostaje nietknięta.
++SELECT pg_temp.cr58_patch('public.pilot_operations()', 'scope',
++  'FROM fleet_aircraft a JOIN companies c ON c.id=a.company_id JOIN aircraft_types t ON t.id=a.aircraft_type_id',
++  'FROM fleet_aircraft a JOIN companies c ON c.id=a.company_id AND a.company_id = ANY(pilot_company_scope(uid)) JOIN aircraft_types t ON t.id=a.aircraft_type_id');
++
++-- 8b) Wartość udziałów: leaderboard_totals() raz (i tylko gdy są udziały) zamiast company_net_worth() na każdy udział.
++--     company_net_worth(x) = coalesce(net_worth z leaderboard_totals() dla x, 0) → wynik identyczny.
++SELECT pg_temp.cr58_patch('public.pilot_operations()', 'stakes_value',
++  '''current_value'',round(greatest(company_net_worth(c.id),0)*s.pct/100,2)',
++  '''current_value'',round(greatest(coalesce(nw.net_worth,0),0)*s.pct/100,2)');
++SELECT pg_temp.cr58_patch('public.pilot_operations()', 'stakes_join',
++  'FROM company_stakes s JOIN companies c ON c.id=s.company_id WHERE s.holder_id=uid AND s.sold_at IS NULL)',
++  'FROM company_stakes s JOIN companies c ON c.id=s.company_id'
++  || ' LEFT JOIN (SELECT l.company_id, l.net_worth FROM leaderboard_totals() l'
++  || ' WHERE EXISTS (SELECT 1 FROM company_stakes z WHERE z.holder_id=uid AND z.sold_at IS NULL)) nw ON nw.company_id=c.id'
++  || ' WHERE s.holder_id=uid AND s.sold_at IS NULL)');
++
++-- 9) Uprawnienia -----------------------------------------------------------------------------------------------------------
++REVOKE ALL ON FUNCTION public.apply_to_airline(uuid,text,text), public.withdraw_application(uuid), public.leave_freelance(uuid),
++  public.leave_roster(), public.join_roster(uuid), public.mark_recruitment_seen(), public.set_company_recruitment(text,numeric,numeric),
++  public.decide_application(uuid,boolean,text), public.company_applications(timestamptz,uuid),
++  public.applicant_career_card(uuid,timestamptz,uuid), public.company_pilots(), public.dismiss_pilot(uuid,text,boolean),
++  public.lift_pilot_ban(uuid), public.hiring_companies() FROM PUBLIC, anon;
++GRANT EXECUTE ON FUNCTION public.apply_to_airline(uuid,text,text), public.withdraw_application(uuid), public.leave_freelance(uuid),
++  public.leave_roster(), public.join_roster(uuid), public.mark_recruitment_seen(), public.set_company_recruitment(text,numeric,numeric),
++  public.decide_application(uuid,boolean,text), public.company_applications(timestamptz,uuid),
++  public.applicant_career_card(uuid,timestamptz,uuid), public.company_pilots(), public.dismiss_pilot(uuid,text,boolean),
++  public.lift_pilot_ban(uuid), public.hiring_companies() TO authenticated;
++
++COMMIT;
++
++-- Post-check (odkomentuj i uruchom po wdrożeniu; tylko odczyt):
++-- SELECT hiring_mode, is_hiring, count(*) FROM public.companies WHERE NOT is_personal GROUP BY 1, 2;   -- approval↔true, closed↔false
++-- SELECT count(*) FROM public.pilot_freelance_access;                                                  -- = freelancerzy z 30 dni (PROD: 0)
++-- SELECT proname, position('/*CR58:' IN prosrc) > 0 AS patched FROM pg_proc
++--  WHERE pronamespace = 'public'::regnamespace AND proname IN ('pilot_mode_for','pilot_operations','my_pilot_profile','join_roster','leave_roster');
++-- SELECT has_table_privilege('authenticated','public.pilot_applications','SELECT');                    -- false
++-- SELECT has_function_privilege('anon','public.apply_to_airline(uuid,text,text)','EXECUTE');           -- false
+diff --git a/roadmap.md b/roadmap.md
+index 013bc33..3220a0b 100644
+--- a/roadmap.md
++++ b/roadmap.md
+@@ -545,3 +545,12 @@
+ - [x] Frontend: `radar-cells.ts` (`radarCells`, `radarCellQuery` 15 min, no polling; `placeLabels` collision, max 40 labels), `RadarMap.tsx` (all airports as dots on one canvas; square tiles/chips for important airports, rebuilt once per pan/zoom; no pulse rings/gauges/popups; crisis zones from `supplyZonesQuery`; flight markers moved every 5 s instead of rebuilt every 1 s; callsigns for own/focused/zoom ≥ 7), `RadarAirportCard.tsx` floating card, `radar.tsx` (no world/tier/context-of-everything/FBO-registry queries; one-airport details on click; 1 s clock only with a flight panel or the board open).
+ - [x] Tests: `radar-cells-sql.test.ts` (PGlite, 0142 twice: snapshot values, auth, bands/limits/order, TTL), `radar-cells.test.ts`, `radar-world.test.ts`; full vitest 920/920 (one pre-existing empty suite), `tsc --noEmit` clean, local screenshot.
+ - [x] 0142 on PROD, then frontend push; check pg_stat_statements after a day (reset first).
++
++## CR-58 — Pilot Applications & Approval (recruitment by application)
++- [x] Decisions (Maciek, 2026-12-12): one `hiring_mode` for Roster and Freelance — `closed` / `approval` (default) / `open`; pilots apply from /profile for either form with a short message and see Pending → Accepted / Rejected (+ owner reply) there; owner accepts with the candidate's career card (hours, % Butter/Smooth, Hard landings, recent flights); owner sees the airline's pilots and can dismiss (optional block on new applications, liftable); freelancers active in the last 30 days keep access at deployment (PROD: 0).
++- [x] `docs/sql/0143_cr58_pilot_applications.sql` (manual, replayable; requires 0105, 0128): `companies.hiring_mode` (+ `is_hiring` kept in sync by trigger, old `set_company_hiring` still works), `companies.recruit_pending`, `profiles.recruit_unseen`; server-only tables `pilot_applications`, `pilot_freelance_access`, `pilot_company_bans`, `pilot_membership_events`; RPCs `apply_to_airline` (max 3 pending, 7-day cooldown after rejection, 14-day lazy expiry, open = instant Roster), `withdraw_application`, `decide_application` (pilot lock → airline → application; stale candidate = WITHDRAWN), `company_applications` (keyset 20), `applicant_career_card` (keyset 20, own candidates/pilots only, no money), `company_pilots`, `dismiss_pilot`, `lift_pilot_ban`, `leave_freelance`, `mark_recruitment_seen`, `set_company_recruitment`; `pilot_mode_for` FREELANCE only with access or `open` and never when blocked; `join_roster` = Roster application; `hiring_companies` + mode and my status; `my_pilot_profile` + applications / freelance / dismissals.
++- [x] Egress / CPU: `pilot_operations` scans only fleets of airlines the pilot can fly (was: the whole world fleet + 2× `pilot_mode_for` per aircraft, also for owners on /profile) and calls `leaderboard_totals()` once instead of once per stake (PROD: 521 calls, 124 ms mean); indexes `fleet_aircraft(company_id)` active, `pilot_ledger(user_id, id DESC)`; /profile `pilot-ops` and `stake-market` get 5 min staleTime. Dots come from columns already loaded (`ensure_my_profile`, `companyQuery`): no new polling.
++- [x] Frontend: `recruitment.ts` (+ test), `PilotApplicationsPanel.tsx` (owner: applications, career card dialog, pilots, dismiss/block), `profile.tsx` (mode selector, pilot contracts & applications, Apply form), `AppShell.tsx` (dot), `pilot.functions.ts`, `recruitment-rules.ts`, `types.ts`, `guide.tsx`.
++- [x] Local PostgreSQL 16 (all migrations to 0142): 103/103 (mode mapping, grandfathering, apply limits/cooldown/expiry, decide/race of two airlines, dismissal mid-flight keeps frozen terms, ban survives `open`, privacy of career card, table/function grants, stake values identical, 0105 ↔ 0143 replays); `tsc --noEmit` clean, `vite build` OK, vitest recruitment 8/8.
++- [ ] 0143 on PROD, then frontend push; check `pilot_operations` in pg_stat_statements after a day (reset first).
++- [ ] Follow-up (not in CR-58): `companyQuery` still selects `*` with `airports(*)` on every screen.
+diff --git a/src/components/game/AppShell.tsx b/src/components/game/AppShell.tsx
+index 60046f3..56366a7 100644
+--- a/src/components/game/AppShell.tsx
++++ b/src/components/game/AppShell.tsx
+@@ -13,13 +13,14 @@ import { Logo } from "./Logo";
+ import aurora from "@/assets/smoothsky-aurora-logo.png.asset.json";
+ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+ import { SupporterBadge } from "./SupporterBadge";
++import { recruitmentDot } from "@/lib/recruitment";
+ 
+ export function AppShell({
+   children,
+   company: suppliedCompany,
+ }: {
+   children: ReactNode;
+-  company?: { icao_code: string; name: string; is_supporter?: boolean } | null;
++  company?: { icao_code: string; name: string; is_supporter?: boolean; recruit_pending?: number | null } | null;
+ }) {
+   const navigate = useNavigate();
+   const qc = useQueryClient();
+@@ -32,6 +33,8 @@ export function AppShell({
+   const [now, setNow] = useState(0);
+   useEffect(() => { setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(t); }, []);
+   const online = acarsOnline(pilot?.lastSeen, now);
++  // CR-58: columns already loaded by these two queries; no extra request and no polling.
++  const dot = recruitmentDot(pilot?.recruitUnseen, (company as { recruit_pending?: number | null } | null | undefined)?.recruit_pending);
+   async function signOut() {
+     await qc.cancelQueries();
+     qc.clear();
+@@ -121,6 +124,7 @@ export function AppShell({
+             <Link to="/profile" title={`Pilot profile · ACARS ${online ? "online" : "offline"}`} className="readout flex items-center gap-1.5 rounded-sm border border-amber/40 px-2 py-0.5 text-xs text-amber hover:bg-amber/10" activeProps={{ className: "bg-amber/10" }}>
+               <span aria-label={online ? "ACARS online" : "ACARS offline"} className={`h-2 w-2 rounded-full ${online ? "animate-pulse bg-primary" : "bg-muted-foreground/50"}`} />
+               {company?.icao_code ?? "PROFILE"}
++              {dot > 0 && <span aria-label={`${dot} recruitment update${dot === 1 ? "" : "s"}`} className="ml-0.5 rounded-full bg-destructive px-1.5 text-[10px] leading-4 text-destructive-foreground">{dot}</span>}
+             </Link>
+             <Button variant="ghost" size="sm" onClick={signOut}>
+               <LogOut className="h-4 w-4" /> Sign out
+diff --git a/src/components/game/PilotApplicationsPanel.tsx b/src/components/game/PilotApplicationsPanel.tsx
+new file mode 100644
+index 0000000..927aad4
+--- /dev/null
++++ b/src/components/game/PilotApplicationsPanel.tsx
+@@ -0,0 +1,506 @@
++import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
++import { useServerFn } from "@tanstack/react-start";
++import { useState } from "react";
++import { toast } from "sonner";
++import { Ban, Inbox, Users } from "lucide-react";
++import { Button } from "@/components/ui/button";
++import { Checkbox } from "@/components/ui/checkbox";
++import {
++  Dialog,
++  DialogContent,
++  DialogDescription,
++  DialogHeader,
++  DialogTitle,
++} from "@/components/ui/dialog";
++import { Textarea } from "@/components/ui/textarea";
++import { GRADE_META, formatVs, gradeShares } from "@/lib/career";
++import {
++  decideApplication,
++  dismissPilot,
++  getApplicantCareer,
++  getCompanyApplications,
++  getCompanyPilots,
++  liftPilotBan,
++} from "@/lib/pilot.functions";
++import { RECRUITMENT_TEXT_MAX } from "@/lib/recruitment-rules";
++import { butterSmoothPct, type ApplicationRow, type CompanyPilot } from "@/lib/recruitment";
++
++/**
++ * CR-58 (docs/sql/0143) owner panel on /profile: pending applications (keyset, 20 per page), the candidate's career card
++ * on click only, and the airline's pilots with Dismiss. No polling: 5 min staleTime, refreshed after own actions.
++ */
++const OWNER_STALE = 5 * 60_000;
++const fmtDate = (v: string | null | undefined) =>
++  v ? new Date(v).toISOString().slice(0, 10) : "—";
++
++export function PilotApplicationsPanel({ pending }: { pending: number }) {
++  const qc = useQueryClient();
++  const loadApps = useServerFn(getCompanyApplications);
++  const loadPilots = useServerFn(getCompanyPilots);
++  const decide = useServerFn(decideApplication);
++  const dismiss = useServerFn(dismissPilot);
++  const lift = useServerFn(liftPilotBan);
++  const [card, setCard] = useState<{ pilotId: string; callsign: string | null } | null>(null);
++  const [reply, setReply] = useState<Record<string, string>>({});
++  const [busy, setBusy] = useState<string | null>(null);
++  const [fire, setFire] = useState<CompanyPilot | null>(null);
++
++  const apps = useInfiniteQuery({
++    queryKey: ["recruit-applications"],
++    queryFn: ({ pageParam }) =>
++      loadApps({ data: pageParam ? { beforeTs: pageParam.ts, beforeId: pageParam.id } : {} }),
++    initialPageParam: null as { ts: string; id: string } | null,
++    getNextPageParam: (last) => last.next,
++    staleTime: OWNER_STALE,
++    refetchOnWindowFocus: false,
++    refetchInterval: false,
++  });
++  const pilots = useQuery({
++    queryKey: ["recruit-pilots"],
++    queryFn: () => loadPilots(),
++    staleTime: OWNER_STALE,
++    refetchOnWindowFocus: false,
++    refetchInterval: false,
++  });
++  const rows = apps.data?.pages.flatMap((p) => p.items) ?? [];
++
++  const refresh = () =>
++    Promise.all([
++      qc.invalidateQueries({ queryKey: ["recruit-applications"] }),
++      qc.invalidateQueries({ queryKey: ["recruit-pilots"] }),
++      qc.invalidateQueries({ queryKey: ["company"] }),
++    ]);
++  const act = async (key: string, fn: () => Promise<unknown>, ok: string) => {
++    if (busy) return;
++    setBusy(key);
++    try {
++      await fn();
++      toast.success(ok);
++      await refresh();
++    } catch (e) {
++      toast.error(e instanceof Error ? e.message : "Action failed");
++    } finally {
++      setBusy(null);
++    }
++  };
++  const onDecide = (a: ApplicationRow, accept: boolean) =>
++    act(
++      a.id,
++      async () => {
++        const r = await decide({
++          data: { id: a.id, accept, reply: reply[a.id]?.trim() || undefined },
++        });
++        if (r.status === "EXPIRED") throw new Error("This application expired after 14 days");
++        if (r.status === "WITHDRAWN")
++          throw new Error("The pilot is no longer available (contract elsewhere or career change)");
++      },
++      accept ? `${a.callsign ?? "Pilot"} accepted` : `${a.callsign ?? "Pilot"} rejected`,
++    );
++
++  return (
++    <div className="mt-6 grid gap-6 lg:grid-cols-2">
++      <section aria-label="Pilot applications" className="instrument p-5">
++        <p className="flex items-center gap-2 text-xs uppercase text-muted-foreground">
++          <Inbox className="h-4 w-4" /> Pilot applications
++          {pending > 0 && (
++            <span className="readout rounded-sm bg-destructive px-1.5 text-[10px] text-destructive-foreground">
++              {pending}
++            </span>
++          )}
++        </p>
++        {apps.isPending && (
++          <p className="mt-3 text-sm text-muted-foreground">Loading applications…</p>
++        )}
++        {apps.error && (
++          <p role="alert" className="mt-3 text-sm text-destructive">
++            Applications unavailable
++          </p>
++        )}
++        {!apps.isPending && rows.length === 0 && (
++          <p className="mt-3 text-sm text-muted-foreground">
++            No pending applications. Pilots apply from their profile; applications expire after 14
++            days.
++          </p>
++        )}
++        <ul className="mt-2 divide-y divide-border">
++          {rows.map((a) => {
++            const bs = butterSmoothPct(a.butter_smooth, a.graded);
++            return (
++              <li key={a.id} className="space-y-2 py-3 text-sm">
++                <div className="flex flex-wrap items-center justify-between gap-2">
++                  <div>
++                    <button
++                      type="button"
++                      className="font-semibold text-primary underline-offset-2 hover:underline"
++                      onClick={() => setCard({ pilotId: a.pilot_id, callsign: a.callsign })}
++                    >
++                      {a.callsign ?? "Pilot"}
++                    </button>
++                    <span className="readout ml-2 text-xs">{a.mode}</span>
++                    {a.previously_dismissed && (
++                      <span className="readout ml-2 text-xs text-destructive">
++                        dismissed before
++                      </span>
++                    )}
++                    <div className="readout text-xs text-muted-foreground">
++                      {Number(a.hours).toFixed(1)} h · {a.flights} flights ·{" "}
++                      {bs === null ? "no ACARS grades" : `${bs}% Butter/Smooth`} · {a.hard} hard ·
++                      applied {fmtDate(a.created_at)}
++                    </div>
++                  </div>
++                </div>
++                {a.message && (
++                  <p className="whitespace-pre-wrap break-words rounded-sm bg-panel px-2 py-1 text-xs">
++                    “{a.message}”
++                  </p>
++                )}
++                <Textarea
++                  aria-label="Reply to the pilot (optional)"
++                  placeholder="Reply (optional, shown to the pilot)"
++                  maxLength={RECRUITMENT_TEXT_MAX}
++                  rows={1}
++                  value={reply[a.id] ?? ""}
++                  onChange={(e) => setReply({ ...reply, [a.id]: e.target.value })}
++                />
++                <div className="flex gap-2">
++                  <Button size="sm" disabled={busy !== null} onClick={() => void onDecide(a, true)}>
++                    Accept
++                  </Button>
++                  <Button
++                    size="sm"
++                    variant="outline"
++                    disabled={busy !== null}
++                    onClick={() => void onDecide(a, false)}
++                  >
++                    Reject
++                  </Button>
++                </div>
++              </li>
++            );
++          })}
++        </ul>
++        {apps.hasNextPage && (
++          <Button
++            className="mt-2"
++            size="sm"
++            variant="ghost"
++            disabled={apps.isFetchingNextPage}
++            onClick={() => void apps.fetchNextPage()}
++          >
++            {apps.isFetchingNextPage ? "Loading…" : "Older applications"}
++          </Button>
++        )}
++      </section>
++
++      <section aria-label="Airline pilots" className="instrument p-5">
++        <p className="flex items-center gap-2 text-xs uppercase text-muted-foreground">
++          <Users className="h-4 w-4" /> Our pilots
++        </p>
++        {pilots.isPending && <p className="mt-3 text-sm text-muted-foreground">Loading pilots…</p>}
++        {pilots.data && pilots.data.pilots.length === 0 && (
++          <p className="mt-3 text-sm text-muted-foreground">No Roster or Freelance pilots yet.</p>
++        )}
++        <ul className="mt-2 divide-y divide-border">
++          {pilots.data?.pilots.map((p) => (
++            <li
++              key={`${p.pilot_id}-${p.mode}`}
++              className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
++            >
++              <div>
++                <button
++                  type="button"
++                  className="font-semibold text-primary underline-offset-2 hover:underline"
++                  onClick={() => setCard({ pilotId: p.pilot_id, callsign: p.callsign })}
++                >
++                  {p.callsign ?? "Pilot"}
++                </button>
++                <span className="readout ml-2 text-xs">{p.mode}</span>
++                <div className="readout text-xs text-muted-foreground">
++                  since {fmtDate(p.since)} · {p.flights_with_us} flights with us · {p.hard_with_us}{" "}
++                  hard
++                </div>
++              </div>
++              <Button
++                size="sm"
++                variant="outline"
++                disabled={busy !== null}
++                onClick={() => setFire(p)}
++              >
++                Dismiss
++              </Button>
++            </li>
++          ))}
++        </ul>
++        {pilots.data && pilots.data.banned.length > 0 && (
++          <>
++            <p className="mt-4 flex items-center gap-2 text-xs uppercase text-muted-foreground">
++              <Ban className="h-3.5 w-3.5" /> Blocked from applying
++            </p>
++            <ul className="mt-1 divide-y divide-border">
++              {pilots.data.banned.map((b) => (
++                <li
++                  key={b.pilot_id}
++                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
++                >
++                  <div>
++                    <span className="font-semibold">{b.callsign ?? "Pilot"}</span>
++                    <div className="text-xs text-muted-foreground">
++                      {fmtDate(b.banned_at)}
++                      {b.reason ? ` · ${b.reason}` : ""}
++                    </div>
++                  </div>
++                  <Button
++                    size="sm"
++                    variant="ghost"
++                    disabled={busy !== null}
++                    onClick={() =>
++                      void act(
++                        `lift-${b.pilot_id}`,
++                        () => lift({ data: { pilotId: b.pilot_id } }),
++                        "Block lifted",
++                      )
++                    }
++                  >
++                    Lift block
++                  </Button>
++                </li>
++              ))}
++            </ul>
++          </>
++        )}
++        <p className="mt-3 text-[11px] text-muted-foreground">
++          Dismissal stops new reservations and dispatches at once. Flights already under way finish
++          on their frozen terms.
++        </p>
++      </section>
++
++      <DismissDialog
++        pilot={fire}
++        busy={busy !== null}
++        onClose={() => setFire(null)}
++        onConfirm={(reason, ban) => {
++          const p = fire!;
++          setFire(null);
++          void act(
++            `fire-${p.pilot_id}`,
++            () => dismiss({ data: { pilotId: p.pilot_id, reason: reason || undefined, ban } }),
++            `${p.callsign ?? "Pilot"} dismissed`,
++          );
++        }}
++      />
++      <CareerDialog target={card} onClose={() => setCard(null)} />
++    </div>
++  );
++}
++
++function DismissDialog({
++  pilot,
++  busy,
++  onClose,
++  onConfirm,
++}: {
++  pilot: CompanyPilot | null;
++  busy: boolean;
++  onClose: () => void;
++  onConfirm: (reason: string, ban: boolean) => void;
++}) {
++  const [reason, setReason] = useState("");
++  const [ban, setBan] = useState(true);
++  return (
++    <Dialog
++      open={pilot !== null}
++      onOpenChange={(o) => {
++        if (!o) {
++          onClose();
++          setReason("");
++          setBan(true);
++        }
++      }}
++    >
++      <DialogContent>
++        <DialogHeader>
++          <DialogTitle>Dismiss {pilot?.callsign ?? "pilot"}?</DialogTitle>
++          <DialogDescription>
++            Ends their {pilot?.mode === "ROSTER" ? "Roster contract" : "Freelance access"} now.
++            Flights already under way are not affected.
++          </DialogDescription>
++        </DialogHeader>
++        <Textarea
++          aria-label="Reason (shown to the pilot)"
++          placeholder="Reason (optional, shown to the pilot)"
++          maxLength={RECRUITMENT_TEXT_MAX}
++          value={reason}
++          onChange={(e) => setReason(e.target.value)}
++        />
++        <label className="flex items-center gap-2 text-sm">
++          <Checkbox checked={ban} onCheckedChange={(v) => setBan(v === true)} /> Block new
++          applications (you can lift it later)
++        </label>
++        <div className="flex justify-end gap-2">
++          <Button variant="ghost" onClick={onClose}>
++            Cancel
++          </Button>
++          <Button
++            variant="destructive"
++            disabled={busy}
++            onClick={() => {
++              onConfirm(reason.trim(), ban);
++              setReason("");
++              setBan(true);
++            }}
++          >
++            Dismiss
++          </Button>
++        </div>
++      </DialogContent>
++    </Dialog>
++  );
++}
++
++/** Loaded only while open; recent flights keyset (20 per page). */
++function CareerDialog({
++  target,
++  onClose,
++}: {
++  target: { pilotId: string; callsign: string | null } | null;
++  onClose: () => void;
++}) {
++  const load = useServerFn(getApplicantCareer);
++  const q = useInfiniteQuery({
++    queryKey: ["recruit-career", target?.pilotId],
++    queryFn: ({ pageParam }) =>
++      load({
++        data: {
++          pilotId: target!.pilotId,
++          ...(pageParam ? { beforeTs: pageParam.ts, beforeId: pageParam.id } : {}),
++        },
++      }),
++    initialPageParam: null as { ts: string; id: string } | null,
++    getNextPageParam: (last) => last.next,
++    enabled: target !== null,
++    staleTime: 10 * 60_000,
++    refetchOnWindowFocus: false,
++    refetchInterval: false,
++  });
++  const first = q.data?.pages[0];
++  const s = first?.summary;
++  const shares = gradeShares(s?.grades);
++  const recent = q.data?.pages.flatMap((p) => p.recent) ?? [];
++  return (
++    <Dialog
++      open={target !== null}
++      onOpenChange={(o) => {
++        if (!o) onClose();
++      }}
++    >
++      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
++        <DialogHeader>
++          <DialogTitle>{target?.callsign ?? "Pilot"} · career card</DialogTitle>
++          <DialogDescription>
++            {first
++              ? `Based at ${first.home_icao ?? "—"} · ratings T${(first.type_ratings ?? []).join(", T")} · pilot since ${fmtDate(first.since)}`
++              : "Loading…"}
++          </DialogDescription>
++        </DialogHeader>
++        {q.error && (
++          <p role="alert" className="text-sm text-destructive">
++            {q.error instanceof Error ? q.error.message : "Career unavailable"}
++          </p>
++        )}
++        {s && (
++          <dl className="readout grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
++            <div>
++              <dt className="text-[11px] uppercase text-muted-foreground">Block hours</dt>
++              <dd className="text-xl">{Number(s.hours).toFixed(1)}</dd>
++            </div>
++            <div>
++              <dt className="text-[11px] uppercase text-muted-foreground">Flights (ACARS)</dt>
++              <dd className="text-xl">
++                {s.flights}{" "}
++                <span className="text-sm text-muted-foreground">({s.acars_flights})</span>
++              </dd>
++            </div>
++            <div>
++              <dt className="text-[11px] uppercase text-muted-foreground">Avg · best</dt>
++              <dd className="text-xl">
++                {formatVs(s.avg_vs)}{" "}
++                <span className="text-sm text-muted-foreground">· {formatVs(s.best_vs)}</span>
++              </dd>
++            </div>
++            <div>
++              <dt className="text-[11px] uppercase text-muted-foreground">Last flight</dt>
++              <dd className="text-xl">{fmtDate(s.last_flight_at)}</dd>
++            </div>
++          </dl>
++        )}
++        {shares.length > 0 && (
++          <p className="readout flex flex-wrap gap-x-3 text-[11px]">
++            {shares.map((x) => (
++              <span key={x.grade} className={GRADE_META[x.grade].text}>
++                {GRADE_META[x.grade].icon} {GRADE_META[x.grade].label} {x.count} ({x.pct}%)
++              </span>
++            ))}
++          </p>
++        )}
++        {first?.history_with_us && first.history_with_us.length > 0 && (
++          <p className="text-xs text-muted-foreground">
++            With us:{" "}
++            {first.history_with_us
++              .map(
++                (h) =>
++                  `${h.event.toLowerCase().replace("_", " ")}${h.mode ? ` (${h.mode.toLowerCase()})` : ""} ${fmtDate(h.at)}`,
++              )
++              .join(" · ")}
++          </p>
++        )}
++        {recent.length > 0 && (
++          <table className="readout w-full text-xs">
++            <thead>
++              <tr className="text-left text-muted-foreground">
++                <th>Date</th>
++                <th>Flight</th>
++                <th>Route</th>
++                <th>Type</th>
++                <th>Landing</th>
++              </tr>
++            </thead>
++            <tbody>
++              {recent.map((f) => (
++                <tr key={f.flight_id} className="border-t border-border">
++                  <td className="py-1">{fmtDate(f.completed_at)}</td>
++                  <td>
++                    {f.airline ?? ""} {f.flight_number ?? "—"}
++                  </td>
++                  <td>
++                    {f.origin}→{f.destination}
++                  </td>
++                  <td>{f.aircraft_type ?? "—"}</td>
++                  <td className={f.grade ? GRADE_META[f.grade].text : "text-muted-foreground"}>
++                    {f.grade
++                      ? `${GRADE_META[f.grade].icon} ${formatVs(f.landing_vs)}`
++                      : f.acars
++                        ? "—"
++                        : "web"}
++                  </td>
++                </tr>
++              ))}
++            </tbody>
++          </table>
++        )}
++        {s && s.flights === 0 && (
++          <p className="text-sm text-muted-foreground">No completed flights yet.</p>
++        )}
++        {q.hasNextPage && (
++          <Button
++            size="sm"
++            variant="ghost"
++            disabled={q.isFetchingNextPage}
++            onClick={() => void q.fetchNextPage()}
++          >
++            {q.isFetchingNextPage ? "Loading…" : "Older flights"}
++          </Button>
++        )}
++      </DialogContent>
++    </Dialog>
++  );
++}
+diff --git a/src/integrations/supabase/types.ts b/src/integrations/supabase/types.ts
+index 47f996f..a14b95f 100644
+--- a/src/integrations/supabase/types.ts
++++ b/src/integrations/supabase/types.ts
+@@ -329,6 +329,7 @@ export type Database = {
+           created_at: string
+           freelance_commission_pct: number
+           home_base_icao: string
++          hiring_mode: string
+           hq_relocated_at: string | null
+           icao_code: string
+           id: string
+@@ -339,6 +340,7 @@ export type Database = {
+           next_dividend_at: string
+           next_flight_sequence: number
+           prev_week_rank: number | null
++          recruit_pending: number
+           roster_commission_pct: number
+           stake_offer_pct: number
+           user_id: string
+@@ -352,6 +354,7 @@ export type Database = {
+           created_at?: string
+           freelance_commission_pct?: number
+           home_base_icao: string
++          hiring_mode?: string
+           hq_relocated_at?: string | null
+           icao_code: string
+           id?: string
+@@ -362,6 +365,7 @@ export type Database = {
+           next_dividend_at?: string
+           next_flight_sequence?: number
+           prev_week_rank?: number | null
++          recruit_pending?: number
+           roster_commission_pct?: number
+           stake_offer_pct?: number
+           user_id: string
+@@ -374,6 +378,7 @@ export type Database = {
+           created_at?: string
+           freelance_commission_pct?: number
+           home_base_icao?: string
++          hiring_mode?: string
+           hq_relocated_at?: string | null
+           icao_code?: string
+           id?: string
+@@ -384,6 +389,7 @@ export type Database = {
+           next_dividend_at?: string
+           next_flight_sequence?: number
+           prev_week_rank?: number | null
++          recruit_pending?: number
+           roster_commission_pct?: number
+           stake_offer_pct?: number
+           user_id?: string
+@@ -1197,6 +1203,7 @@ export type Database = {
+           id: string
+           last_position_at: string | null
+           pilot_home_icao: string | null
++          recruit_unseen: number
+           roster_company_id: string | null
+           roster_joined_at: string | null
+           simbrief_username: string | null
+@@ -1212,6 +1219,7 @@ export type Database = {
+           id: string
+           last_position_at?: string | null
+           pilot_home_icao?: string | null
++          recruit_unseen?: number
+           roster_company_id?: string | null
+           roster_joined_at?: string | null
+           simbrief_username?: string | null
+@@ -1226,6 +1234,7 @@ export type Database = {
+           id?: string
+           last_position_at?: string | null
+           pilot_home_icao?: string | null
++          recruit_unseen?: number
+           roster_company_id?: string | null
+           roster_joined_at?: string | null
+           simbrief_username?: string | null
+@@ -1750,6 +1759,7 @@ export type Database = {
+           id: string
+           last_position_at: string | null
+           pilot_home_icao: string | null
++          recruit_unseen: number
+           roster_company_id: string | null
+           roster_joined_at: string | null
+           simbrief_username: string | null
+@@ -2049,6 +2059,35 @@ export type Database = {
+           is_fbo: boolean
+         }[]
+       }
++      applicant_career_card: {
++        Args: { p_before_id?: string; p_before_ts?: string; p_pilot: string }
++        Returns: Json
++      }
++      apply_to_airline: {
++        Args: { p_company: string; p_message?: string; p_mode: string }
++        Returns: Json
++      }
++      company_applications: {
++        Args: { p_before_id?: string; p_before_ts?: string }
++        Returns: Json
++      }
++      company_pilots: { Args: Record<PropertyKey, never>; Returns: Json }
++      decide_application: {
++        Args: { p_accept: boolean; p_id: string; p_reply?: string }
++        Returns: Json
++      }
++      dismiss_pilot: {
++        Args: { p_ban?: boolean; p_pilot: string; p_reason?: string }
++        Returns: Json
++      }
++      leave_freelance: { Args: { p_company: string }; Returns: undefined }
++      lift_pilot_ban: { Args: { p_pilot: string }; Returns: undefined }
++      mark_recruitment_seen: { Args: Record<PropertyKey, never>; Returns: undefined }
++      set_company_recruitment: {
++        Args: { p_freelance: number; p_mode: string; p_roster: number }
++        Returns: undefined
++      }
++      withdraw_application: { Args: { p_id: string }; Returns: undefined }
+       get_vacation_status: { Args: Record<PropertyKey, never>; Returns: Json }
+       hiring_companies: {
+         Args: Record<PropertyKey, never>
+@@ -2056,8 +2095,13 @@ export type Database = {
+           company_id: string
+           fleet_count: number
+           freelance_commission_pct: number
++          flying_freelance: boolean
++          hiring_mode: string
+           home_base_icao: string
+           icao_code: string
++          my_application_id: string | null
++          my_application_mode: string | null
++          my_application_status: string | null
+           name: string
+           roster_commission_pct: number
+         }[]
+diff --git a/src/lib/pilot.functions.ts b/src/lib/pilot.functions.ts
+index 2dc7b3f..2cc1367 100644
+--- a/src/lib/pilot.functions.ts
++++ b/src/lib/pilot.functions.ts
+@@ -2,7 +2,8 @@ import { parseSimbriefRoute, type RouteWaypoint } from "@/lib/route-waypoints";
+ import { createServerFn } from "@tanstack/react-start";
+ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+ import { z } from "zod";
+-import { hiringSchema, recruitmentSettings, validateHiring } from "./recruitment-rules";
++import { hiringSchema, recruitmentSettings, recruitmentTextSchema, validateHiring } from "./recruitment-rules";
++import type { ApplicantCard, CompanyApplicationsPage, CompanyPilots, HiringCompany, MyApplication, MyDismissal, MyFreelance } from "./recruitment";
+ import type { Json } from "@/integrations/supabase/types";
+ 
+ export const simbriefUsernameSchema = z.string().trim().regex(/^[A-Za-z0-9_.-]{1,40}$/, "Use 1–40 letters, digits, dot, dash or underscore");
+@@ -13,7 +14,8 @@ export const getPilotProfile = createServerFn({ method: "GET" })
+     const { data, error } = await context.supabase.rpc("ensure_my_profile");
+     if (error) throw new Error(error.message);
+     const p = data as { acars_api_key: string; acars_last_seen: string | null; simbrief_username: string | null };
+-    return { acarsKey: p.acars_api_key, lastSeen: p.acars_last_seen, simbriefUsername: p.simbrief_username, serverTime: Date.now() };
++    const p2 = p as typeof p & { recruit_unseen?: number | null };
++    return { acarsKey: p.acars_api_key, lastSeen: p.acars_last_seen, simbriefUsername: p.simbrief_username, recruitUnseen: Number(p2.recruit_unseen ?? 0), serverTime: Date.now() };
+   });
+ 
+ export const regenerateAcarsKey = createServerFn({ method: "POST" })
+@@ -63,6 +65,11 @@ export type CareerProfile = {
+   training_company: { id: string; name: string; balance: number } | null;
+   roster: { company_id: string; name: string; icao_code: string; commission_pct: number; joined_at: string } | null;
+   prices: { T3_4: number; T5: number; T6_7: number };
++  /** CR-58 (0143): absent before the migration runs. */
++  recruit_unseen?: number;
++  applications?: MyApplication[];
++  freelance?: MyFreelance[];
++  dismissals?: MyDismissal[];
+ };
+ 
+ export const getCareer = createServerFn({ method: "GET" })
+@@ -108,7 +115,7 @@ export const getHiringCompanies = createServerFn({ method: "GET" })
+   .handler(async ({ context }) => {
+     const { data, error } = await context.supabase.rpc("hiring_companies");
+     if (error) throw new Error(error.message);
+-    return data ?? [];
++    return (data ?? []) as HiringCompany[];
+   });
+ 
+ export const setCompanyHiring = createServerFn({ method: "POST" })
+@@ -118,7 +125,99 @@ export const setCompanyHiring = createServerFn({ method: "POST" })
+     const settings = await context.supabase.rpc("recruitment_commission_settings");
+     if (settings.error) throw new Error(settings.error.message);
+     validateHiring(data, recruitmentSettings(settings.data));
+-    const { error } = await context.supabase.rpc("set_company_hiring", { p_hiring: data.hiring, p_roster: data.roster, p_freelance: data.freelance });
++    const { error } = await context.supabase.rpc("set_company_recruitment", { p_mode: data.mode, p_roster: data.roster, p_freelance: data.freelance });
++    if (error) throw new Error(error.message);
++    return true;
++  });
++
++// ---- CR-58 Pilot Applications & Approval (docs/sql/0143). All state changes are SECURITY DEFINER RPCs. ----
++const uuid = z.string().uuid();
++const cursorSchema = z.object({ beforeTs: z.string().datetime({ offset: true }).optional(), beforeId: uuid.optional() });
++
++export const applyToAirline = createServerFn({ method: "POST" })
++  .middleware([requireSupabaseAuth])
++  .inputValidator(z.object({ companyId: uuid, mode: z.enum(["ROSTER", "FREELANCE"]), message: recruitmentTextSchema }))
++  .handler(async ({ data, context }) => {
++    const { data: r, error } = await context.supabase.rpc("apply_to_airline", { p_company: data.companyId, p_mode: data.mode, ...(data.message ? { p_message: data.message } : {}) });
++    if (error) throw new Error(error.message);
++    return r as { id: string; status: "PENDING" | "ACCEPTED" };
++  });
++
++export const withdrawApplication = createServerFn({ method: "POST" })
++  .middleware([requireSupabaseAuth])
++  .inputValidator(z.object({ id: uuid }))
++  .handler(async ({ data, context }) => {
++    const { error } = await context.supabase.rpc("withdraw_application", { p_id: data.id });
++    if (error) throw new Error(error.message);
++    return true;
++  });
++
++export const leaveFreelance = createServerFn({ method: "POST" })
++  .middleware([requireSupabaseAuth])
++  .inputValidator(z.object({ companyId: uuid }))
++  .handler(async ({ data, context }) => {
++    const { error } = await context.supabase.rpc("leave_freelance", { p_company: data.companyId });
++    if (error) throw new Error(error.message);
++    return true;
++  });
++
++export const markRecruitmentSeen = createServerFn({ method: "POST" })
++  .middleware([requireSupabaseAuth])
++  .handler(async ({ context }) => {
++    const { error } = await context.supabase.rpc("mark_recruitment_seen");
++    if (error) throw new Error(error.message);
++    return true;
++  });
++
++export const getCompanyApplications = createServerFn({ method: "POST" })
++  .middleware([requireSupabaseAuth])
++  .inputValidator(cursorSchema)
++  .handler(async ({ data, context }) => {
++    const { data: r, error } = await context.supabase.rpc("company_applications", { ...(data.beforeTs && data.beforeId ? { p_before_ts: data.beforeTs, p_before_id: data.beforeId } : {}) });
++    if (error) throw new Error(error.message);
++    return r as unknown as CompanyApplicationsPage;
++  });
++
++export const getApplicantCareer = createServerFn({ method: "POST" })
++  .middleware([requireSupabaseAuth])
++  .inputValidator(cursorSchema.extend({ pilotId: uuid }))
++  .handler(async ({ data, context }) => {
++    const { data: r, error } = await context.supabase.rpc("applicant_career_card", { p_pilot: data.pilotId, ...(data.beforeTs && data.beforeId ? { p_before_ts: data.beforeTs, p_before_id: data.beforeId } : {}) });
++    if (error) throw new Error(error.message);
++    return r as unknown as ApplicantCard;
++  });
++
++export const decideApplication = createServerFn({ method: "POST" })
++  .middleware([requireSupabaseAuth])
++  .inputValidator(z.object({ id: uuid, accept: z.boolean(), reply: recruitmentTextSchema }))
++  .handler(async ({ data, context }) => {
++    const { data: r, error } = await context.supabase.rpc("decide_application", { p_id: data.id, p_accept: data.accept, ...(data.reply ? { p_reply: data.reply } : {}) });
++    if (error) throw new Error(error.message);
++    return r as { status: "ACCEPTED" | "REJECTED" | "EXPIRED" | "WITHDRAWN"; reason?: string };
++  });
++
++export const getCompanyPilots = createServerFn({ method: "GET" })
++  .middleware([requireSupabaseAuth])
++  .handler(async ({ context }) => {
++    const { data, error } = await context.supabase.rpc("company_pilots");
++    if (error) throw new Error(error.message);
++    return data as unknown as CompanyPilots;
++  });
++
++export const dismissPilot = createServerFn({ method: "POST" })
++  .middleware([requireSupabaseAuth])
++  .inputValidator(z.object({ pilotId: uuid, reason: recruitmentTextSchema, ban: z.boolean() }))
++  .handler(async ({ data, context }) => {
++    const { error } = await context.supabase.rpc("dismiss_pilot", { p_pilot: data.pilotId, p_ban: data.ban, ...(data.reason ? { p_reason: data.reason } : {}) });
++    if (error) throw new Error(error.message);
++    return true;
++  });
++
++export const liftPilotBan = createServerFn({ method: "POST" })
++  .middleware([requireSupabaseAuth])
++  .inputValidator(z.object({ pilotId: uuid }))
++  .handler(async ({ data, context }) => {
++    const { error } = await context.supabase.rpc("lift_pilot_ban", { p_pilot: data.pilotId });
+     if (error) throw new Error(error.message);
+     return true;
+   });
+diff --git a/src/lib/recruitment-rules.test.ts b/src/lib/recruitment-rules.test.ts
+index 527258a..bc26155 100644
+--- a/src/lib/recruitment-rules.test.ts
++++ b/src/lib/recruitment-rules.test.ts
+@@ -4,13 +4,13 @@ import { defaultRecruitment, recruitmentSchema, validateHiring } from "./recruit
+ describe("configurable recruitment commissions", () => {
+   it("accepts administrator-adjusted roster rates outside the old range", () => {
+     const settings = recruitmentSchema.parse({ ...defaultRecruitment, roster: { min: 10, max: 60, default: 55 } });
+-    expect(validateHiring({ hiring: true, roster: 55, freelance: 25 }, settings).roster).toBe(55);
+-    expect(() => validateHiring({ hiring: true, roster: 61, freelance: 25 }, settings)).toThrow();
++    expect(validateHiring({ mode: "approval", roster: 55, freelance: 25 }, settings).roster).toBe(55);
++    expect(() => validateHiring({ mode: "approval", roster: 61, freelance: 25 }, settings)).toThrow();
+   });
+   it("accepts administrator-adjusted freelance rates outside the old range", () => {
+     const settings = recruitmentSchema.parse({ ...defaultRecruitment, freelance: { min: 5, max: 45, default: 40 } });
+-    expect(validateHiring({ hiring: true, roster: 40, freelance: 40 }, settings).freelance).toBe(40);
+-    expect(() => validateHiring({ hiring: true, roster: 40, freelance: 4 }, settings)).toThrow();
++    expect(validateHiring({ mode: "approval", roster: 40, freelance: 40 }, settings).freelance).toBe(40);
++    expect(() => validateHiring({ mode: "approval", roster: 40, freelance: 4 }, settings)).toThrow();
+   });
+   it("rejects a default outside its range", () => {
+     expect(recruitmentSchema.safeParse({ ...defaultRecruitment, roster: { min: 10, max: 50, default: 60 } }).success).toBe(false);
+diff --git a/src/lib/recruitment-rules.ts b/src/lib/recruitment-rules.ts
+index d98af2d..34e4d70 100644
+--- a/src/lib/recruitment-rules.ts
++++ b/src/lib/recruitment-rules.ts
+@@ -13,7 +13,14 @@ export const defaultRecruitment = recruitmentSchema.parse({
+ export function recruitmentSettings(value: unknown) {
+   return recruitmentSchema.parse(value ?? defaultRecruitment);
+ }
+-export const hiringSchema = z.object({ hiring: z.boolean(), roster: z.number().finite().min(0).max(100), freelance: z.number().finite().min(0).max(100) });
++/** CR-58 (docs/sql/0143): one recruitment mode for Roster and Freelance. */
++export const HIRING_MODES = ["closed", "approval", "open"] as const;
++export type HiringMode = (typeof HIRING_MODES)[number];
++export const hiringModeSchema = z.enum(HIRING_MODES);
++export const hiringSchema = z.object({ mode: hiringModeSchema, roster: z.number().finite().min(0).max(100), freelance: z.number().finite().min(0).max(100) });
++/** Mirrors the SQL limits: message/reply ≤ 280 characters, control characters collapsed server-side. */
++export const RECRUITMENT_TEXT_MAX = 280;
++export const recruitmentTextSchema = z.string().trim().max(RECRUITMENT_TEXT_MAX, `Keep it under ${RECRUITMENT_TEXT_MAX} characters`).optional();
+ export function validateHiring(value: z.infer<typeof hiringSchema>, settings: z.infer<typeof recruitmentSchema>) {
+   const data = hiringSchema.parse(value);
+   for (const mode of ["roster", "freelance"] as const) {
+diff --git a/src/lib/recruitment.test.ts b/src/lib/recruitment.test.ts
+new file mode 100644
+index 0000000..e7bbc9d
+--- /dev/null
++++ b/src/lib/recruitment.test.ts
+@@ -0,0 +1,35 @@
++import { describe, expect, it } from "vitest";
++import { applyState, butterSmoothPct, recruitmentDot } from "./recruitment";
++import { hiringSchema, recruitmentTextSchema } from "./recruitment-rules";
++
++describe("CR-58 recruitment helpers", () => {
++  it("butterSmoothPct handles empty and clamps", () => {
++    expect(butterSmoothPct(0, 0)).toBeNull();
++    expect(butterSmoothPct(3, 5)).toBe(60);
++    expect(butterSmoothPct(9, 5)).toBe(100);
++  });
++  it("applyState follows the SQL rules", () => {
++    const base = {
++      hiring_mode: "approval" as const,
++      my_application_status: null,
++      flying_freelance: false,
++    };
++    expect(applyState(base, false)).toBe("can_apply");
++    expect(applyState({ ...base, my_application_status: "PENDING" }, false)).toBe("pending");
++    expect(applyState({ ...base, hiring_mode: "open" }, false)).toBe("open");
++    expect(applyState({ ...base, flying_freelance: true }, false)).toBe("freelancing");
++    expect(applyState(base, true)).toBe("roster_only_elsewhere");
++  });
++  it("recruitmentDot sums both sides and ignores junk", () => {
++    expect(recruitmentDot(2, 3)).toBe(5);
++    expect(recruitmentDot(undefined, null)).toBe(0);
++    expect(recruitmentDot(-1, Number.NaN)).toBe(0);
++  });
++  it("schemas mirror SQL limits", () => {
++    expect(hiringSchema.safeParse({ mode: "approval", roster: 40, freelance: 25 }).success).toBe(
++      true,
++    );
++    expect(hiringSchema.safeParse({ mode: "wide", roster: 40, freelance: 25 }).success).toBe(false);
++    expect(recruitmentTextSchema.safeParse("x".repeat(281)).success).toBe(false);
++  });
++});
+diff --git a/src/lib/recruitment.ts b/src/lib/recruitment.ts
+new file mode 100644
+index 0000000..d14edaa
+--- /dev/null
++++ b/src/lib/recruitment.ts
+@@ -0,0 +1,177 @@
++import type { GradeCounts, LandingGrade } from "./career";
++import type { HiringMode } from "./recruitment-rules";
++
++/**
++ * CR-58 Pilot Applications & Approval (docs/sql/0143).
++ * Pilot status comes inside my_pilot_profile (["career"]) and the dots come from columns already loaded
++ * (profiles.recruit_unseen via ensure_my_profile, companies.recruit_pending via companyQuery): no extra polling.
++ * Owner lists are keyset-paginated RPCs (20 per page) fetched only when the panel is open.
++ */
++export type ApplicationStatus = "PENDING" | "ACCEPTED" | "REJECTED" | "WITHDRAWN" | "EXPIRED";
++export type PilotContractMode = "ROSTER" | "FREELANCE";
++
++export type HiringCompany = {
++  company_id: string;
++  name: string;
++  icao_code: string;
++  home_base_icao: string;
++  roster_commission_pct: number;
++  freelance_commission_pct: number;
++  fleet_count: number;
++  hiring_mode: HiringMode;
++  my_application_id: string | null;
++  my_application_status: ApplicationStatus | null;
++  my_application_mode: PilotContractMode | null;
++  flying_freelance: boolean;
++};
++export type MyApplication = {
++  id: string;
++  company_id: string;
++  company_name: string;
++  icao_code: string;
++  mode: PilotContractMode;
++  status: ApplicationStatus;
++  owner_reply: string | null;
++  created_at: string;
++  decided_at: string | null;
++};
++export type MyFreelance = {
++  company_id: string;
++  name: string;
++  icao_code: string;
++  commission_pct: number;
++  since: string;
++};
++export type MyDismissal = {
++  company_name: string;
++  icao_code: string;
++  mode: PilotContractMode | null;
++  reason: string | null;
++  at: string;
++};
++
++export type ApplicationRow = {
++  id: string;
++  pilot_id: string;
++  callsign: string | null;
++  home_icao: string | null;
++  mode: PilotContractMode;
++  message: string | null;
++  created_at: string;
++  type_ratings: number[];
++  hours: number;
++  flights: number;
++  graded: number;
++  butter_smooth: number;
++  hard: number;
++  previously_dismissed: boolean;
++};
++export type Cursor = { ts: string; id: string } | null;
++export type CompanyApplicationsPage = { items: ApplicationRow[]; next: Cursor };
++
++export type ApplicantFlight = {
++  flight_id: string;
++  completed_at: string;
++  flight_number: string | null;
++  origin: string;
++  destination: string;
++  aircraft_type: string | null;
++  minutes: number;
++  distance_nm: number;
++  acars: boolean;
++  landing_vs: number | null;
++  grade: LandingGrade | null;
++  airline: string | null;
++};
++export type ApplicantCard = {
++  pilot_id: string;
++  callsign: string | null;
++  home_icao: string | null;
++  type_ratings: number[];
++  since: string;
++  summary: null | {
++    flights: number;
++    acars_flights: number;
++    hours: number;
++    distance_nm: number;
++    avg_vs: number | null;
++    best_vs: number | null;
++    grades: GradeCounts;
++    last_flight_at: string | null;
++  };
++  history_with_us:
++    | null
++    | {
++        event: "JOINED" | "LEFT" | "DISMISSED" | "BAN_LIFTED" | "GRANDFATHERED";
++        mode: PilotContractMode | null;
++        at: string;
++      }[];
++  recent: ApplicantFlight[];
++  next: Cursor;
++};
++export type CompanyPilot = {
++  pilot_id: string;
++  callsign: string | null;
++  home_icao: string | null;
++  mode: PilotContractMode;
++  since: string | null;
++  flights_with_us: number;
++  hard_with_us: number;
++};
++export type CompanyPilots = {
++  pilots: CompanyPilot[];
++  banned: { pilot_id: string; callsign: string | null; banned_at: string; reason: string | null }[];
++};
++
++export const HIRING_MODE_META: Record<HiringMode, { label: string; hint: string }> = {
++  closed: {
++    label: "Closed",
++    hint: "No new applications. Current pilots stay until you dismiss them.",
++  },
++  approval: {
++    label: "By approval",
++    hint: "Pilots apply for Roster or Freelance; you accept or reject.",
++  },
++  open: {
++    label: "Open",
++    hint: "Anyone may fly freelance and Roster contracts are signed instantly.",
++  },
++};
++
++export const STATUS_META: Record<ApplicationStatus, { label: string; className: string }> = {
++  PENDING: { label: "Pending", className: "text-amber" },
++  ACCEPTED: { label: "Accepted", className: "text-primary" },
++  REJECTED: { label: "Rejected", className: "text-destructive" },
++  WITHDRAWN: { label: "Withdrawn", className: "text-muted-foreground" },
++  EXPIRED: { label: "Expired", className: "text-muted-foreground" },
++};
++
++/** Share of Butter + Smooth among graded (ACARS) landings, whole percent; null when nothing is graded. */
++export function butterSmoothPct(butterSmooth: number, graded: number): number | null {
++  const g = Number(graded),
++    b = Number(butterSmooth);
++  if (!Number.isFinite(g) || g <= 0 || !Number.isFinite(b)) return null;
++  return Math.round((Math.min(Math.max(b, 0), g) / g) * 100);
++}
++
++/** What the airline list shows next to the Apply button for one airline. */
++export function applyState(
++  co: Pick<HiringCompany, "hiring_mode" | "my_application_status" | "flying_freelance">,
++  hasRoster: boolean,
++): "freelancing" | "pending" | "open" | "can_apply" | "roster_only_elsewhere" {
++  if (co.flying_freelance && !hasRoster) return "freelancing";
++  if (co.my_application_status === "PENDING") return "pending";
++  if (hasRoster) return "roster_only_elsewhere";
++  if (co.hiring_mode === "open") return "open";
++  return "can_apply";
++}
++
++/** Total for the red dot next to Profile: pilot decisions not yet seen + applications waiting for the owner. */
++export function recruitmentDot(
++  pilotUnseen: number | null | undefined,
++  ownerPending: number | null | undefined,
++): number {
++  const a = Number(pilotUnseen ?? 0),
++    b = Number(ownerPending ?? 0);
++  return (Number.isFinite(a) ? Math.max(a, 0) : 0) + (Number.isFinite(b) ? Math.max(b, 0) : 0);
++}
+diff --git a/src/routes/_authenticated/guide.tsx b/src/routes/_authenticated/guide.tsx
+index 5b79f9f..baddd01 100644
+--- a/src/routes/_authenticated/guide.tsx
++++ b/src/routes/_authenticated/guide.tsx
+@@ -50,7 +50,7 @@ const MANUAL: ChapterDef[] = [
+         <>ACARS checks that your fuel burn, position and landing are physically plausible. Flying honestly is always the fastest way up.</>,
+         <>Weather or runway trouble? You can divert, and continue from the alternate later without losing the flight.</>,
+         <>Your <K>Pilot career</K> card in <L to="/profile">/profile</L> keeps your block hours, countries, best landing and touchdown grades across every airline you fly for. Touchdown records count ACARS flights only.</>,
+-        <>Prefer to fly for others? A pilot-only career lets you join an airline roster or take freelance jobs in <L to="/crew">Crew ops</L>.</>,
++        <>Prefer to fly for others? A pilot-only career lets you apply to an airline (Roster or Freelance) from your <L to="/profile">Profile</L>; once the owner accepts, fly its aircraft in <L to="/crew">Crew ops</L>.</>,
+       ] },
+     ],
+     captain: <>Your landing rate is recorded on every ACARS flight. Smooth arrivals keep your airframe healthy, your passengers happy and your name on a leaderboard.</>,
+diff --git a/src/routes/_authenticated/profile.tsx b/src/routes/_authenticated/profile.tsx
+index 135ba38..394aee2 100644
+--- a/src/routes/_authenticated/profile.tsx
++++ b/src/routes/_authenticated/profile.tsx
+@@ -11,12 +11,14 @@ import { PilotCareerCard } from "@/components/game/PilotCareerCard";
+ import { Button } from "@/components/ui/button";
+ import { Input } from "@/components/ui/input";
+ import { Label } from "@/components/ui/label";
+-import { Switch } from "@/components/ui/switch";
++import { Textarea } from "@/components/ui/textarea";
++import { PilotApplicationsPanel } from "@/components/game/PilotApplicationsPanel";
+ import { supabase } from "@/integrations/supabase/client";
+ import { companyQuery, economyQuery } from "@/lib/game";
+-import { recruitmentSettings } from "@/lib/recruitment-rules";
++import { HIRING_MODES, RECRUITMENT_TEXT_MAX, recruitmentSettings, type HiringMode } from "@/lib/recruitment-rules";
++import { HIRING_MODE_META, STATUS_META, applyState, type HiringCompany, type PilotContractMode } from "@/lib/recruitment";
+ import { formatCr } from "@/lib/rules";
+-import { buyPersonalAircraft, getPilotOps, getStakeMarket, stakeAction, buyTypeRating, getCareer, getHiringCompanies, getPilotProfile, rosterAction, setCompanyHiring, simbriefUsernameSchema } from "@/lib/pilot.functions";
++import { applyToAirline, buyPersonalAircraft, getPilotOps, getStakeMarket, stakeAction, buyTypeRating, getCareer, getHiringCompanies, getPilotProfile, leaveFreelance, markRecruitmentSeen, rosterAction, setCompanyHiring, simbriefUsernameSchema, withdrawApplication } from "@/lib/pilot.functions";
+ 
+ export const Route = createFileRoute("/_authenticated/profile")({
+   head: () => ({ meta: [
+@@ -45,15 +47,19 @@ function Profile() {
+   const loadPilot = useServerFn(getPilotProfile);
+   const { data: pilot } = useQuery({ queryKey: ["pilot-profile"], queryFn: () => loadPilot() });
+   const hiringFn = useServerFn(getHiringCompanies);
+-  const { data: hiring = [] } = useQuery({ queryKey: ["hiring"], queryFn: () => hiringFn(), enabled: c?.career_role === "PILOT_ONLY" });
++  const { data: hiring = [] } = useQuery({ queryKey: ["hiring"], queryFn: () => hiringFn(), enabled: c?.career_role === "PILOT_ONLY", staleTime: 5 * 60_000 });
+   const buy = useServerFn(buyTypeRating);
+   const roster = useServerFn(rosterAction);
+   const saveHiring = useServerFn(setCompanyHiring);
+   const [simbrief, setSimbrief] = useState("");
+   const [buyingRating, setBuyingRating] = useState<string | null>(null);
+-  const [h, setH] = useState({ hiring: false, roster: 40, freelance: 25 });
++  const [h, setH] = useState<{ mode: HiringMode; roster: number; freelance: number }>({ mode: "approval", roster: 40, freelance: 25 });
++  const seen = useServerFn(markRecruitmentSeen);
++  const unseen = Number(c?.recruit_unseen ?? 0);
++  // CR-58: opening /profile shows the decisions, so the dot clears once per visit (one tiny RPC, only when there is something).
++  useEffect(() => { if (unseen > 0) void seen().then(() => qc.invalidateQueries({ queryKey: ["pilot-profile"] })).catch(() => undefined); }, [unseen]); // eslint-disable-line react-hooks/exhaustive-deps
+   useEffect(() => { setSimbrief(pilot?.simbriefUsername ?? ""); }, [pilot?.simbriefUsername]);
+-  useEffect(() => { if (company) setH({ hiring: !!company.is_hiring, roster: Number(company.roster_commission_pct), freelance: Number(company.freelance_commission_pct) }); }, [company]);
++  useEffect(() => { if (company) setH({ mode: ((company as { hiring_mode?: HiringMode }).hiring_mode ?? (company.is_hiring ? "approval" : "closed")), roster: Number(company.roster_commission_pct), freelance: Number(company.freelance_commission_pct) }); }, [company]);
+ 
+   const run = async (fn: () => Promise<unknown>, ok: string) => {
+     try { await fn(); toast.success(ok); await Promise.all([refetch(), qc.invalidateQueries({ queryKey: ["company"] }), qc.invalidateQueries({ queryKey: ["hiring"] })]); }
+@@ -123,27 +129,19 @@ function Profile() {
+     {role === "ENTREPRENEUR" && company && <div className="instrument mt-6 p-5">
+       <p className="flex items-center gap-2 text-xs uppercase text-muted-foreground"><Briefcase className="h-4 w-4" /> Recruitment</p>
+       <div className="mt-3 grid gap-4 sm:grid-cols-3 sm:items-end">
+-        <label className="flex items-center gap-3 text-sm"><Switch checked={h.hiring} onCheckedChange={v => setH({ ...h, hiring: v })} /> Hiring pilots</label>
++        <div role="radiogroup" aria-label="Recruitment mode">
++          <Label>Recruitment mode</Label>
++          <div className="mt-2 flex flex-wrap gap-1">{HIRING_MODES.map(m => <Button key={m} type="button" size="sm" role="radio" aria-checked={h.mode === m} variant={h.mode === m ? "default" : "outline"} title={HIRING_MODE_META[m].hint} onClick={() => setH({ ...h, mode: m })}>{HIRING_MODE_META[m].label}</Button>)}</div>
++        </div>
+         <div><Label htmlFor="rc">Roster commission ({commissions.roster.min}–{commissions.roster.max}% of net)</Label><Input id="rc" type="number" min={commissions.roster.min} max={commissions.roster.max} step={0.1} value={h.roster} onChange={e => setH({ ...h, roster: Number(e.target.value) })} /></div>
+         <div><Label htmlFor="fc">Freelance commission ({commissions.freelance.min}–{commissions.freelance.max}% of net)</Label><Input id="fc" type="number" min={commissions.freelance.min} max={commissions.freelance.max} step={0.1} value={h.freelance} onChange={e => setH({ ...h, freelance: Number(e.target.value) })} /></div>
+       </div>
++      <p className="mt-3 text-xs text-muted-foreground">{HIRING_MODE_META[h.mode].hint}</p>
+       <Button className="mt-4" onClick={() => run(() => saveHiring({ data: h }), "Recruitment settings saved")}>Save recruitment</Button>
+     </div>}
++    {role === "ENTREPRENEUR" && company && <PilotApplicationsPanel pending={Number((company as { recruit_pending?: number }).recruit_pending ?? 0)} />}
+ 
+-    {role === "PILOT_ONLY" && <div className="instrument mt-6 p-5">
+-      <p className="flex items-center gap-2 text-xs uppercase text-muted-foreground"><Plane className="h-4 w-4" /> Roster contract</p>
+-      {c?.roster ? <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+-        <p>Flying for <span className="font-semibold">{c.roster.name}</span> <span className="readout text-primary">{c.roster.icao_code}</span> · {c.roster.commission_pct}% commission</p>
+-        <Button variant="outline" onClick={() => confirm("End your contract?") && run(() => roster({ data: { action: "leave" } }), "Contract ended")}>End contract</Button>
+-      </div> : <>
+-        <p className="mt-2 text-sm text-muted-foreground">One contract at a time. Otherwise you fly as a Freelancer.</p>
+-        <ul className="mt-3 divide-y divide-border">{hiring.map(co => <li key={co.company_id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+-          <div><span className="font-semibold">{co.name}</span> <span className="readout text-primary">{co.icao_code}</span><div className="text-xs text-muted-foreground">{co.home_base_icao} · {co.fleet_count} aircraft · roster {co.roster_commission_pct}% · freelance {co.freelance_commission_pct}%</div></div>
+-          <Button size="sm" onClick={() => run(() => roster({ data: { action: "join", companyId: co.company_id } }), `Signed with ${co.name}`)}>Sign contract</Button>
+-        </li>)}</ul>
+-        {hiring.length === 0 && <p className="mt-3 text-sm text-muted-foreground">No airlines are hiring right now.</p>}
+-      </>}
+-    </div>}
++    {role === "PILOT_ONLY" && c && <PilotRecruitment career={c} hiring={hiring} onChanged={async () => { await Promise.all([refetch(), qc.invalidateQueries({ queryKey: ["hiring"] }), qc.invalidateQueries({ queryKey: ["pilot-ops"] })]); }} />}
+ 
+     <StakesAndHangar role={role} companyOffer={company ? Number(company.stake_offer_pct ?? 0) : null} />
+   </AppShell>;
+@@ -155,8 +153,8 @@ function StakesAndHangar({ role, companyOffer }: { role: string | null; companyO
+   const loadMarket = useServerFn(getStakeMarket);
+   const stake = useServerFn(stakeAction);
+   const buyPlane = useServerFn(buyPersonalAircraft);
+-  const { data: ops, refetch } = useQuery({ queryKey: ["pilot-ops"], queryFn: () => loadOps() });
+-  const { data: market = [], refetch: refetchMarket } = useQuery({ queryKey: ["stake-market"], queryFn: () => loadMarket() });
++  const { data: ops, refetch } = useQuery({ queryKey: ["pilot-ops"], queryFn: () => loadOps(), staleTime: 5 * 60_000, refetchInterval: false });
++  const { data: market = [], refetch: refetchMarket } = useQuery({ queryKey: ["stake-market"], queryFn: () => loadMarket(), staleTime: 5 * 60_000, refetchInterval: false });
+   const [pct, setPct] = useState<Record<string, number>>({});
+   const [offer, setOffer] = useState(companyOffer ?? 0);
+   const [plane, setPlane] = useState({ type: "", registration: "" });
+@@ -212,3 +210,81 @@ function StakesAndHangar({ role, companyOffer }: { role: string | null; companyO
+     </div>
+   </div>;
+ }
++
++type CareerData = Awaited<ReturnType<typeof getCareer>>;
++const fmtDay = (v: string | null | undefined) => (v ? new Date(v).toISOString().slice(0, 10) : "—");
++
++/** CR-58: contracts, freelance access, application status (from my_pilot_profile) and the airline list with Apply. */
++function PilotRecruitment({ career: c, hiring, onChanged }: { career: CareerData; hiring: HiringCompany[]; onChanged: () => Promise<void> }) {
++  const roster = useServerFn(rosterAction);
++  const apply = useServerFn(applyToAirline);
++  const withdraw = useServerFn(withdrawApplication);
++  const leave = useServerFn(leaveFreelance);
++  const [form, setForm] = useState<{ companyId: string; mode: PilotContractMode; message: string } | null>(null);
++  const [busy, setBusy] = useState(false);
++  const run = async (fn: () => Promise<unknown>, ok: string) => {
++    if (busy) return;
++    setBusy(true);
++    try { await fn(); toast.success(ok); setForm(null); await onChanged(); }
++    catch (e) { toast.error(e instanceof Error ? e.message : "Action failed"); }
++    finally { setBusy(false); }
++  };
++  const apps = c.applications ?? [];
++  const freelance = c.freelance ?? [];
++  const dismissals = c.dismissals ?? [];
++  const hasRoster = !!c.roster;
++  return <div className="instrument mt-6 p-5">
++    <p className="flex items-center gap-2 text-xs uppercase text-muted-foreground"><Plane className="h-4 w-4" /> Contracts & applications</p>
++    {c.roster ? <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
++      <p>Roster pilot at <span className="font-semibold">{c.roster.name}</span> <span className="readout text-primary">{c.roster.icao_code}</span> · {c.roster.commission_pct}% commission</p>
++      <Button variant="outline" disabled={busy} onClick={() => confirm("End your contract?") && run(() => roster({ data: { action: "leave" } }), "Contract ended")}>End contract</Button>
++    </div> : <p className="mt-2 text-sm text-muted-foreground">One Roster contract at a time. Without one you can fly Freelance for every airline that accepted you (or that is open).</p>}
++
++    {freelance.length > 0 && <ul className="mt-3 divide-y divide-border">{freelance.map(f => <li key={f.company_id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
++      <span>Freelance at <span className="font-semibold">{f.name}</span> <span className="readout text-primary">{f.icao_code}</span> · {f.commission_pct}% · since {fmtDay(f.since)}{hasRoster ? " · paused while on Roster" : ""}</span>
++      <Button size="sm" variant="ghost" disabled={busy} onClick={() => confirm(`Stop flying freelance for ${f.name}?`) && run(() => leave({ data: { companyId: f.company_id } }), "Freelance access ended")}>Leave</Button>
++    </li>)}</ul>}
++
++    {dismissals.map(d => <p key={`${d.icao_code}-${d.at}`} role="status" className="mt-3 rounded-sm border border-destructive/40 px-2 py-1 text-xs text-destructive">
++      {d.company_name} ({d.icao_code}) ended your {d.mode === "ROSTER" ? "Roster contract" : d.mode === "FREELANCE" ? "Freelance access" : "applications"} on {fmtDay(d.at)}{d.reason ? `: “${d.reason}”` : "."}
++    </p>)}
++
++    {apps.length > 0 && <>
++      <p className="mt-4 text-xs uppercase text-muted-foreground">Your applications</p>
++      <ul className="mt-1 divide-y divide-border">{apps.map(a => <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
++        <div>
++          <span className="font-semibold">{a.company_name}</span> <span className="readout text-primary">{a.icao_code}</span> · {a.mode === "ROSTER" ? "Roster" : "Freelance"} · <span className={`readout ${STATUS_META[a.status].className}`}>{STATUS_META[a.status].label}</span>
++          <div className="text-xs text-muted-foreground">Sent {fmtDay(a.created_at)}{a.decided_at ? ` · answered ${fmtDay(a.decided_at)}` : a.status === "PENDING" ? " · expires after 14 days" : ""}</div>
++          {a.owner_reply && <p className="mt-1 whitespace-pre-wrap break-words text-xs">Airline: “{a.owner_reply}”</p>}
++        </div>
++        {a.status === "PENDING" && <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => withdraw({ data: { id: a.id } }), "Application withdrawn")}>Withdraw</Button>}
++      </li>)}</ul>
++    </>}
++
++    <p className="mt-4 text-xs uppercase text-muted-foreground">Airlines recruiting</p>
++    <ul className="mt-1 divide-y divide-border">{hiring.map(co => { const st = applyState(co, hasRoster); const open = form?.companyId === co.company_id; return <li key={co.company_id} className="space-y-2 py-2">
++      <div className="flex flex-wrap items-center justify-between gap-3">
++        <div><span className="font-semibold">{co.name}</span> <span className="readout text-primary">{co.icao_code}</span> <span className="readout text-[11px] text-muted-foreground">{HIRING_MODE_META[co.hiring_mode]?.label ?? co.hiring_mode}</span>
++          <div className="text-xs text-muted-foreground">{co.home_base_icao} · {co.fleet_count} aircraft · roster {co.roster_commission_pct}% · freelance {co.freelance_commission_pct}%</div></div>
++        {st === "freelancing" && <span className="readout text-xs text-primary">FLYING FREELANCE</span>}
++        {st === "pending" && <span className="readout text-xs text-amber">PENDING</span>}
++        {st === "roster_only_elsewhere" && <span className="text-xs text-muted-foreground">End your contract to apply</span>}
++        {(st === "can_apply" || st === "open") && !open && <Button size="sm" disabled={busy} onClick={() => setForm({ companyId: co.company_id, mode: st === "open" ? "ROSTER" : "FREELANCE", message: "" })}>{st === "open" ? "Join" : "Apply"}</Button>}
++      </div>
++      {open && form && <div className="space-y-2 rounded-sm border border-border p-2">
++        <div role="radiogroup" aria-label="Contract type" className="flex flex-wrap gap-1">
++          {(["FREELANCE", "ROSTER"] as const).filter(m => !(st === "open" && m === "FREELANCE")).map(m => <Button key={m} type="button" size="sm" role="radio" aria-checked={form.mode === m} variant={form.mode === m ? "default" : "outline"} onClick={() => setForm({ ...form, mode: m })}>
++            {m === "ROSTER" ? `Roster · ${co.roster_commission_pct}%` : `Freelance · ${co.freelance_commission_pct}%`}</Button>)}
++        </div>
++        {st === "open" && <p className="text-xs text-muted-foreground">This airline is open: you can already fly its aircraft as a freelancer from Crew ops. Joining signs a Roster contract at once.</p>}
++        {st !== "open" && <Textarea aria-label="Message to the airline" placeholder="Short message to the owner (optional): your experience, aircraft, schedule" maxLength={RECRUITMENT_TEXT_MAX} rows={2} value={form.message} onChange={e => setForm({ ...form, message: e.target.value })} />}
++        <div className="flex gap-2">
++          <Button size="sm" disabled={busy} onClick={() => run(() => apply({ data: { companyId: co.company_id, mode: form.mode, message: form.message.trim() || undefined } }), st === "open" ? `Signed with ${co.name}` : `Application sent to ${co.name}`)}>{st === "open" ? "Sign contract" : "Send application"}</Button>
++          <Button size="sm" variant="ghost" onClick={() => setForm(null)}>Cancel</Button>
++        </div>
++      </div>}
++    </li>; })}</ul>
++    {hiring.length === 0 && <p className="mt-2 text-sm text-muted-foreground">No airlines are recruiting right now.</p>}
++    <p className="mt-3 text-[11px] text-muted-foreground">Up to 3 pending applications. Owners see your career card (hours, landing grades, recent flights). After a rejection you can apply to the same airline again in 7 days.</p>
++  </div>;
++}

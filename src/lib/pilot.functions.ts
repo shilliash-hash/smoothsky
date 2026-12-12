@@ -2,7 +2,8 @@ import { parseSimbriefRoute, type RouteWaypoint } from "@/lib/route-waypoints";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
-import { hiringSchema, recruitmentSettings, validateHiring } from "./recruitment-rules";
+import { hiringSchema, recruitmentSettings, recruitmentTextSchema, validateHiring } from "./recruitment-rules";
+import type { ApplicantCard, CompanyApplicationsPage, CompanyPilots, HiringCompany, MyApplication, MyDismissal, MyFreelance } from "./recruitment";
 import type { Json } from "@/integrations/supabase/types";
 
 export const simbriefUsernameSchema = z.string().trim().regex(/^[A-Za-z0-9_.-]{1,40}$/, "Use 1–40 letters, digits, dot, dash or underscore");
@@ -13,7 +14,8 @@ export const getPilotProfile = createServerFn({ method: "GET" })
     const { data, error } = await context.supabase.rpc("ensure_my_profile");
     if (error) throw new Error(error.message);
     const p = data as { acars_api_key: string; acars_last_seen: string | null; simbrief_username: string | null };
-    return { acarsKey: p.acars_api_key, lastSeen: p.acars_last_seen, simbriefUsername: p.simbrief_username, serverTime: Date.now() };
+    const p2 = p as typeof p & { recruit_unseen?: number | null };
+    return { acarsKey: p.acars_api_key, lastSeen: p.acars_last_seen, simbriefUsername: p.simbrief_username, recruitUnseen: Number(p2.recruit_unseen ?? 0), serverTime: Date.now() };
   });
 
 export const regenerateAcarsKey = createServerFn({ method: "POST" })
@@ -63,6 +65,11 @@ export type CareerProfile = {
   training_company: { id: string; name: string; balance: number } | null;
   roster: { company_id: string; name: string; icao_code: string; commission_pct: number; joined_at: string } | null;
   prices: { T3_4: number; T5: number; T6_7: number };
+  /** CR-58 (0143): absent before the migration runs. */
+  recruit_unseen?: number;
+  applications?: MyApplication[];
+  freelance?: MyFreelance[];
+  dismissals?: MyDismissal[];
 };
 
 export const getCareer = createServerFn({ method: "GET" })
@@ -108,7 +115,7 @@ export const getHiringCompanies = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const { data, error } = await context.supabase.rpc("hiring_companies");
     if (error) throw new Error(error.message);
-    return data ?? [];
+    return (data ?? []) as HiringCompany[];
   });
 
 export const setCompanyHiring = createServerFn({ method: "POST" })
@@ -118,7 +125,99 @@ export const setCompanyHiring = createServerFn({ method: "POST" })
     const settings = await context.supabase.rpc("recruitment_commission_settings");
     if (settings.error) throw new Error(settings.error.message);
     validateHiring(data, recruitmentSettings(settings.data));
-    const { error } = await context.supabase.rpc("set_company_hiring", { p_hiring: data.hiring, p_roster: data.roster, p_freelance: data.freelance });
+    const { error } = await context.supabase.rpc("set_company_recruitment", { p_mode: data.mode, p_roster: data.roster, p_freelance: data.freelance });
+    if (error) throw new Error(error.message);
+    return true;
+  });
+
+// ---- CR-58 Pilot Applications & Approval (docs/sql/0143). All state changes are SECURITY DEFINER RPCs. ----
+const uuid = z.string().uuid();
+const cursorSchema = z.object({ beforeTs: z.string().datetime({ offset: true }).optional(), beforeId: uuid.optional() });
+
+export const applyToAirline = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ companyId: uuid, mode: z.enum(["ROSTER", "FREELANCE"]), message: recruitmentTextSchema }))
+  .handler(async ({ data, context }) => {
+    const { data: r, error } = await context.supabase.rpc("apply_to_airline", { p_company: data.companyId, p_mode: data.mode, ...(data.message ? { p_message: data.message } : {}) });
+    if (error) throw new Error(error.message);
+    return r as { id: string; status: "PENDING" | "ACCEPTED" };
+  });
+
+export const withdrawApplication = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ id: uuid }))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.rpc("withdraw_application", { p_id: data.id });
+    if (error) throw new Error(error.message);
+    return true;
+  });
+
+export const leaveFreelance = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ companyId: uuid }))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.rpc("leave_freelance", { p_company: data.companyId });
+    if (error) throw new Error(error.message);
+    return true;
+  });
+
+export const markRecruitmentSeen = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { error } = await context.supabase.rpc("mark_recruitment_seen");
+    if (error) throw new Error(error.message);
+    return true;
+  });
+
+export const getCompanyApplications = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(cursorSchema)
+  .handler(async ({ data, context }) => {
+    const { data: r, error } = await context.supabase.rpc("company_applications", { ...(data.beforeTs && data.beforeId ? { p_before_ts: data.beforeTs, p_before_id: data.beforeId } : {}) });
+    if (error) throw new Error(error.message);
+    return r as unknown as CompanyApplicationsPage;
+  });
+
+export const getApplicantCareer = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(cursorSchema.extend({ pilotId: uuid }))
+  .handler(async ({ data, context }) => {
+    const { data: r, error } = await context.supabase.rpc("applicant_career_card", { p_pilot: data.pilotId, ...(data.beforeTs && data.beforeId ? { p_before_ts: data.beforeTs, p_before_id: data.beforeId } : {}) });
+    if (error) throw new Error(error.message);
+    return r as unknown as ApplicantCard;
+  });
+
+export const decideApplication = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ id: uuid, accept: z.boolean(), reply: recruitmentTextSchema }))
+  .handler(async ({ data, context }) => {
+    const { data: r, error } = await context.supabase.rpc("decide_application", { p_id: data.id, p_accept: data.accept, ...(data.reply ? { p_reply: data.reply } : {}) });
+    if (error) throw new Error(error.message);
+    return r as { status: "ACCEPTED" | "REJECTED" | "EXPIRED" | "WITHDRAWN"; reason?: string };
+  });
+
+export const getCompanyPilots = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data, error } = await context.supabase.rpc("company_pilots");
+    if (error) throw new Error(error.message);
+    return data as unknown as CompanyPilots;
+  });
+
+export const dismissPilot = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ pilotId: uuid, reason: recruitmentTextSchema, ban: z.boolean() }))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.rpc("dismiss_pilot", { p_pilot: data.pilotId, p_ban: data.ban, ...(data.reason ? { p_reason: data.reason } : {}) });
+    if (error) throw new Error(error.message);
+    return true;
+  });
+
+export const liftPilotBan = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ pilotId: uuid }))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.rpc("lift_pilot_ban", { p_pilot: data.pilotId });
     if (error) throw new Error(error.message);
     return true;
   });

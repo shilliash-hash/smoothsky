@@ -13,7 +13,14 @@ export const defaultRecruitment = recruitmentSchema.parse({
 export function recruitmentSettings(value: unknown) {
   return recruitmentSchema.parse(value ?? defaultRecruitment);
 }
-export const hiringSchema = z.object({ hiring: z.boolean(), roster: z.number().finite().min(0).max(100), freelance: z.number().finite().min(0).max(100) });
+/** CR-58 (docs/sql/0143): one recruitment mode for Roster and Freelance. */
+export const HIRING_MODES = ["closed", "approval", "open"] as const;
+export type HiringMode = (typeof HIRING_MODES)[number];
+export const hiringModeSchema = z.enum(HIRING_MODES);
+export const hiringSchema = z.object({ mode: hiringModeSchema, roster: z.number().finite().min(0).max(100), freelance: z.number().finite().min(0).max(100) });
+/** Mirrors the SQL limits: message/reply ≤ 280 characters, control characters collapsed server-side. */
+export const RECRUITMENT_TEXT_MAX = 280;
+export const recruitmentTextSchema = z.string().trim().max(RECRUITMENT_TEXT_MAX, `Keep it under ${RECRUITMENT_TEXT_MAX} characters`).optional();
 export function validateHiring(value: z.infer<typeof hiringSchema>, settings: z.infer<typeof recruitmentSchema>) {
   const data = hiringSchema.parse(value);
   for (const mode of ["roster", "freelance"] as const) {
