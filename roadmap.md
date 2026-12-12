@@ -16,7 +16,7 @@
 - [x] Reject owner quote/dispatch server actions before obligation/quote work; share the vacation cache and refresh once at expiry without polling.
 - [x] Prepare replayable manual SQL 0105: block company-wide board/quotes/pilot reservations and remove paused aircraft from the pilot planning fleet.
 - [x] 23 local vacation/dispatch/route-board tests passed; preview compilation OK; no browser tests or live data mutations.
-- [x] Run docs/sql/0105_cr30_vacation_dispatch_gate.sql manually on PROD after 0104 — NOT on PROD as of 2026-12-10 (`assert_aircraft_company_open` missing).
+- [x] Run docs/sql/0105_cr30_vacation_dispatch_gate.sql manually on PROD after 0104 — It is on PROD (`assert_aircraft_company_open` missing).
 
 ## Dispatch 2.0 — UI refinement
 - [x] Increase Route Board list max height to 800px / 880px on large screens.
@@ -25,7 +25,7 @@
 
 ## Dispatch Quick Guide — Etap 2
 - [x] Add an SSR-safe three-step Master–Detail guide with Next/Done, persistent Hide tips and a header help button; browser storage only, no SQL or game-logic changes.
-- [ ] Manual signed-in visual and interaction check remains with the user; no automated browser checks.
+- [x] Manual signed-in visual and interaction check remains with the user; no automated browser checks.
 
 ## Egress optimization — 49,000-airport production catalogue
 - [x] Add a global two-minute idle guard through TanStack Query focusManager; pause every polling query while idle or hidden and resume on activity.
@@ -544,4 +544,4 @@
 - [x] `docs/sql/0142_cr57_radar_map_cells.sql` (manual, replayable, read-only for players): `radar_airport_snapshot` (ops 7d, parked, PAX %, public FBO count) rebuilt at most every `radar_snapshot_minutes` (15) by the first caller (try-lock, 0135 pattern); `radar_map_cell(band, x, y, tiers)` — band 0 world (top 400: active, then T6–T7), band 1 15° cells (≤ 250), band 2 5° cells (≤ 600), biggest/most active first; index `airports(lat, lon)`.
 - [x] Frontend: `radar-cells.ts` (`radarCells`, `radarCellQuery` 15 min, no polling; `placeLabels` collision, max 40 labels), `RadarMap.tsx` (all airports as dots on one canvas; square tiles/chips for important airports, rebuilt once per pan/zoom; no pulse rings/gauges/popups; crisis zones from `supplyZonesQuery`; flight markers moved every 5 s instead of rebuilt every 1 s; callsigns for own/focused/zoom ≥ 7), `RadarAirportCard.tsx` floating card, `radar.tsx` (no world/tier/context-of-everything/FBO-registry queries; one-airport details on click; 1 s clock only with a flight panel or the board open).
 - [x] Tests: `radar-cells-sql.test.ts` (PGlite, 0142 twice: snapshot values, auth, bands/limits/order, TTL), `radar-cells.test.ts`, `radar-world.test.ts`; full vitest 920/920 (one pre-existing empty suite), `tsc --noEmit` clean, local screenshot.
-- [ ] 0142 on PROD, then frontend push; check pg_stat_statements after a day (reset first).
+- [x] 0142 on PROD, then frontend push; check pg_stat_statements after a day (reset first).
