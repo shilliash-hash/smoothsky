@@ -122,7 +122,7 @@ function Radar() {
     }),
     [ownerData, endpoints],
   );
-  const [selected, setSelected] = useState("__default");
+  const [selected, setSelected] = useState("");
   const [rangeOnly, setRangeOnly] = useState(false);
   const [flight, setFlight] = useState<LiveRadarFlight | null>(null);
   const currentFlight = liveFlights.find((f) => f.id === flight?.id) ?? null;
@@ -237,7 +237,7 @@ function Radar() {
     [liveFlights, onFlight],
   );
 
-  const chosen = selected === "__default" ? (d.fleet[0]?.id ?? "") : selected;
+  const chosen = selected;
   const pool = d.pools.find((p) => p.airport_icao === airport?.icao);
   const rules = d.rules as Economy;
   const capacity = airport
