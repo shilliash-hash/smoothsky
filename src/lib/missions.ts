@@ -24,10 +24,17 @@ export type Mission = {
   is_local: boolean;
   local_title: string | null;
   local_story: string | null;
-  /** Distance (NM) from the caller's nearest active airline aircraft to the mission origin; OPEN rows only. */
+  /**
+   * CR-62 (docs/sql/0151): distance (NM) from the caller's nearest airline aircraft that can actually fly the mission
+   * (load, range, runway at destination, runway at origin: take-off if parked there, landing if it must reposition).
+   * OPEN rows only; null when nothing in the fleet can fly it.
+   */
   near_nm: number | null;
   near_registration: string | null;
+  /** CR-62: why nothing in the caller's fleet can fly this OPEN offer (the furthest stage any aircraft reached). */
+  fit_block?: MissionFitBlock | null;
 };
+export type MissionFitBlock = "LOAD" | "RANGE" | "RUNWAY_DEST" | "RUNWAY_ORIGIN";
 export type MissionBoard = { missions: Mission[]; server_time: number };
 
 /**
@@ -102,7 +109,8 @@ export function charterFleetFit(fleet: FitAircraft[], pax: number, baggageKg: nu
 // Used by /missions (row status + Accept gate), the mission/relay preview (nearest fitting aircraft) and the Dashboard
 // community board. Mirrors accept_special_mission (docs/sql/0089): cargo = catalogue cargo × (1 + All-Cargo bonus),
 // dedicated freighters (CR-43) without the bonus; charters = seats ≥ PAX and standard hold ≥ baggage (no bonus).
-// Runway length is not part of mission acceptance (neither SQL nor UI), so it is deliberately not checked here.
+// Runway, range and freighter capacity are checked by the server (CR-62, docs/sql/0151: get_mission_board near_* /
+// fit_block and accept_special_mission) with the same rule as the flight quote — the client never duplicates them.
 
 /** Cargo missions (MEDEVAC / AOG / RELIEF / relay legs). */
 export function cargoFits(f: FitAircraft, cargoKg: number, allCargoBonus: number) {
@@ -134,49 +142,48 @@ export function missionRequirement(m: FitMission) {
     : `${Number(m.cargo_kg).toLocaleString("en-US")} kg`;
 }
 
+/** Why an OPEN offer cannot be flown by the caller's fleet (server verdict, CR-62). */
+export function missionBlockReason(m: Mission): string {
+  switch (m.fit_block) {
+    case "RANGE": return `Beyond your fleet's range (${Math.round(Number(m.distance_nm))} NM)`;
+    case "RUNWAY_DEST": return `Runway at ${m.destination_icao} too short for your fleet`;
+    case "RUNWAY_ORIGIN": return `Runway at ${m.origin_icao} too short for your fleet`;
+    default: return `No fitting aircraft (req. ${missionRequirement(m)})`;
+  }
+}
+
+/** True when the server says no aircraft of the caller's airline can fly this OPEN offer. */
+export const missionUnflyable = (m: Mission) => m.status === "OPEN" && !!m.fit_block;
+
 /**
- * Where the player's nearest FITTING aircraft is, for a board row.
- * get_mission_board (docs/sql/0132) returns near_nm / near_registration for the nearest airline aircraft of ANY size,
- * and the client has no airport coordinates (by design: no catalogue download). So, without extra queries:
- *  - NEAR:     the server's nearest aircraft fits → its distance is the nearest fitting distance;
- *  - ELSEWHERE: it does not fit, but another aircraft does → show that aircraft and its airport, no NM
- *              (it is at least near_nm away; /missions Preview computes the exact ferry distance);
- *  - NONE:     nothing in the airline fleet fits → red "No fitting aircraft (req. …)";
+ * Board fit for one row, straight from get_mission_board (CR-62, docs/sql/0151): the server returns the nearest
+ * airline aircraft that can really fly the mission (load, range, both runways), or fit_block when none can.
+ *  - NEAR:     nearest fitting aircraft and its distance to the mission origin;
+ *  - NONE:     nothing in the airline fleet can fly it → reason (load / range / runway);
  *  - NO_FLEET: the airline has no active aircraft.
  */
 export type BoardFit =
   | { kind: "NEAR"; nm: number; registration: string }
-  | { kind: "ELSEWHERE"; registration: string | null; icao: string; minNm: number | null }
-  | { kind: "NONE"; requirement: string }
+  | { kind: "NONE"; reason: string }
   | { kind: "NO_FLEET" };
 
-export function missionBoardFit(m: Mission, fleet: FitAircraft[], allCargoBonus: number): BoardFit {
-  const active = fleet.filter((f) => !f.returned_at);
-  if (active.length === 0) return { kind: "NO_FLEET" };
-  const fitting = active.filter((f) => aircraftFitsMission(f, m, allCargoBonus));
-  if (fitting.length === 0) return { kind: "NONE", requirement: missionRequirement(m) };
-  const nearFits = m.near_nm !== null && !!m.near_registration && fitting.some((f) => f.registration === m.near_registration);
-  if (nearFits) return { kind: "NEAR", nm: Math.round(Number(m.near_nm)), registration: m.near_registration! };
-  const atOrigin = fitting.find((f) => f.location_icao === m.origin_icao);
-  if (atOrigin) return { kind: "NEAR", nm: 0, registration: atOrigin.registration ?? "Aircraft" };
-  const best = fitting.find((f) => (f.status ?? "AVAILABLE") === "AVAILABLE") ?? fitting[0]!; // fitting is non-empty here
-  return { kind: "ELSEWHERE", registration: best.registration ?? null, icao: best.location_icao, minNm: m.near_nm !== null ? Math.round(Number(m.near_nm)) : null };
+export function missionBoardFit(m: Mission, fleet: FitAircraft[]): BoardFit {
+  if (!fleet.some((f) => !f.returned_at)) return { kind: "NO_FLEET" };
+  if (m.near_registration && m.near_nm !== null) return { kind: "NEAR", nm: Math.round(Number(m.near_nm)), registration: m.near_registration };
+  return { kind: "NONE", reason: missionBlockReason(m) };
 }
 
-const BOARD_FIT_RANK: Record<BoardFit["kind"], number> = { NEAR: 0, ELSEWHERE: 1, NONE: 2, NO_FLEET: 3 };
-
 /**
- * Dashboard community board: non-crisis OPEN offers. Offers the airline can actually fly come first (nearest fitting
- * aircraft first), then fitting-but-farther ones, then offers nothing in the fleet can carry.
+ * Dashboard community board: non-crisis OPEN offers the airline can actually fly, nearest fitting aircraft first
+ * (CR-62 D2: offers nothing in the fleet can fly are not pinned at all). Without an airline fleet every offer stays
+ * visible as a teaser, nearest first.
  */
-export function communityBoardNotes(missions: Mission[], fleet: FitAircraft[], allCargoBonus: number, limit = 4): { mission: Mission; fit: BoardFit }[] {
+export function communityBoardNotes(missions: Mission[], fleet: FitAircraft[], limit = 4): { mission: Mission; fit: BoardFit }[] {
   const dist = (f: BoardFit, m: Mission) => (f.kind === "NEAR" ? f.nm : (m.near_nm ?? Number.POSITIVE_INFINITY));
   return missions
     .filter((m) => m.status === "OPEN" && !m.is_crisis)
-    .map((mission) => ({ mission, fit: missionBoardFit(mission, fleet, allCargoBonus) }))
-    .sort((a, b) =>
-      BOARD_FIT_RANK[a.fit.kind] - BOARD_FIT_RANK[b.fit.kind]
-      || dist(a.fit, a.mission) - dist(b.fit, b.mission)
-      || Number(b.mission.is_local) - Number(a.mission.is_local))
+    .map((mission) => ({ mission, fit: missionBoardFit(mission, fleet) }))
+    .filter(({ fit }) => fit.kind !== "NONE")
+    .sort((a, b) => dist(a.fit, a.mission) - dist(b.fit, b.mission) || Number(b.mission.is_local) - Number(a.mission.is_local))
     .slice(0, limit);
 }

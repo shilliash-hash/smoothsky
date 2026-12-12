@@ -14,7 +14,7 @@ import { MissionPreview } from "@/components/game/MissionPreview";
 import type { PreviewAircraft } from "@/lib/mission-preview";
 import { companyQuery } from "@/lib/game";
 import { fleetOverviewQuery } from "@/lib/fleet";
-import { missionsQuery, missionPayout, missionFleetFit, missionFleetFitFor, missionBoardFit, aircraftFitsMission, missionCargoCapacity, charterFleetFit, charterKind, missionPax, type Mission, type MissionTab } from "@/lib/missions";
+import { missionsQuery, missionPayout, missionFleetFit, missionFleetFitFor, missionBoardFit, missionBlockReason, missionUnflyable, aircraftFitsMission, missionCargoCapacity, charterFleetFit, charterKind, missionPax, type Mission, type MissionTab } from "@/lib/missions";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { acceptMission, cancelMission } from "@/lib/missions.functions";
@@ -85,7 +85,7 @@ function Missions() {
   const count = (c: MissionTab) => (c === "ALL" ? open.length : open.filter((m) => m.category === c).length);
   const relay = tab === "RELAY";
   const airliftTab = tab === "AIRLIFT";
-  const shown = open.filter((m) => (tab === "ALL" || m.category === tab) && (!readyOnly || fitOf(m).atOrigin));
+  const shown = open.filter((m) => (tab === "ALL" || m.category === tab) && (!readyOnly || (fitOf(m).atOrigin && !missionUnflyable(m))));
   return (
     <AppShell company={company ?? null}>
       <p className="readout text-xs uppercase text-amber">Urgent contracts · Fixed payout</p>
@@ -164,8 +164,10 @@ type Fit = ReturnType<typeof missionFleetFit> | ReturnType<typeof charterFleetFi
 function MissionRow({ mission: m, now, canAccept, fit, fleet, bonus, focused = false }: { mission: Mission; now: number; canAccept: boolean; fit: Fit; fleet: PreviewAircraft[]; bonus: number; focused?: boolean }) {
   const charter = m.category === "CHARTER";
   const pax = missionPax(m);
-  // Same fit rule as the Dashboard board: "X NM from <REG>" only when that aircraft can actually fly this mission.
-  const near = missionBoardFit(m, fleet, bonus);
+  // Same server verdict as the Dashboard board (CR-62): "X NM from <REG>" only when that aircraft can actually fly the
+  // mission (load, range, both runways); otherwise the row says why and Accept stays off (the RPC enforces it too).
+  const near = missionBoardFit(m, fleet);
+  const blocked = fit.capable && missionUnflyable(m) ? missionBlockReason(m) : null;
   const accept = useServerFn(acceptMission);
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -195,6 +197,8 @@ function MissionRow({ mission: m, now, canAccept, fit, fleet, bonus, focused = f
       <div className="flex flex-wrap items-center justify-end gap-3">
         {!fit.capable ? (
           <span className="readout text-xs text-destructive">{"fleetMaxPax" in fit ? `Requires ≥ ${pax} seats and ${m.cargo_kg} kg hold (fleet max: ${fit.fleetMaxPax} seats)` : `Requires ≥ ${m.cargo_kg.toLocaleString()} kg cargo (fleet max: ${fit.fleetMaxKg.toLocaleString()} kg)`}</span>
+        ) : blocked ? (
+          <span className="readout text-xs text-destructive">{blocked}</span>
         ) : !fit.atOrigin ? (
           <span className="readout flex items-center gap-1 text-xs text-amber"><MapPin className="h-3 w-3" />{fit.elsewhereIcao ? `Aircraft at ${fit.elsewhereIcao} · ` : "Aircraft busy · "}reposition to {m.origin_icao} to accept</span>
         ) : (
@@ -202,7 +206,7 @@ function MissionRow({ mission: m, now, canAccept, fit, fleet, bonus, focused = f
         )}
         <span className="readout text-lg text-amber">{formatCr(Number(m.payout))}</span>
         <Button size="sm" variant="outline" aria-expanded={preview} aria-controls={`mission-preview-${m.id}`} onClick={() => setPreview(v => !v)}>{preview ? <ChevronUp className="h-4 w-4" /> : <Map className="h-4 w-4" />}Preview</Button>
-        <Button size="sm" disabled={busy || !canAccept || !fit.capable || !fit.atOrigin} title={!fit.capable ? (charter ? "No aircraft in your fleet can seat this charter" : "No aircraft in your fleet can carry this cargo") : !fit.atOrigin ? `Park an available aircraft at ${m.origin_icao} to accept` : canAccept ? undefined : "Complete or abandon your current mission first"} onClick={async () => {
+        <Button size="sm" disabled={busy || !canAccept || !fit.capable || !!blocked || !fit.atOrigin} title={!fit.capable ? (charter ? "No aircraft in your fleet can seat this charter" : "No aircraft in your fleet can carry this cargo") : blocked ? blocked : !fit.atOrigin ? `Park an available aircraft at ${m.origin_icao} to accept` : canAccept ? undefined : "Complete or abandon your current mission first"} onClick={async () => {
           setBusy(true);
           try { await accept({ data: { mission: m.id } }); await qc.invalidateQueries({ queryKey: ["missions"] }); toast.success("Mission accepted — the clock is running"); }
           catch (e) { toast.error(e instanceof Error ? e.message : "Unable to accept mission"); }

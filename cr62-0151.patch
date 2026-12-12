@@ -1,0 +1,544 @@
+diff --git a/docs/sql/0151_cr62_mission_runway_fit.sql b/docs/sql/0151_cr62_mission_runway_fit.sql
+new file mode 100644
+index 0000000..8325435
+--- /dev/null
++++ b/docs/sql/0151_cr62_mission_runway_fit.sql
+@@ -0,0 +1,245 @@
++-- 0151 · CR-62 Mission fit = load + range + runway (Community Board, /missions, accept, Local Ops spawner)
++-- Ręczna, powtarzalna migracja (DEV → PROD). Jedna transakcja: jeśli którakolwiek kotwica nie pasuje, nic się nie zmienia.
++-- Wymaga: 0132 (CR-50 get_mission_board / local_ops_spawn), 0089 (accept_special_mission), 0128 (flight_career_facts),
++--         0150 (CR-61 runway_class_for + klucze gravel_kit_min_tier / unpaved_fallback_max_tier).
++-- Decyzje Maćka (2026-12-12, wątek „Sprawdzaj pas przy doborze samolotu do misji”):
++--   D1 liczy serwer (jedna reguła w SQL, klient jej nie powiela) · D2 misji niewykonalnych nie pokazujemy na tablicy
++--   · D3 accept_special_mission sprawdza pas odbioru (start) i celu (lądowanie) + zasięg · D4 fallback T1–T3 (sąsiednie
++--   utwardzone lotnisko) traktowany optymistycznie, wycena i tak go sprawdza · D5 spawner Local Ops dobiera lotniska pod
++--   pas samolotu, który wylądował w hotspocie · D6 (override'y pasa w wycenie T1–T3) osobno, później.
++-- Zakres:
++--   1) mission_runway_ok(type, icao, landing) — ta sama reguła pasa co flight_quote_without_fobs (PROD po 0150):
++--      start: longest_runway_ft ≥ min (NULL = OK); lądowanie: + CR-61 (T4+: żwir tylko z kitem i ≥ min × 1,1)
++--      + „Unpaved runway — aircraft has no gravel kit” dla tieru > unpaved_fallback_max_tier. Fallback T1–T3 → OK (D4).
++--   2) mission_type_block(type, misja…) — pierwszy powód odrzucenia typu: LOAD → RANGE → RUNWAY_DEST (NULL = pasuje).
++--      Ładunek jak /missions (lib/missions.ts): cargo × (1 + bonus All-Cargo), freightery (CR-43) bez bonusu;
++--      czarter: fotele ≥ PAX i luk ≥ bagaż.
++--   3) get_mission_board: near_nm / near_registration = najbliższy samolot linii, który NAPRAWDĘ może wykonać misję
++--      (ładunek, zasięg odcinka misji, pas celu, pas odbioru: start jeśli stoi na miejscu, lądowanie jeśli musi przelecieć);
++--      nowe pole fit_block (LOAD / RANGE / RUNWAY_DEST / RUNWAY_ORIGIN, tylko gdy nic nie pasuje). Misje wykonalne
++--      sortowane przed niewykonalnymi (limit 80 nie odcina już tych, które gracz może polecieć). Liczone raz na
++--      (misja × typ floty), nie na samolot; bez nowych zapytań z przeglądarki.
++--   4) accept_special_mission (kotwica /*CR62:accept*/): samolot na miejscu musi przejść te same testy + start z pasa odbioru.
++--   5) local_ops_spawn (kotwice /*CR62:spawn*/): odbiór i cel muszą przyjąć typ samolotu z ostatniego lądowania ACARS
++--      gracza (flight_career_facts.aircraft_type_id); brak typu = jak dotąd. Tylko nowe misje.
++-- Nie zmienia: zamrożonych wycen, rozliczonych lotów, flight_quote_without_fobs, misji już przyjętych, Airlift / Relay, ACARS.
++-- ROLLBACK: CREATE OR REPLACE z definicji zapisanych przed migracją (PROD_readonly_Q1_functions.sql → rollback/),
++--   potem DROP FUNCTION public.mission_type_block(text,text,numeric,integer,text,numeric,numeric), public.mission_runway_ok(text,text,boolean).
++BEGIN;
++
++-- 0) Pre-check ------------------------------------------------------------------------------------------------------------
++DO $$ BEGIN
++  IF to_regprocedure('public.runway_class_for(text,integer)') IS NULL THEN RAISE EXCEPTION '0151 needs 0150 (CR-61) first'; END IF;
++  IF to_regprocedure('public.get_mission_board()') IS NULL OR to_regprocedure('public.local_ops_spawn()') IS NULL
++    THEN RAISE EXCEPTION '0151 needs 0132 (CR-50) first'; END IF;
++  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'flight_career_facts' AND column_name = 'aircraft_type_id')
++    THEN RAISE EXCEPTION '0151 needs flight_career_facts.aircraft_type_id (0128)'; END IF;
++END $$;
++
++-- 1) Reguła pasa (lustro flight_quote_without_fobs) ---------------------------------------------------------------------
++CREATE OR REPLACE FUNCTION public.mission_runway_ok(p_type text, p_icao text, p_landing boolean)
++ RETURNS boolean
++ LANGUAGE plpgsql
++ STABLE
++ SET search_path TO 'public'
++AS $function$
++DECLARE t aircraft_types%ROWTYPE; a airports%ROWTYPE; rc text;
++BEGIN
++  SELECT * INTO t FROM aircraft_types WHERE id = p_type;
++  IF NOT FOUND THEN RETURN false; END IF;
++  SELECT * INTO a FROM airports WHERE icao = p_icao;
++  IF NOT FOUND THEN RETURN true; END IF;                       -- nieznane lotnisko: rozstrzyga wycena
++  -- 'Destination runway is too short' / 'Origin runway is too short' (airports.longest_runway_ft, jak w wycenie)
++  IF a.longest_runway_ft IS NOT NULL AND a.longest_runway_ft < t.minimum_runway_ft THEN RETURN false; END IF;
++  IF NOT p_landing THEN RETURN true; END IF;                    -- start ze żwiru nie blokuje odlotu (CR-61)
++  -- /*CR61:runway*/: T4+ klasyfikuje pas po nawierzchni (override wygrywa)
++  IF t.tier >= economy_number_or('gravel_kit_min_tier', 4) THEN
++    rc := runway_class_for(a.icao, t.minimum_runway_ft);
++    IF rc IN ('GRAVEL', 'SHORT_GRAVEL') AND NOT t.unpaved_capable THEN RETURN false; END IF;
++    IF rc = 'SHORT_GRAVEL' THEN RETURN false; END IF;
++  END IF;
++  IF NOT t.unpaved_capable AND t.tier > economy_number_or('unpaved_fallback_max_tier', 3)
++     AND runway_is_unpaved(a.runway_surface, a.size, a.longest_runway_ft) THEN RETURN false; END IF;
++  -- T1–T3 bez kitu na nieutwardzonym pasie: wycena dopuszcza go, gdy w okolicy nie ma utwardzonego lotniska (D4: optymistycznie)
++  RETURN true;
++END $function$;
++
++-- 2) Pierwszy powód, dla którego typ nie wykona misji (bez pasa odbioru — zależy od tego, gdzie stoi samolot) -----------
++CREATE OR REPLACE FUNCTION public.mission_type_block(p_type text, p_category text, p_cargo_kg numeric, p_pax integer,
++                                                     p_dest text, p_nm numeric, p_bonus numeric)
++ RETURNS text
++ LANGUAGE plpgsql
++ STABLE
++ SET search_path TO 'public'
++AS $function$
++DECLARE t aircraft_types%ROWTYPE;
++BEGIN
++  SELECT * INTO t FROM aircraft_types WHERE id = p_type;
++  IF NOT FOUND THEN RETURN 'LOAD'; END IF;
++  IF p_category = 'CHARTER' THEN
++    IF coalesce(t.pax, 0) < coalesce(p_pax, 0) OR coalesce(t.cargo_kg, 0) < coalesce(p_cargo_kg, 0) THEN RETURN 'LOAD'; END IF;
++  ELSIF floor(coalesce(t.cargo_kg, 0) * (1 + CASE WHEN coalesce(t.is_freighter, false) THEN 0 ELSE coalesce(p_bonus, 0.5) END))
++        < coalesce(p_cargo_kg, 0) THEN RETURN 'LOAD';
++  END IF;
++  IF coalesce(p_nm, 0) > t.range_nm THEN RETURN 'RANGE'; END IF;
++  IF NOT mission_runway_ok(t.id, p_dest, true) THEN RETURN 'RUNWAY_DEST'; END IF;
++  RETURN NULL;
++END $function$;
++
++REVOKE ALL ON FUNCTION public.mission_runway_ok(text, text, boolean) FROM PUBLIC, anon, authenticated;
++REVOKE ALL ON FUNCTION public.mission_type_block(text, text, numeric, integer, text, numeric, numeric) FROM PUBLIC, anon, authenticated;
++GRANT EXECUTE ON FUNCTION public.mission_runway_ok(text, text, boolean) TO service_role;
++GRANT EXECUTE ON FUNCTION public.mission_type_block(text, text, numeric, integer, text, numeric, numeric) TO service_role;
++
++-- 3) Tablica misji: najbliższy PASUJĄCY samolot + powód, gdy nic nie pasuje ------------------------------------------------
++DO $$
++DECLARE src text := pg_get_functiondef('public.get_mission_board()'::regprocedure);
++BEGIN
++  IF position('/*CR62:board*/' IN src) = 0
++     AND (position('ORDER BY m.is_crisis DESC, n.near_nm ASC NULLS LAST, m.created_at DESC' IN src) = 0
++          OR position('''near_nm'', b.near_nm, ''near_registration'', b.near_registration' IN src) = 0)
++    THEN RAISE EXCEPTION 'CR62: get_mission_board differs from 0132 on this database — send its definition (Q1) first'; END IF;
++END $$;
++
++CREATE OR REPLACE FUNCTION public.get_mission_board() RETURNS jsonb
++LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $function$
++DECLARE uid uuid := auth.uid(); lim int := least(200, greatest(10, local_ops_cfg('mission_board_open_limit', 80)::int)); rows jsonb;
++        bonus numeric := coalesce((SELECT all_cargo_capacity_bonus FROM operating_rules LIMIT 1), 0.5);
++BEGIN
++  IF uid IS NULL THEN RAISE EXCEPTION 'Sign in required' USING ERRCODE = '28000'; END IF;
++  -- Throttled refresh: the first caller after the interval takes the row lock and refreshes; others skip it.
++  UPDATE mission_board_state SET refreshed_at = now()
++   WHERE singleton AND refreshed_at < now() - make_interval(secs => local_ops_cfg('mission_board_refresh_seconds', 120)::double precision);
++  IF FOUND THEN PERFORM refresh_special_missions(); END IF;
++
++  /*CR62:board*/
++  WITH fleet AS (
++    SELECT fa.registration, fa.aircraft_type_id AS type_id, fa.location_icao, ap.lat, ap.lon
++      FROM fleet_aircraft fa
++      JOIN companies c ON c.id = fa.company_id AND c.user_id = uid AND NOT c.is_personal
++      JOIN airports ap ON ap.icao = fa.location_icao
++     WHERE fa.returned_at IS NULL),
++  types AS (SELECT DISTINCT type_id FROM fleet),
++  cand AS (
++    SELECT m.id, m.category, m.cargo_kg, m.passengers, m.origin_icao, m.destination_icao, m.distance_nm, o.lat, o.lon
++      FROM special_missions m JOIN airports o ON o.icao = m.origin_icao
++     WHERE m.status = 'OPEN' AND m.expires_at > now()),
++  -- one rule evaluation per (mission × aircraft type), never per aircraft
++  mt AS MATERIALIZED (
++    SELECT x.id, x.type_id, x.blk,
++           CASE WHEN x.blk IS NULL THEN mission_runway_ok(x.type_id, x.origin_icao, true)  END AS land_ok,
++           CASE WHEN x.blk IS NULL THEN mission_runway_ok(x.type_id, x.origin_icao, false) END AS dep_ok
++      FROM (SELECT c.id, c.origin_icao, ty.type_id,
++                   mission_type_block(ty.type_id, c.category, c.cargo_kg, c.passengers, c.destination_icao, c.distance_nm, bonus) AS blk
++              FROM cand c CROSS JOIN types ty) x),
++  per_ac AS (
++    SELECT c.id, f.registration, round(local_ops_nm(f.lat, f.lon, c.lat, c.lon)) AS nm,
++           CASE WHEN mt.blk IS NOT NULL THEN mt.blk
++                WHEN f.location_icao = c.origin_icao THEN CASE WHEN mt.dep_ok THEN NULL ELSE 'RUNWAY_ORIGIN' END
++                WHEN mt.land_ok THEN NULL ELSE 'RUNWAY_ORIGIN' END AS blk
++      FROM cand c JOIN mt ON mt.id = c.id JOIN fleet f ON f.type_id = mt.type_id),
++  fit AS (SELECT DISTINCT ON (id) id, nm AS near_nm, registration AS near_registration
++            FROM per_ac WHERE blk IS NULL ORDER BY id, nm, registration),
++  -- the furthest stage any aircraft reached: runway at origin > runway at destination > range > load
++  why AS (SELECT DISTINCT ON (id) id, blk
++            FROM per_ac WHERE blk IS NOT NULL
++           ORDER BY id, array_position(ARRAY['RUNWAY_ORIGIN', 'RUNWAY_DEST', 'RANGE', 'LOAD'], blk)),
++  open_rows AS (
++    SELECT m.*, fit.near_nm, fit.near_registration, CASE WHEN fit.id IS NULL THEN why.blk END AS fit_block
++      FROM special_missions m
++      JOIN cand c ON c.id = m.id
++      LEFT JOIN fit ON fit.id = m.id
++      LEFT JOIN why ON why.id = m.id
++     ORDER BY m.is_crisis DESC, (fit.id IS NULL), fit.near_nm ASC NULLS LAST, m.created_at DESC
++     LIMIT lim),
++  mine AS (
++    (SELECT m.*, NULL::numeric AS near_nm, NULL::text AS near_registration, NULL::text AS fit_block
++       FROM special_missions m WHERE m.accepted_by = uid AND m.status = 'ACCEPTED')
++    UNION ALL
++    (SELECT m.*, NULL::numeric, NULL::text, NULL::text
++       FROM special_missions m WHERE m.accepted_by = uid AND m.status = 'COMPLETED'
++      ORDER BY m.completed_at DESC NULLS LAST LIMIT 10)),
++  board AS (SELECT * FROM open_rows UNION ALL SELECT * FROM mine)
++  SELECT coalesce(jsonb_agg(jsonb_build_object(
++           'id', b.id, 'category', b.category, 'status', b.status,
++           'origin_icao', b.origin_icao, 'destination_icao', b.destination_icao, 'distance_nm', b.distance_nm,
++           'cargo_kg', b.cargo_kg, 'passengers', b.passengers, 'payout', b.payout, 'deadline_hours', b.deadline_hours,
++           'expires_at', b.expires_at, 'deadline_at', b.deadline_at, 'accepted_by', b.accepted_by, 'flight_id', b.flight_id,
++           'final_payout', b.final_payout, 'delivered_late', b.delivered_late,
++           'is_crisis', b.is_crisis, 'crisis_tag', b.crisis_tag,
++           'is_local', b.local_template_id IS NOT NULL, 'local_title', b.local_title, 'local_story', b.local_story,
++           'near_nm', b.near_nm, 'near_registration', b.near_registration, 'fit_block', b.fit_block)), '[]'::jsonb)
++    INTO rows FROM board b;
++  RETURN jsonb_build_object('missions', rows, 'server_time', floor(extract(epoch FROM clock_timestamp()) * 1000));
++END $function$;
++REVOKE ALL ON FUNCTION public.get_mission_board() FROM PUBLIC, anon;
++GRANT EXECUTE ON FUNCTION public.get_mission_board() TO authenticated, service_role;
++
++-- 4) Akceptacja: samolot na miejscu musi wystartować z odbioru i wylądować u celu --------------------------------------------
++DO $$
++DECLARE src text; anchor text; fn text := 'public.accept_special_mission(uuid)';
++BEGIN
++  src := pg_get_functiondef(fn::regprocedure);
++  IF position('/*CR62:accept*/' IN src) > 0 THEN
++    RAISE NOTICE 'CR62: accept_special_mission already patched';
++  ELSE
++    anchor := 'DECLARE m special_missions%ROWTYPE;';
++    IF (length(src) - length(replace(src, anchor, ''))) / length(anchor) <> 1 THEN RAISE EXCEPTION 'CR62: accept declare anchor missing or not unique'; END IF;
++    src := replace(src, anchor, anchor || ' cr62 text; cr62_reg text;');
++
++    anchor := 'UPDATE special_missions SET status=''ACCEPTED''';
++    IF (length(src) - length(replace(src, anchor, ''))) / length(anchor) <> 1 THEN RAISE EXCEPTION 'CR62: accept update anchor missing or not unique'; END IF;
++    src := replace(src, anchor,
++      '/*CR62:accept*/ '
++      || 'SELECT s.b, s.reg INTO cr62, cr62_reg FROM ('
++      ||   'SELECT fa.registration AS reg, coalesce(public.mission_type_block(fa.aircraft_type_id, m.category, m.cargo_kg, m.passengers, m.destination_icao, m.distance_nm, '
++      ||     'coalesce((SELECT r.all_cargo_capacity_bonus FROM operating_rules r LIMIT 1), 0.5)), '
++      ||     'CASE WHEN public.mission_runway_ok(fa.aircraft_type_id, m.origin_icao, false) THEN NULL ELSE ''RUNWAY_ORIGIN'' END) AS b '
++      ||   'FROM fleet_aircraft fa JOIN companies c ON c.id = fa.company_id '
++      ||   'WHERE c.user_id = auth.uid() AND NOT c.is_personal AND fa.returned_at IS NULL '
++      ||     'AND fa.location_icao = m.origin_icao AND fa.status = ''AVAILABLE'') s '
++      || 'ORDER BY s.b IS NOT NULL, array_position(ARRAY[''RUNWAY_ORIGIN'',''RUNWAY_DEST'',''RANGE'',''LOAD''], s.b), s.reg LIMIT 1; '
++      || 'IF cr62 = ''RUNWAY_DEST'' THEN RAISE EXCEPTION ''Destination runway at % is too short for % — this mission cannot be flown with it'', m.destination_icao, cr62_reg; '
++      || 'ELSIF cr62 = ''RUNWAY_ORIGIN'' THEN RAISE EXCEPTION ''Runway at % is too short for % to depart'', m.origin_icao, cr62_reg; '
++      || 'ELSIF cr62 = ''RANGE'' THEN RAISE EXCEPTION ''Mission distance (% NM) is beyond the range of %'', round(m.distance_nm), cr62_reg; '
++      || 'ELSIF cr62 = ''LOAD'' THEN RAISE EXCEPTION ''No available aircraft at % can carry this load (dedicated freighters fly catalogue capacity)'', m.origin_icao; '
++      || 'END IF; '
++      || anchor);
++    EXECUTE src;
++  END IF;
++END $$;
++
++-- 5) Spawner Local Ops: lotniska, które przyjmą samolot z hotspotu --------------------------------------------------------
++DO $$
++DECLARE src text; anchor text; fn text := 'public.local_ops_spawn()';
++BEGIN
++  src := pg_get_functiondef(fn::regprocedure);
++  IF position('/*CR62:spawn*/' IN src) > 0 THEN
++    RAISE NOTICE 'CR62: local_ops_spawn already patched';
++  ELSE
++    anchor := 'SELECT DISTINCT ON (c.user_id) c.user_id, c.id AS company_id, c.home_base_icao, f.dest_icao, a.lat, a.lon';
++    IF (length(src) - length(replace(src, anchor, ''))) / length(anchor) <> 1 THEN RAISE EXCEPTION 'CR62: spawn hotspot anchor missing or not unique'; END IF;
++    src := replace(src, anchor, anchor || ', f.aircraft_type_id AS cr62_type /*CR62:spawn*/');
++
++    anchor := 'AND a.size <= t.origin_size_max AND coalesce(a.longest_runway_ft, 0) >= t.min_rwy_ft';
++    IF (length(src) - length(replace(src, anchor, ''))) / length(anchor) <> 1 THEN RAISE EXCEPTION 'CR62: spawn origin anchor missing or not unique'; END IF;
++    src := replace(src, anchor, anchor || ' AND (h.cr62_type IS NULL OR public.mission_runway_ok(h.cr62_type, a.icao, true))');
++
++    anchor := 'AND b.size >= t.dest_size_min AND coalesce(b.longest_runway_ft, 0) >= t.min_rwy_ft';
++    IF (length(src) - length(replace(src, anchor, ''))) / length(anchor) <> 1 THEN RAISE EXCEPTION 'CR62: spawn destination anchor missing or not unique'; END IF;
++    src := replace(src, anchor, anchor || ' AND (h.cr62_type IS NULL OR public.mission_runway_ok(h.cr62_type, b.icao, true))');
++    EXECUTE src;
++  END IF;
++END $$;
++
++COMMIT;
++
++-- Weryfikacja (tylko odczyt):
++--   SELECT position('/*CR62:board*/'  IN pg_get_functiondef('public.get_mission_board()'::regprocedure)) > 0      AS cr62_board,
++--          position('/*CR62:accept*/' IN pg_get_functiondef('public.accept_special_mission(uuid)'::regprocedure)) > 0 AS cr62_accept,
++--          position('/*CR62:spawn*/'  IN pg_get_functiondef('public.local_ops_spawn()'::regprocedure)) > 0       AS cr62_spawn;
++--   -- przykład z wątku: LN-VAF na EGPK, misja EGPG → EGQL
++--   SELECT t.id, t.minimum_runway_ft, a.longest_runway_ft,
++--          public.mission_runway_ok(t.id, 'EGPG', true) AS egpg_landing_ok
++--     FROM fleet_aircraft fa JOIN aircraft_types t ON t.id = fa.aircraft_type_id JOIN airports a ON a.icao = 'EGPG'
++--    WHERE fa.registration = 'LN-VAF';
+diff --git a/roadmap.md b/roadmap.md
+index 1df4185..b3884de 100644
+--- a/roadmap.md
++++ b/roadmap.md
+@@ -584,3 +584,11 @@
+ - [x] Local PostgreSQL 16 (migrations to 0149 + PROD definitions from Q6): 32/32 (incl. frozen pre-migration quote, settlement from frozen maintenance, replay, override, gravel→gravel 2 cycles, departure from gravel without kit).
+ - [x] 0150 on PROD (2026-12-12): Q7 = 0 affected T4+ flights; verification cr61_runway/wear/bush = true, 4 config keys, B732 + B732C in the catalogue.
+ - [ ] Frontend push (market badge, Dispatch [GRAVEL], Admin keys); economy pass for T5–T7 after first jet flights.
++
++## CR-62 — Mission fit checks the runway (Community Board, /missions, accept, Local Ops)
++- [x] Trigger (2026-12-12): Community Board pinned "Blood bank resupply EGPG → EGQL · 35 NM from LN-VAF", but LN-VAF could not even reposition there (Ad-hoc EGPK → EGPG: "Destination runway is too short"). Board fit was load-only (`lib/missions.ts` deliberately skipped runways), `near_nm` was the nearest aircraft of any type, `accept_special_mission` checked neither runway, and the Local Ops spawner only checked the template's `min_rwy_ft`.
++- [x] Decisions (Maciek): D1 the server decides (one SQL rule, no TS copy) · D2 offers nothing in the fleet can fly are not pinned · D3 accept checks both runways and range · D4 T1–T3 remote-strip fallback optimistic on the board (the quote still checks it) · D5 Local Ops picks fields the hotspot pilot's aircraft can use · D6 runway overrides in the T1–T3 quote: separate, later.
++- [x] `docs/sql/0151_cr62_mission_runway_fit.sql` (manual, replayable; requires 0132, 0089, 0128, 0150; anchors `/*CR62:board*/`, `/*CR62:accept*/`, `/*CR62:spawn*/`): `mission_runway_ok(type, icao, landing)` mirrors `flight_quote_without_fobs` after 0150 (length ≥ min; landing adds the CR-61 gravel rules and the T4+ unpaved block); `mission_type_block` = first failing stage LOAD → RANGE → RUNWAY_DEST (cargo with All-Cargo bonus, freighters catalogue, charters seats + hold). `get_mission_board`: `near_nm` / `near_registration` = nearest airline aircraft that can really fly the job (pickup runway: take-off if parked there, landing if it must reposition), new `fit_block` when none can; flyable offers sorted before unflyable ones within the 80-row limit; one evaluation per (mission × fleet type). `accept_special_mission` rejects with the concrete reason. `local_ops_spawn` filters pickup and destination by `flight_career_facts.aircraft_type_id` of the hotspot landing (new missions only).
++- [x] Frontend: Community Board hides unflyable offers and shows real NM for the nearest fitting aircraft (no more "ELSEWHERE" guess); /missions keeps the full market list but shows the reason ("Runway at EGPG too short for your fleet") and disables Accept; "Ready at my airports" skips them. Same cached `["missions"]` query (staleTime 10 min, no polling); payload +1 short field per row.
++- [x] Local PostgreSQL 16 (0132/0089/0150 definitions + 0151, replay): 36/36 board/accept + Local Ops spawn check (DH8D hotspot: 40/40 missions flyable; legacy/no type unchanged); ~90 ms for 150 offers × 25 aircraft. `tsc --noEmit`, vitest (missions + preview 25/25), `vite build` OK.
++- [ ] 0151 on PROD (after Q1 anchor/rollback dump), then frontend push. D6 (runway overrides in the T1–T3 quote) later.
+diff --git a/src/components/game/CommunityBoard.tsx b/src/components/game/CommunityBoard.tsx
+index 496874a..e92fda9 100644
+--- a/src/components/game/CommunityBoard.tsx
++++ b/src/components/game/CommunityBoard.tsx
+@@ -10,10 +10,11 @@ import { formatCr } from "@/lib/rules";
+ // CR-50 Local Ops — "LOCAL DISPATCH · COMMUNITY BOARD" on the Dashboard.
+ // Reads the same cached ["missions"] query as /missions (get_mission_board, staleTime 10 min, no polling, no focus
+ // refetch): one fetch serves both screens. Crisis offers stay in the red BREAKING strip; this board shows every other
+-// OPEN offer, nearest to the player's aircraft first, and simply the nearest anywhere when nothing is close.
+-// Fleet fit (same rule as /missions, missionBoardFit in lib/missions): "X NM from <REG>" only counts aircraft that can
+-// carry the load; offers the airline can fly come first, offers nothing can carry show a red "No fitting aircraft".
+-// Fleet data comes from the Dashboard's already-loaded ["fleet-overview"] and ["company"] caches — no extra request.
++// OPEN offer the airline can fly, nearest fitting aircraft first.
++// CR-62 (docs/sql/0151): get_mission_board decides the fit on the server with the flight-quote rules (load, range,
++// runway at the destination and at the pickup — take-off if parked there, landing if it must reposition), so
++// "X NM from <REG>" always names an aircraft that can really fly the job. Offers nothing in the fleet can fly are not
++// pinned (D2). Fleet data comes from the Dashboard's already-loaded ["fleet-overview"] and ["company"] caches.
+ 
+ const NEAR_NM = 150;
+ const NOTES = 6;
+@@ -61,8 +62,7 @@ function near(fit: BoardFit | null) {
+   if (!fit) return "Checking fleet…";
+   switch (fit.kind) {
+     case "NEAR": return fit.nm === 0 ? `${fit.registration} at origin` : `${fit.nm} NM from ${fit.registration}`;
+-    case "ELSEWHERE": return `${fit.registration ?? "Fitting aircraft"} at ${fit.icao}${fit.minNm !== null ? ` · >${fit.minNm} NM` : ""}`;
+-    case "NONE": return `No fitting aircraft (req. ${fit.requirement})`;
++    case "NONE": return fit.reason;
+     case "NO_FLEET": return "No airline aircraft yet";
+   }
+ }
+@@ -267,23 +267,22 @@ export function CommunityBoard() {
+   const fleetReady = !!overview && company !== undefined;
+   const notes = useMemo(() => {
+     const fleet = overview && company ? overview.fleet.filter((f) => f.company_id === company.id) : [];
+-    const bonus = Number(overview?.rules.all_cargo_capacity_bonus ?? 0.5);
+-    return communityBoardNotes(data?.missions ?? [], fleet, bonus, NOTES);
++    return communityBoardNotes(data?.missions ?? [], fleet, NOTES);
+   }, [data, overview, company]);
+   const rows = [notes.slice(0, 3), notes.slice(3, NOTES)].filter((r) => r.length > 0);
+   const closeCount = fleetReady ? notes.filter((n) => isNear(n.fit)).length : 0;
+-  const fittingCount = fleetReady ? notes.filter((n) => n.fit.kind === "NEAR" || n.fit.kind === "ELSEWHERE").length : 0;
++  const openCount = (data?.missions ?? []).filter((m) => m.status === "OPEN" && !m.is_crisis).length;
+   const subtitle = isPending
+     ? "Reading the board…"
+     : isError
+       ? "Board unavailable right now"
+-      : notes.length === 0
++      : openCount === 0
+         ? "No open jobs on the board"
+-        : closeCount > 0
+-          ? `${closeCount} job${closeCount === 1 ? "" : "s"} near a fitting aircraft`
+-          : fleetReady && fittingCount === 0
+-            ? "No pinned job fits your fleet yet"
+-            : "Nothing close — nearest jobs anywhere";
++        : notes.length === 0
++          ? "No open job fits your fleet yet"
++          : closeCount > 0
++            ? `${closeCount} job${closeCount === 1 ? "" : "s"} near a fitting aircraft`
++            : "Nothing close — nearest jobs your fleet can fly";
+ 
+   return (
+     <section aria-labelledby="community-board-title" className="relative flex h-full min-h-[22rem] flex-col rounded-md border-[3px] border-[#22332b] px-3.5 pb-2.5 pt-[30px]" style={corkStyle}>
+diff --git a/src/lib/AGENTS.md b/src/lib/AGENTS.md
+index 1ea790c..a4f0ea7 100644
+--- a/src/lib/AGENTS.md
++++ b/src/lib/AGENTS.md
+@@ -26,6 +26,7 @@
+ - Flight Briefing reads the frozen flights.estimate (incl. server ramp adjustments, which are already inside fuel_uplift_*) by flight id on open, never live quotes; one modal serves Dispatch, board, fleet cards and missions — players see exactly what was approved.
+ - Spot rental delivery zones are resolved only in SQL (spot_rental_delivery_zone, radii/fee via economy_config with defaults); rent_aircraft revalidates zone and runway and posts base+fee as one ledger entry — UI picker is advisory. Airport cargo pools are fetched on demand per airport via cargo_stock/cargo_capacity, never for the whole map.
+ - Charter missions (category CHARTER) reuse special_missions with a passengers column; quotes carry only mission PAX + baggage (exclusive cabin, standard hold, no All-Cargo bonus) and the frozen payout bypasses corridor saturation — one mission settlement path.
++- Mission fit (CR-62, docs/sql/0151) is a server verdict: get_mission_board returns the nearest airline aircraft that can really fly an offer (load, mission range, destination runway, pickup runway as take-off or landing) or fit_block; accept_special_mission enforces the same mission_runway_ok / mission_type_block — never re-implement runway rules in TS, they must stay identical to flight_quote_without_fobs.
+ - Mission previews lazily batch airport coordinates in authenticated reads and rank owner airline aircraft by capacity, availability and Turf ferry NM; dynamically import Leaflet and keep acceptance/dispatch in SQL — advisory logistics must not change game rules.
+ 
+ - Dispatch concurrency: flights.operator_id (pilot_id or dispatching auth.uid()) plus a BEFORE INSERT trigger and partial unique indexes allow one active flight per pilot and per airframe; pilot_id keeps its commission meaning — multi-pilot safe without touching settlement.
+diff --git a/src/lib/missions.test.ts b/src/lib/missions.test.ts
+index abbb58a..275fb45 100644
+--- a/src/lib/missions.test.ts
++++ b/src/lib/missions.test.ts
+@@ -36,3 +36,33 @@ describe("missionFleetFit", () => {
+     expect(missionFleetFit([ac(213, "LJPO"), ac(2000, "EPGD")], 1500, "LJPO", 0.5)).toMatchObject({ capable: true, atOrigin: false, elsewhereIcao: "EPGD" });
+   });
+ });
++
++import { communityBoardNotes, missionBoardFit, missionBlockReason, type Mission } from "./missions";
++describe("CR-62 board fit (server verdict from get_mission_board)", () => {
++  const base: Mission = {
++    id: "m1", category: "MEDEVAC", status: "OPEN", origin_icao: "EGPG", destination_icao: "EGQL", distance_nm: 80, cargo_kg: 200,
++    passengers: 0, payout: 5000, deadline_hours: 3, expires_at: "2026-12-13T00:00:00Z", deadline_at: null, accepted_by: null,
++    flight_id: null, final_payout: null, delivered_late: false, is_crisis: false, crisis_tag: null, is_local: true,
++    local_title: "Blood bank resupply", local_story: null, near_nm: null, near_registration: null, fit_block: "RUNWAY_ORIGIN",
++  };
++  const fleet = [{ returned_at: null, location_icao: "EGPK", registration: "LN-VAF", type: { cargo_kg: 3000, pax: 50 } }];
++  it("explains a pickup runway too short for the whole fleet (EGPG / LN-VAF case)", () => {
++    expect(missionBoardFit(base, fleet)).toEqual({ kind: "NONE", reason: "Runway at EGPG too short for your fleet" });
++  });
++  it("names the destination runway, range and load", () => {
++    expect(missionBlockReason({ ...base, fit_block: "RUNWAY_DEST" })).toBe("Runway at EGQL too short for your fleet");
++    expect(missionBlockReason({ ...base, fit_block: "RANGE" })).toBe("Beyond your fleet's range (80 NM)");
++    expect(missionBlockReason({ ...base, fit_block: "LOAD" })).toBe("No fitting aircraft (req. 200 kg)");
++  });
++  it("uses the server's nearest fitting aircraft", () => {
++    expect(missionBoardFit({ ...base, fit_block: null, near_nm: 35.4, near_registration: "SP-CAR" }, fleet)).toEqual({ kind: "NEAR", nm: 35, registration: "SP-CAR" });
++  });
++  it("hides offers nothing in the fleet can fly and keeps the nearest flyable first (D2)", () => {
++    const ok = (id: string, nm: number): Mission => ({ ...base, id, fit_block: null, near_nm: nm, near_registration: "LN-VAF" });
++    const notes = communityBoardNotes([base, ok("far", 140), ok("near", 20), { ...ok("crisis", 1), is_crisis: true }], fleet, 6);
++    expect(notes.map((n) => n.mission.id)).toEqual(["near", "far"]);
++  });
++  it("without an airline fleet keeps every offer as a teaser", () => {
++    expect(communityBoardNotes([base], [], 6).map((n) => n.fit.kind)).toEqual(["NO_FLEET"]);
++  });
++});
+diff --git a/src/lib/missions.ts b/src/lib/missions.ts
+index bd46819..612c687 100644
+--- a/src/lib/missions.ts
++++ b/src/lib/missions.ts
+@@ -24,10 +24,17 @@ export type Mission = {
+   is_local: boolean;
+   local_title: string | null;
+   local_story: string | null;
+-  /** Distance (NM) from the caller's nearest active airline aircraft to the mission origin; OPEN rows only. */
++  /**
++   * CR-62 (docs/sql/0151): distance (NM) from the caller's nearest airline aircraft that can actually fly the mission
++   * (load, range, runway at destination, runway at origin: take-off if parked there, landing if it must reposition).
++   * OPEN rows only; null when nothing in the fleet can fly it.
++   */
+   near_nm: number | null;
+   near_registration: string | null;
++  /** CR-62: why nothing in the caller's fleet can fly this OPEN offer (the furthest stage any aircraft reached). */
++  fit_block?: MissionFitBlock | null;
+ };
++export type MissionFitBlock = "LOAD" | "RANGE" | "RUNWAY_DEST" | "RUNWAY_ORIGIN";
+ export type MissionBoard = { missions: Mission[]; server_time: number };
+ 
+ /**
+@@ -102,7 +109,8 @@ export function charterFleetFit(fleet: FitAircraft[], pax: number, baggageKg: nu
+ // Used by /missions (row status + Accept gate), the mission/relay preview (nearest fitting aircraft) and the Dashboard
+ // community board. Mirrors accept_special_mission (docs/sql/0089): cargo = catalogue cargo × (1 + All-Cargo bonus),
+ // dedicated freighters (CR-43) without the bonus; charters = seats ≥ PAX and standard hold ≥ baggage (no bonus).
+-// Runway length is not part of mission acceptance (neither SQL nor UI), so it is deliberately not checked here.
++// Runway, range and freighter capacity are checked by the server (CR-62, docs/sql/0151: get_mission_board near_* /
++// fit_block and accept_special_mission) with the same rule as the flight quote — the client never duplicates them.
+ 
+ /** Cargo missions (MEDEVAC / AOG / RELIEF / relay legs). */
+ export function cargoFits(f: FitAircraft, cargoKg: number, allCargoBonus: number) {
+@@ -134,49 +142,48 @@ export function missionRequirement(m: FitMission) {
+     : `${Number(m.cargo_kg).toLocaleString("en-US")} kg`;
+ }
+ 
++/** Why an OPEN offer cannot be flown by the caller's fleet (server verdict, CR-62). */
++export function missionBlockReason(m: Mission): string {
++  switch (m.fit_block) {
++    case "RANGE": return `Beyond your fleet's range (${Math.round(Number(m.distance_nm))} NM)`;
++    case "RUNWAY_DEST": return `Runway at ${m.destination_icao} too short for your fleet`;
++    case "RUNWAY_ORIGIN": return `Runway at ${m.origin_icao} too short for your fleet`;
++    default: return `No fitting aircraft (req. ${missionRequirement(m)})`;
++  }
++}
++
++/** True when the server says no aircraft of the caller's airline can fly this OPEN offer. */
++export const missionUnflyable = (m: Mission) => m.status === "OPEN" && !!m.fit_block;
++
+ /**
+- * Where the player's nearest FITTING aircraft is, for a board row.
+- * get_mission_board (docs/sql/0132) returns near_nm / near_registration for the nearest airline aircraft of ANY size,
+- * and the client has no airport coordinates (by design: no catalogue download). So, without extra queries:
+- *  - NEAR:     the server's nearest aircraft fits → its distance is the nearest fitting distance;
+- *  - ELSEWHERE: it does not fit, but another aircraft does → show that aircraft and its airport, no NM
+- *              (it is at least near_nm away; /missions Preview computes the exact ferry distance);
+- *  - NONE:     nothing in the airline fleet fits → red "No fitting aircraft (req. …)";
++ * Board fit for one row, straight from get_mission_board (CR-62, docs/sql/0151): the server returns the nearest
++ * airline aircraft that can really fly the mission (load, range, both runways), or fit_block when none can.
++ *  - NEAR:     nearest fitting aircraft and its distance to the mission origin;
++ *  - NONE:     nothing in the airline fleet can fly it → reason (load / range / runway);
+  *  - NO_FLEET: the airline has no active aircraft.
+  */
+ export type BoardFit =
+   | { kind: "NEAR"; nm: number; registration: string }
+-  | { kind: "ELSEWHERE"; registration: string | null; icao: string; minNm: number | null }
+-  | { kind: "NONE"; requirement: string }
++  | { kind: "NONE"; reason: string }
+   | { kind: "NO_FLEET" };
+ 
+-export function missionBoardFit(m: Mission, fleet: FitAircraft[], allCargoBonus: number): BoardFit {
+-  const active = fleet.filter((f) => !f.returned_at);
+-  if (active.length === 0) return { kind: "NO_FLEET" };
+-  const fitting = active.filter((f) => aircraftFitsMission(f, m, allCargoBonus));
+-  if (fitting.length === 0) return { kind: "NONE", requirement: missionRequirement(m) };
+-  const nearFits = m.near_nm !== null && !!m.near_registration && fitting.some((f) => f.registration === m.near_registration);
+-  if (nearFits) return { kind: "NEAR", nm: Math.round(Number(m.near_nm)), registration: m.near_registration! };
+-  const atOrigin = fitting.find((f) => f.location_icao === m.origin_icao);
+-  if (atOrigin) return { kind: "NEAR", nm: 0, registration: atOrigin.registration ?? "Aircraft" };
+-  const best = fitting.find((f) => (f.status ?? "AVAILABLE") === "AVAILABLE") ?? fitting[0]!; // fitting is non-empty here
+-  return { kind: "ELSEWHERE", registration: best.registration ?? null, icao: best.location_icao, minNm: m.near_nm !== null ? Math.round(Number(m.near_nm)) : null };
++export function missionBoardFit(m: Mission, fleet: FitAircraft[]): BoardFit {
++  if (!fleet.some((f) => !f.returned_at)) return { kind: "NO_FLEET" };
++  if (m.near_registration && m.near_nm !== null) return { kind: "NEAR", nm: Math.round(Number(m.near_nm)), registration: m.near_registration };
++  return { kind: "NONE", reason: missionBlockReason(m) };
+ }
+ 
+-const BOARD_FIT_RANK: Record<BoardFit["kind"], number> = { NEAR: 0, ELSEWHERE: 1, NONE: 2, NO_FLEET: 3 };
+-
+ /**
+- * Dashboard community board: non-crisis OPEN offers. Offers the airline can actually fly come first (nearest fitting
+- * aircraft first), then fitting-but-farther ones, then offers nothing in the fleet can carry.
++ * Dashboard community board: non-crisis OPEN offers the airline can actually fly, nearest fitting aircraft first
++ * (CR-62 D2: offers nothing in the fleet can fly are not pinned at all). Without an airline fleet every offer stays
++ * visible as a teaser, nearest first.
+  */
+-export function communityBoardNotes(missions: Mission[], fleet: FitAircraft[], allCargoBonus: number, limit = 4): { mission: Mission; fit: BoardFit }[] {
++export function communityBoardNotes(missions: Mission[], fleet: FitAircraft[], limit = 4): { mission: Mission; fit: BoardFit }[] {
+   const dist = (f: BoardFit, m: Mission) => (f.kind === "NEAR" ? f.nm : (m.near_nm ?? Number.POSITIVE_INFINITY));
+   return missions
+     .filter((m) => m.status === "OPEN" && !m.is_crisis)
+-    .map((mission) => ({ mission, fit: missionBoardFit(mission, fleet, allCargoBonus) }))
+-    .sort((a, b) =>
+-      BOARD_FIT_RANK[a.fit.kind] - BOARD_FIT_RANK[b.fit.kind]
+-      || dist(a.fit, a.mission) - dist(b.fit, b.mission)
+-      || Number(b.mission.is_local) - Number(a.mission.is_local))
++    .map((mission) => ({ mission, fit: missionBoardFit(mission, fleet) }))
++    .filter(({ fit }) => fit.kind !== "NONE")
++    .sort((a, b) => dist(a.fit, a.mission) - dist(b.fit, b.mission) || Number(b.mission.is_local) - Number(a.mission.is_local))
+     .slice(0, limit);
+ }
+diff --git a/src/routes/_authenticated/missions.tsx b/src/routes/_authenticated/missions.tsx
+index f272315..255ac9a 100644
+--- a/src/routes/_authenticated/missions.tsx
++++ b/src/routes/_authenticated/missions.tsx
+@@ -14,7 +14,7 @@ import { MissionPreview } from "@/components/game/MissionPreview";
+ import type { PreviewAircraft } from "@/lib/mission-preview";
+ import { companyQuery } from "@/lib/game";
+ import { fleetOverviewQuery } from "@/lib/fleet";
+-import { missionsQuery, missionPayout, missionFleetFit, missionFleetFitFor, missionBoardFit, aircraftFitsMission, missionCargoCapacity, charterFleetFit, charterKind, missionPax, type Mission, type MissionTab } from "@/lib/missions";
++import { missionsQuery, missionPayout, missionFleetFit, missionFleetFitFor, missionBoardFit, missionBlockReason, missionUnflyable, aircraftFitsMission, missionCargoCapacity, charterFleetFit, charterKind, missionPax, type Mission, type MissionTab } from "@/lib/missions";
+ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+ import { Switch } from "@/components/ui/switch";
+ import { acceptMission, cancelMission } from "@/lib/missions.functions";
+@@ -85,7 +85,7 @@ function Missions() {
+   const count = (c: MissionTab) => (c === "ALL" ? open.length : open.filter((m) => m.category === c).length);
+   const relay = tab === "RELAY";
+   const airliftTab = tab === "AIRLIFT";
+-  const shown = open.filter((m) => (tab === "ALL" || m.category === tab) && (!readyOnly || fitOf(m).atOrigin));
++  const shown = open.filter((m) => (tab === "ALL" || m.category === tab) && (!readyOnly || (fitOf(m).atOrigin && !missionUnflyable(m))));
+   return (
+     <AppShell company={company ?? null}>
+       <p className="readout text-xs uppercase text-amber">Urgent contracts · Fixed payout</p>
+@@ -164,8 +164,10 @@ type Fit = ReturnType<typeof missionFleetFit> | ReturnType<typeof charterFleetFi
+ function MissionRow({ mission: m, now, canAccept, fit, fleet, bonus, focused = false }: { mission: Mission; now: number; canAccept: boolean; fit: Fit; fleet: PreviewAircraft[]; bonus: number; focused?: boolean }) {
+   const charter = m.category === "CHARTER";
+   const pax = missionPax(m);
+-  // Same fit rule as the Dashboard board: "X NM from <REG>" only when that aircraft can actually fly this mission.
+-  const near = missionBoardFit(m, fleet, bonus);
++  // Same server verdict as the Dashboard board (CR-62): "X NM from <REG>" only when that aircraft can actually fly the
++  // mission (load, range, both runways); otherwise the row says why and Accept stays off (the RPC enforces it too).
++  const near = missionBoardFit(m, fleet);
++  const blocked = fit.capable && missionUnflyable(m) ? missionBlockReason(m) : null;
+   const accept = useServerFn(acceptMission);
+   const qc = useQueryClient();
+   const [busy, setBusy] = useState(false);
+@@ -195,6 +197,8 @@ function MissionRow({ mission: m, now, canAccept, fit, fleet, bonus, focused = f
+       <div className="flex flex-wrap items-center justify-end gap-3">
+         {!fit.capable ? (
+           <span className="readout text-xs text-destructive">{"fleetMaxPax" in fit ? `Requires ≥ ${pax} seats and ${m.cargo_kg} kg hold (fleet max: ${fit.fleetMaxPax} seats)` : `Requires ≥ ${m.cargo_kg.toLocaleString()} kg cargo (fleet max: ${fit.fleetMaxKg.toLocaleString()} kg)`}</span>
++        ) : blocked ? (
++          <span className="readout text-xs text-destructive">{blocked}</span>
+         ) : !fit.atOrigin ? (
+           <span className="readout flex items-center gap-1 text-xs text-amber"><MapPin className="h-3 w-3" />{fit.elsewhereIcao ? `Aircraft at ${fit.elsewhereIcao} · ` : "Aircraft busy · "}reposition to {m.origin_icao} to accept</span>
+         ) : (
+@@ -202,7 +206,7 @@ function MissionRow({ mission: m, now, canAccept, fit, fleet, bonus, focused = f
+         )}
+         <span className="readout text-lg text-amber">{formatCr(Number(m.payout))}</span>
+         <Button size="sm" variant="outline" aria-expanded={preview} aria-controls={`mission-preview-${m.id}`} onClick={() => setPreview(v => !v)}>{preview ? <ChevronUp className="h-4 w-4" /> : <Map className="h-4 w-4" />}Preview</Button>
+-        <Button size="sm" disabled={busy || !canAccept || !fit.capable || !fit.atOrigin} title={!fit.capable ? (charter ? "No aircraft in your fleet can seat this charter" : "No aircraft in your fleet can carry this cargo") : !fit.atOrigin ? `Park an available aircraft at ${m.origin_icao} to accept` : canAccept ? undefined : "Complete or abandon your current mission first"} onClick={async () => {
++        <Button size="sm" disabled={busy || !canAccept || !fit.capable || !!blocked || !fit.atOrigin} title={!fit.capable ? (charter ? "No aircraft in your fleet can seat this charter" : "No aircraft in your fleet can carry this cargo") : blocked ? blocked : !fit.atOrigin ? `Park an available aircraft at ${m.origin_icao} to accept` : canAccept ? undefined : "Complete or abandon your current mission first"} onClick={async () => {
+           setBusy(true);
+           try { await accept({ data: { mission: m.id } }); await qc.invalidateQueries({ queryKey: ["missions"] }); toast.success("Mission accepted — the clock is running"); }
+           catch (e) { toast.error(e instanceof Error ? e.message : "Unable to accept mission"); }

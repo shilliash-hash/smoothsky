@@ -10,10 +10,11 @@ import { formatCr } from "@/lib/rules";
 // CR-50 Local Ops — "LOCAL DISPATCH · COMMUNITY BOARD" on the Dashboard.
 // Reads the same cached ["missions"] query as /missions (get_mission_board, staleTime 10 min, no polling, no focus
 // refetch): one fetch serves both screens. Crisis offers stay in the red BREAKING strip; this board shows every other
-// OPEN offer, nearest to the player's aircraft first, and simply the nearest anywhere when nothing is close.
-// Fleet fit (same rule as /missions, missionBoardFit in lib/missions): "X NM from <REG>" only counts aircraft that can
-// carry the load; offers the airline can fly come first, offers nothing can carry show a red "No fitting aircraft".
-// Fleet data comes from the Dashboard's already-loaded ["fleet-overview"] and ["company"] caches — no extra request.
+// OPEN offer the airline can fly, nearest fitting aircraft first.
+// CR-62 (docs/sql/0151): get_mission_board decides the fit on the server with the flight-quote rules (load, range,
+// runway at the destination and at the pickup — take-off if parked there, landing if it must reposition), so
+// "X NM from <REG>" always names an aircraft that can really fly the job. Offers nothing in the fleet can fly are not
+// pinned (D2). Fleet data comes from the Dashboard's already-loaded ["fleet-overview"] and ["company"] caches.
 
 const NEAR_NM = 150;
 const NOTES = 6;
@@ -61,8 +62,7 @@ function near(fit: BoardFit | null) {
   if (!fit) return "Checking fleet…";
   switch (fit.kind) {
     case "NEAR": return fit.nm === 0 ? `${fit.registration} at origin` : `${fit.nm} NM from ${fit.registration}`;
-    case "ELSEWHERE": return `${fit.registration ?? "Fitting aircraft"} at ${fit.icao}${fit.minNm !== null ? ` · >${fit.minNm} NM` : ""}`;
-    case "NONE": return `No fitting aircraft (req. ${fit.requirement})`;
+    case "NONE": return fit.reason;
     case "NO_FLEET": return "No airline aircraft yet";
   }
 }
@@ -267,23 +267,22 @@ export function CommunityBoard() {
   const fleetReady = !!overview && company !== undefined;
   const notes = useMemo(() => {
     const fleet = overview && company ? overview.fleet.filter((f) => f.company_id === company.id) : [];
-    const bonus = Number(overview?.rules.all_cargo_capacity_bonus ?? 0.5);
-    return communityBoardNotes(data?.missions ?? [], fleet, bonus, NOTES);
+    return communityBoardNotes(data?.missions ?? [], fleet, NOTES);
   }, [data, overview, company]);
   const rows = [notes.slice(0, 3), notes.slice(3, NOTES)].filter((r) => r.length > 0);
   const closeCount = fleetReady ? notes.filter((n) => isNear(n.fit)).length : 0;
-  const fittingCount = fleetReady ? notes.filter((n) => n.fit.kind === "NEAR" || n.fit.kind === "ELSEWHERE").length : 0;
+  const openCount = (data?.missions ?? []).filter((m) => m.status === "OPEN" && !m.is_crisis).length;
   const subtitle = isPending
     ? "Reading the board…"
     : isError
       ? "Board unavailable right now"
-      : notes.length === 0
+      : openCount === 0
         ? "No open jobs on the board"
-        : closeCount > 0
-          ? `${closeCount} job${closeCount === 1 ? "" : "s"} near a fitting aircraft`
-          : fleetReady && fittingCount === 0
-            ? "No pinned job fits your fleet yet"
-            : "Nothing close — nearest jobs anywhere";
+        : notes.length === 0
+          ? "No open job fits your fleet yet"
+          : closeCount > 0
+            ? `${closeCount} job${closeCount === 1 ? "" : "s"} near a fitting aircraft`
+            : "Nothing close — nearest jobs your fleet can fly";
 
   return (
     <section aria-labelledby="community-board-title" className="relative flex h-full min-h-[22rem] flex-col rounded-md border-[3px] border-[#22332b] px-3.5 pb-2.5 pt-[30px]" style={corkStyle}>
