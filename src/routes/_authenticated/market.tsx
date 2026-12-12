@@ -162,6 +162,7 @@ function Market() {
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-2">
                   <span className="readout rounded-sm border border-amber/40 px-2 py-0.5 text-xs text-amber">T{t.tier}</span>
+                  {t.unpaved_capable && t.tier >= 4 && <span className="readout rounded-sm border border-amber/60 bg-amber/10 px-2 py-0.5 text-xs font-semibold tracking-wider text-amber" title={`Gravel kit · lands on unpaved runways of at least ${Math.round(t.minimum_runway_ft * 1.1).toLocaleString()} ft · gravel wear charged per gravel take-off or landing`}>GRAVEL KIT</span>}
                   {t.is_freighter && <span className="readout rounded-sm border border-primary/60 bg-primary/10 px-2 py-0.5 text-xs font-semibold tracking-wider text-primary" title="Dedicated freighter · All-Cargo only · freighter terminal">FREIGHTER</span>}
                 </span>
                 <span className="readout text-xs text-muted-foreground">{t.id}</span>

@@ -57,6 +57,10 @@ export type Quote = {
   /** CR-56: demand wave + crisis zones frozen into this quote (docs/sql/0141). */
   supply?: import("@/lib/supply").QuoteSupply;
   runway_unpaved?: boolean;
+  /** CR-61 (0150): gravel-kit aircraft (T4+ unpaved_capable) on a gravel end of the sector; wear frozen in the quote. */
+  runway_gravel?: boolean;
+  gravel_cycles?: number;
+  gravel_wear?: number;
   /** CR-38: frozen Remote Booster (ISOLATED destination). */
   remote_boost?: boolean;
   remote_boost_pct?: number;

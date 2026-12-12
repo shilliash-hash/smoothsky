@@ -799,6 +799,7 @@ function Dispatch() {
                   } } : {})} />}
                   {payloadPending && <p role="status" className="mt-2 text-xs text-muted-foreground">Confirming load estimate…</p>}
                   {quote.runway_unpaved && <p className="mt-1 text-xs text-amber">[UNPAVED] No paved runway nearby — remote strip fallback</p>}
+                  {quote.runway_gravel && <p className="mt-1 text-xs text-amber">[GRAVEL] Gravel runway — gravel kit{Number(quote.gravel_wear ?? 0) > 0 ? ` · wear ${formatCr(Number(quote.gravel_wear))} (${quote.gravel_cycles ?? 1} gravel cycle${(quote.gravel_cycles ?? 1) > 1 ? "s" : ""})` : ""}</p>}
                   {quote.remote_boost && <p className="mt-1 text-xs text-primary"><span className="readout rounded-sm border border-primary/60 bg-primary/10 px-1 text-[10px]">{remoteBoostLabel(quote.remote_boost_pct).toUpperCase()}</span> Isolated airport incentive included in revenue{(quote.remote_bonus ?? 0) > 0 ? `: +${formatCr(Number(quote.remote_bonus))}` : ""}.</p>}
                   <dl className="readout mt-5 space-y-3">
                     {[
@@ -807,7 +808,7 @@ function Dispatch() {
                       [quote.tank?.persistent ? "Fuel burn (value)" : "Fuel", -quote.fuel_cost],
                       [quote.weight_budget ? `Landing (MTOW ${(quote.weight_budget.mtow_kg / 1000).toFixed(1)} t × ${formatCr(quote.weight_budget.landing_fee_per_ton_mtow)}/t × T${quote.demand?.destination_size ?? "?"} rate)` : "Landing", -quote.landing_fee],
                       ["Handling fee", -quote.handling_fee],
-                      ["Maintenance reserve", -quote.maintenance],
+                      [Number(quote.gravel_wear ?? 0) > 0 ? `Maintenance reserve (incl. gravel wear ${formatCr(Number(quote.gravel_wear))})` : "Maintenance reserve", -quote.maintenance],
                       ...(Number(quote.lease_insurance ?? 0) > 0 ? [["Lessor hull insurance (leased)", -Number(quote.lease_insurance)]] : []),
                     ].map(([label, value]) => (
                       <div key={String(label)} className="flex justify-between gap-3 text-sm">

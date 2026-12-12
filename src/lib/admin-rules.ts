@@ -217,6 +217,11 @@ export function validateEconomyValue(key: string, value: unknown) {
   if (key === "dispatch_telemetry_grace_minutes") return z.number().int().min(5).max(120).parse(value);
   if (key === "short_hop_threshold_nm") return z.number().int().min(10).max(2000).parse(value);
   if (key === "short_hop_threshold_by_tier") return z.array(z.number().int().min(10).max(2000)).length(7).parse(value);
+  // CR-61 (0150): remote strip fallback and gravel-kit wear.
+  if (key === "unpaved_fallback_max_tier") return z.number().int().min(0).max(7).parse(value);
+  if (key === "gravel_wear_pct_of_a_check") return z.number().finite().min(0).max(0.5).parse(value);
+  if (key === "bush_league_max_tier") return z.number().int().min(1).max(7).parse(value);
+  if (key === "gravel_kit_min_tier") return z.number().int().min(1).max(8).parse(value);
   if (key === "short_hop_min_multiplier") return z.number().finite().min(0).max(1).parse(value);
   if (key === "web_simulation_enabled") return z.boolean().parse(value);
   if (key === "demand_factor_by_size") return z.array(z.number().finite().min(0).max(1)).length(7).parse(value);
