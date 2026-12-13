@@ -24,7 +24,7 @@ export const Route = createFileRoute("/_authenticated/guide")({
 });
 
 type Step = { title: string; body: ReactNode };
-type Block = { heading: string; steps?: Step[]; points?: ReactNode[] };
+type Block = { heading: string; steps?: Step[]; points?: ReactNode[]; warning?: ReactNode };
 type ChapterDef = { id: Chapter; code: string; label: string; icon: ComponentType<{ className?: string }>; title: string; lead: string; blocks: Block[]; captain: ReactNode };
 
 const L = ({ to, children }: { to: "/profile" | "/market" | "/dispatch" | "/dashboard" | "/radar" | "/bases" | "/missions" | "/leaderboard" | "/logbook" | "/finances" | "/crew" | "/used-market"; children: ReactNode }) =>
@@ -52,6 +52,14 @@ const MANUAL: ChapterDef[] = [
         <>Your <K>Pilot career</K> card in <L to="/profile">/profile</L> keeps your block hours, countries, best landing and touchdown grades across every airline you fly for. Touchdown records count ACARS flights only.</>,
         <>Prefer to fly for others? A pilot-only career lets you apply to an airline (Roster or Freelance) from your <L to="/profile">Profile</L>; once the owner accepts, fly its aircraft in <L to="/crew">Crew ops</L>.</>,
       ] },
+      { heading: "Pausing a flight", steps: [
+        { title: "Need a break? Press Pause flight", body: <>In the ACARS client press <K>Pause flight</K>. It pauses the simulator and starts a countdown from <K>90:00</K>: that is all the pause time one flight gets, however many times you pause. The web app shows <K>ACARS · PAUSED</K> while it runs. Fuel is frozen at the moment you pause and the client shows it, so you can check it afterwards.</> },
+        { title: "Resume where you paused", body: <>Press <K>Resume</K> in ACARS and the simulator continues. If you paused with the simulator's own key or menu instead, unpause it there. If the other side does not react, ACARS tells you what to do; follow the message.</> },
+        { title: "Left it paused too long?", body: <>When the 90 minutes are used up, the flight is interrupted: you have a final 20 minutes to resume it. After that the flight can only be cancelled, exactly as after a lost connection.</> },
+        { title: "Long haul: pause on TOD", body: <>On flights of about five hours or more you may hold the aircraft before the descent (within 300 nm of the destination, above FL100, once per flight, up to 12 hours). ACARS offers it as <K>TOD hold</K> and the web app shows <K>ACARS · TOD HOLD</K>. It does not use your 90 minutes and does not count as a delay.</> },
+        { title: "What a pause costs", body: <>A pause counts as a delay: punctuality is measured on the wall clock from departure to arrival. Your flight time for fuel-burn and speed checks leaves the pause out, so a long break never makes a flight look suspicious.</> },
+        { title: "Fuel and position while paused", body: <>You may add up to 12 gal while paused (some aircraft only take +10 gal steps). More than that, or a different position after unpausing, sends the flight to review. Do not move the aircraft with slew or a teleport while paused.</> },
+      ], warning: <><strong>Pause and resume in the same place:</strong> both in ACARS, or both in the simulator. Mixing them can leave the simulator paused. In MSFS, <K>Active Pause</K> is not a pause: the aircraft keeps flying on the map while the screen looks frozen, so ACARS keeps running and nothing is counted.</> },
     ],
     captain: <>Your landing rate is recorded on every ACARS flight. Smooth arrivals keep your airframe healthy, your passengers happy and your name on a leaderboard.</>,
   },
@@ -203,6 +211,7 @@ function GuidePage() {
             <span className="readout flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-primary/60 text-xs text-primary">{String(i + 1).padStart(2, "0")}</span>
             <div><p className="font-semibold">{s.title}</p><p className="mt-1 text-sm leading-relaxed text-muted-foreground">{s.body}</p></div>
           </li>)}</ol>}
+          {block.warning && <p role="note" className="mt-4 rounded-sm border border-destructive/60 bg-destructive/10 p-3 text-sm leading-relaxed text-destructive">{block.warning}</p>}
           {block.points && <ul className="mt-3 space-y-2">{block.points.map((p, i) => <li key={i} className="flex gap-3 text-sm leading-relaxed text-muted-foreground">
             <span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary/70" /><span>{p}</span>
           </li>)}</ul>}

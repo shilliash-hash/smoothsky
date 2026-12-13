@@ -18,6 +18,9 @@ export const positionSchema = z.object({
   heading: z.number().min(0).max(360),
   fuel_gal: z.number().min(0).max(100000),
   phase: z.enum(["PREFLIGHT", "TAXI", "TAKEOFF", "CLIMB", "CRUISE", "DESCENT", "APPROACH", "LANDING", "TAXI_IN", "PARKED"]),
+  // CR-63: ACARS 1.3.3+ marks reports sent while the simulator is paused; 1.4.0 adds pause_kind for the long-haul TOD hold.
+  paused: z.boolean().optional(),
+  pause_kind: z.enum(["PAUSE", "TOD"]).optional(),
 });
 export const pirepSchema = z.object({
   fuel_used_gal: z.number().min(0).max(100000),

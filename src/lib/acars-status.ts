@@ -24,6 +24,7 @@ export function acarsLinkLabel(status: string, telemetry: unknown, departedAt: s
   const live = acarsLive(telemetry);
   const lastSeen = typeof live?.['received_at'] === 'string' ? live['received_at'] : departedAt;
   const link = acarsLink(lastSeen, now);
+  if (link.online && live?.['paused'] === true) return live['pause_kind'] === 'TOD' ? 'ACARS · TOD HOLD' : 'ACARS · PAUSED';
   return link.online ? 'LIVE ACARS · EN ROUTE' : link.canResume ? `ACARS LINK LOST · ${link.minutesLeft}m left to resume` : 'ACARS LINK LOST · Resume window expired — use Cancel flight';
 }
 export function acarsOnline(lastSeen: string | null | undefined, now: number): boolean {
