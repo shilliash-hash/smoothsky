@@ -29,7 +29,7 @@ import { TierPills } from "@/components/game/TierPills";
 import { RouteError } from "@/components/game/RouteError";
 import { acarsLinkLabel } from "@/lib/acars-status";
 import { useIdle, RADAR_IDLE_MS } from "@/lib/use-idle";
-import { liveRadarQuery, type LiveRadarFlight } from "@/lib/live-radar";
+import { liveRadarPausedQuery, liveRadarQuery, type LiveRadarFlight } from "@/lib/live-radar";
 import { DeparturesBoardDialog } from "@/components/game/DeparturesBoardDialog";
 import { liveRadarBoardRow } from "@/lib/departures-board";
 
@@ -85,6 +85,7 @@ function Radar() {
     ...liveRadarQuery,
     refetchInterval: radarPaused ? false : 60000,
   });
+  const { data: pausedMap } = useQuery({ ...liveRadarPausedQuery, refetchInterval: radarPaused ? false : 60000 });
   const [tiers, setTiers] = useVisibleTiers();
   // CR-57: the map asks only for the fixed grid cells in view (docs/sql/0142); each cell is cached 15 min, never polled.
   const [viewport, setViewport] = useState<{ zoom: number; bounds: RadarBounds } | null>(null);
@@ -213,14 +214,14 @@ function Radar() {
             : f.execution_source === "ACARS_AGENT"
               ? acarsLinkLabel(
                   f.status,
-                  { live: { received_at: f.last_telemetry_at } },
+                  { live: { received_at: f.last_telemetry_at, paused: !!pausedMap?.[f.id], pause_kind: pausedMap?.[f.id] } },
                   f.departed_at,
                   now,
                 ).replace(" — use Cancel flight", "")
               : "Simulated",
         ),
       ),
-    [liveFlights, now],
+    [liveFlights, now, pausedMap],
   );
   const onBoardSelect = useCallback(
     (id: string) => {
@@ -512,7 +513,7 @@ function Radar() {
         ) : selectedIcao ? (
           <p className="mt-4 text-sm text-muted-foreground">Loading {selectedIcao}…</p>
         ) : currentFlight ? (
-          <RadarFlightDetails flight={currentFlight} now={now} onClose={closeDetails} />
+          <RadarFlightDetails flight={currentFlight} now={now} pauseKind={pausedMap?.[currentFlight.id] ?? null} onClose={closeDetails} />
         ) : null}
       </div>
     </AppShell>

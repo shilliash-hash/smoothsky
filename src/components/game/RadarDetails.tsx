@@ -170,12 +170,12 @@ export function RadarAirportDetails({ airport, metric, passengerStock, passenger
   </section>;
 }
 
-export function RadarFlightDetails({ flight, now, onClose }: { flight: LiveRadarFlight; now: number; onClose: () => void }) {
+export function RadarFlightDetails({ flight, now, pauseKind = null, onClose }: { flight: LiveRadarFlight; now: number; pauseKind?: "PAUSE" | "TOD" | null; onClose: () => void }) {
   const progress = liveRadarProgress(flight, now);
   const percent = Math.round(progress * 100);
   const acars = flight.execution_source === "ACARS_AGENT";
   const airborne = flight.status === "EN_ROUTE";
-  const status = airborne ? `${acars ? "LIVE ACARS" : "SIMULATED"} · EN ROUTE` : flight.status === "DISPATCHED" ? "DISPATCHED · AWAITING DEPARTURE" : flight.status;
+  const status = airborne && acars && pauseKind ? (pauseKind === "TOD" ? "ACARS · TOD HOLD" : "ACARS · PAUSED") : airborne ? `${acars ? "LIVE ACARS" : "SIMULATED"} · EN ROUTE` : flight.status === "DISPATCHED" ? "DISPATCHED · AWAITING DEPARTURE" : flight.status;
   const altitude = flight.last_altitude_ft == null ? "—" : `${Math.round(flight.last_altitude_ft).toLocaleString()} ft`;
   const flightLevel = flight.last_altitude_ft != null && flight.last_altitude_ft >= 18000 ? `FL${Math.round(flight.last_altitude_ft / 100).toString().padStart(3, "0")}` : "Reported altitude";
 
@@ -196,7 +196,7 @@ export function RadarFlightDetails({ flight, now, onClose }: { flight: LiveRadar
       <Button variant="ghost" size="icon" aria-label="Close details" onClick={onClose}><X className="h-4 w-4" /></Button>
     </div>
 
-    {acars && <p className="readout mt-3 text-xs text-amber">{acarsLinkLabel(flight.status, { live: { received_at: flight.last_telemetry_at } }, flight.departed_at, now).replace(" — use Cancel flight", "")}</p>}
+    {acars && <p className="readout mt-3 text-xs text-amber">{acarsLinkLabel(flight.status, { live: { received_at: flight.last_telemetry_at, paused: !!pauseKind, pause_kind: pauseKind } }, flight.departed_at, now).replace(" — use Cancel flight", "")}</p>}
 
     <div className="mt-4 rounded-lg border border-border/60 bg-panel/50 p-3">
       <div className="grid grid-cols-[auto_minmax(80px,1fr)_auto] items-center gap-3">

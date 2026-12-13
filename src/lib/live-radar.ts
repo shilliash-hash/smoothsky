@@ -56,3 +56,18 @@ export function liveRadarPosition(f: LiveRadarFlight, now: number) {
   }
   return flightPosition({ lat: f.origin_lat, lon: f.origin_lon }, { lat: f.destination_lat, lon: f.destination_lon }, liveRadarProgress(f, now));
 }
+
+/** CR-63b: flights paused right now (docs/sql/0153), flight id -> "PAUSE" | "TOD". Rides on the radar's own 60 s cadence; a few rows. */
+export const liveRadarPausedQuery = queryOptions({
+  queryKey: ['live-radar-paused'],
+  queryFn: async () => {
+    const { data, error } = await supabase.rpc('get_live_radar_paused' as never);
+    if (error) throw new Error(error.message);
+    const map: Record<string, 'PAUSE' | 'TOD'> = {};
+    for (const r of (data ?? []) as { flight_id: string; pause_kind: string }[]) map[r.flight_id] = r.pause_kind === 'TOD' ? 'TOD' : 'PAUSE';
+    return map;
+  },
+  staleTime: 60000,
+  refetchInterval: 60000,
+  refetchIntervalInBackground: false,
+});
