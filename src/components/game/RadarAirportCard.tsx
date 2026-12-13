@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, Plane, X } from "lucide-react";
 import { cargoPoolLabel, cargoPoolQuery } from "@/lib/cargo-pool";
+import { airportDevQuery, devProgressLabel, devLevelLabel } from "@/lib/airport-development";
 import { fuelLabel } from "@/lib/fleet-rules";
 import type { Airport, Operations } from "@/lib/operations";
 import type { RadarMapAirport } from "./RadarMap";
@@ -50,6 +51,7 @@ export function RadarAirportCard({
 }) {
   const icao = airport?.icao ?? row?.icao ?? "";
   const cargo = useQuery(cargoPoolQuery(icao));
+  const dev = useQuery(airportDevQuery(icao || null));
   if (!icao) return null;
   const size = airport?.size ?? row?.size;
   const loaded = !!airport && passengerCapacity > 0;
@@ -116,7 +118,23 @@ export function RadarAirportCard({
         <Cell label="Traffic 7 days">{row ? `${row.ops_7d} operations` : "—"}</Cell>
         <Cell label="On ground">{row ? `${row.parked} aircraft` : "—"}</Cell>
         <Cell label="FBO">{fbo}</Cell>
+        <Cell label="Development">
+          {dev.data ? devProgressLabel(dev.data) : row?.dev_level ? `${devLevelLabel(row.dev_level)}${row.dev_pct ? ` · ${row.dev_pct} %` : ""}` : "L1"}
+        </Cell>
       </dl>
+      {dev.data?.enabled && (
+        <div className="mt-2" title="PAX moved / passenger pool + cargo moved / cargo pool, departures and landings. Levels change daily at 03:15 UTC.">
+          <div className="h-1.5 w-full overflow-hidden bg-muted">
+            <div className="h-full bg-amber" style={{ width: `${Math.min(100, dev.data.progress_pct)}%` }} />
+          </div>
+          <p className="readout mt-1 text-[10px] text-muted-foreground">
+            {dev.data.level >= dev.data.max_level
+              ? "Fully developed"
+              : `${dev.data.moved_pax.toLocaleString()} / ${dev.data.target_pax.toLocaleString()} PAX · ${dev.data.moved_cargo_kg.toLocaleString()} / ${dev.data.target_cargo_kg.toLocaleString()} kg · ${dev.data.airlines} ${dev.data.airlines === 1 ? "airline" : "airlines"}`}
+            {dev.data.special_ops ? ` · ◉ Special Ops to ${dev.data.special_ops.dest_icao}` : ""}
+          </p>
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
         {selectedAircraftId && (
           <Link

@@ -143,6 +143,13 @@ const MANUAL: ChapterDef[] = [
         <>Relocation costs a fee, has a cooldown before the next move, and is not possible during Vacation Mode or with outstanding obligations.</>,
         <>A Satellite is closed with <K>Schedule closure</K>: it keeps working during a countdown, you can cancel it in that window, and you recover part of the investment when it closes.</>,
       ] },
+      { heading: "Airport development and Airport Special Ops", points: [
+        <>Every airport has a <K>development level</K> (L1 to L5) and a bar. Passengers and cargo flown to or from it fill the bar: the share of its passenger pool plus the share of its cargo pool. Each next level needs 25 % more than the last. Everyone starts at L1.</>,
+        <>A level never changes demand or prices. It unlocks things for everyone: <K>Airport Special Ops</K> from L2, a public <K>Maintenance Bay L2</K> upgrade from L3, and a larger fuel farm.</>,
+        <>It is a shared goal: one airline alone can fill only a limited part of the bar per day, ACARS flights count fully and web/manual flights count half. Ferry flights, very short hops and empty legs do not count.</>,
+        <>Airport Special Ops appear rarely and run for a few days. They are long relay shipments from the developed airport, close to the range limit of one aircraft tier, so they take at least two rotations. Anyone can fly them; they appear on the Relay board on <L to="/missions">/missions</L> and need ACARS.</>,
+        <>On the <L to="/radar">Live Radar</L> an active Special Op is a pulsing beacon at the origin, a ring at the destination and a dotted line between them. Click the beacon for the details; the <K>Special Ops</K> layer switch hides them.</>,
+      ] },
     ],
     captain: <>Before relocating, park your aircraft where the new hub will be and finish their checks. A move is cheap compared with a fleet scattered far from its maintenance.</>,
   },

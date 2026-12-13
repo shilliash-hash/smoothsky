@@ -1,0 +1,51 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { devLevelLabel, devProgressLabel, opsShipmentsSummary, timeLeft } from "./airport-development";
+import { radarImportance } from "./radar-cells";
+import { readFileSync } from "node:fs";
+
+const card = { enabled: true, level: 2, max_level: 5, progress_pct: 45.9, frozen: false };
+
+describe("CR-65 airport development helpers", () => {
+  it("labels levels from L1", () => {
+    expect(devLevelLabel(null)).toBe("L1");
+    expect(devLevelLabel(0)).toBe("L1");
+    expect(devLevelLabel(3)).toBe("L3");
+  });
+  it("describes progress, max, hold and off", () => {
+    expect(devProgressLabel(card)).toBe("L2 · 45 % to L3");
+    expect(devProgressLabel({ ...card, level: 5 })).toBe("L5 · max");
+    expect(devProgressLabel({ ...card, frozen: true })).toBe("L2 · on hold");
+    expect(devProgressLabel({ ...card, enabled: false })).toBe("L2");
+  });
+  it("counts shipments by state", () => {
+    expect(opsShipmentsSummary([{ status: "AVAILABLE" }, { status: "IN_FLIGHT" }, { status: "DELIVERED" }, { status: "RESERVED" }]))
+      .toEqual({ open: 1, moving: 2, delivered: 1, total: 4 });
+  });
+  it("formats time left", () => {
+    const now = Date.UTC(2026, 11, 13, 12);
+    expect(timeLeft(new Date(now + 76 * 3_600_000).toISOString(), now)).toBe("3 d 4 h");
+    expect(timeLeft(new Date(now + 5 * 3_600_000).toISOString(), now)).toBe("5 h");
+    expect(timeLeft(new Date(now - 1).toISOString(), now)).toBe("expired");
+  });
+  it("ranks developed airports higher on the radar, L1 unchanged", () => {
+    const base = { ops_7d: 4, parked: 1, fbo_n: 0 };
+    expect(radarImportance({ ...base })).toBe(radarImportance({ ...base, dev_level: 1 }));
+    expect(radarImportance({ ...base, dev_level: 3 })).toBe(radarImportance(base) + 20);
+  });
+});
+
+describe("CR-65 migration guards (docs/sql/0155)", () => {
+  const sql = readFileSync("docs/sql/0155_cr65_airport_development.sql", "utf8");
+  it("ships disabled, with decay off and a daily cron", () => {
+    expect(sql).toMatch(/\('airport_dev_enabled',\s*'false'/);
+    expect(sql).toMatch(/\('airport_dev_decay_enabled',\s*'false'/);
+    expect(sql).toContain("cron.schedule('smoothsky-airport-dev', '15 3 * * *'");
+  });
+  it("keeps admin RPCs behind is_admin()", () => {
+    for (const fn of ["admin_airport_dev_list", "admin_airport_dev_owners", "admin_airport_dev_freeze", "admin_airport_dev_set", "admin_airport_dev_tick"]) {
+      const body = sql.slice(sql.indexOf(`FUNCTION public.${fn}(`));
+      expect(body.slice(0, 600)).toContain("IF NOT is_admin()");
+    }
+  });
+});

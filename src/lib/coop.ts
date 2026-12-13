@@ -35,6 +35,8 @@ export type CoopBoardRow = {
   board_at: string;
   /** CR-47: "USGS M6.2 · 42 NM from UHPP" on humanitarian tranches, null otherwise. */
   crisis_tag?: string | null;
+  /** CR-65: level of the developed airport that published this Airport Special Ops shipment, null for ordinary relay. */
+  special_ops_level?: number | null;
 };
 
 export type CoopSector = {

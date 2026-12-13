@@ -165,6 +165,36 @@ export const supplyFields: Record<string, { label: string; min: number; max: num
   crisis_impact_ash_route_factor: { label: "Demand on routes across a volcanic ash core", min: 0, max: 1, step: 0.05 },
   crisis_impact_floor: { label: "Lowest local demand factor", min: 0.01, max: 1, step: 0.01 },
 };
+// CR-65 (docs/sql/0155): ranges mirror SQL airport_dev_config_ok(); the database CHECK is authoritative.
+export const airportDevSwitches: Record<string, string> = {
+  airport_dev_enabled: "Airport development (counting, levels, Special Ops)",
+  airport_dev_decay_enabled: "Development decay without traffic",
+};
+export const airportDevFields: Record<string, { label: string; min: number; max: number; step: number; integer?: boolean }> = {
+  airport_dev_max_level: { label: "Highest airport level", min: 2, max: 10, step: 1, integer: true },
+  airport_dev_step_pct: { label: "Extra bar per level (0.25 = L3 needs 125 %)", min: 0, max: 2, step: 0.05 },
+  airport_dev_target_mult: { label: "Bar size multiplier (new levels only)", min: 0.05, max: 10, step: 0.05 },
+  airport_dev_owner_daily_pct: { label: "One owner per airport per UTC day (bar share)", min: 0.01, max: 1, step: 0.01 },
+  airport_dev_web_weight: { label: "Weight of web/manual flights", min: 0, max: 1, step: 0.05 },
+  airport_dev_min_nm: { label: "Shortest counted flight (NM)", min: 0, max: 500, step: 1, integer: true },
+  airport_dev_decay_grace_days: { label: "Decay: days without traffic before the bar drains", min: 1, max: 365, step: 1, integer: true },
+  airport_dev_decay_pct_per_day: { label: "Decay: bar share lost per day", min: 0, max: 1, step: 0.005 },
+  airport_dev_fbo_l2_min_level: { label: "Airport level for public Maintenance Bay L2", min: 1, max: 10, step: 1, integer: true },
+  airport_dev_ops_min_level: { label: "Special Ops: lowest airport level", min: 2, max: 10, step: 1, integer: true },
+  airport_dev_ops_daily_chance: { label: "Special Ops: daily chance per eligible airport", min: 0, max: 1, step: 0.01 },
+  airport_dev_ops_max_per_day: { label: "Special Ops: new ops per day, world-wide", min: 0, max: 50, step: 1, integer: true },
+  airport_dev_ops_expiry_days: { label: "Special Ops: board life (days)", min: 1, max: 60, step: 1, integer: true },
+  airport_dev_ops_shipments: { label: "Special Ops: shipments per op", min: 1, max: 6, step: 1, integer: true },
+  airport_dev_ops_range_min_pct: { label: "Special Ops: shortest distance (share of type range)", min: 0.1, max: 1, step: 0.01 },
+  airport_dev_ops_range_max_pct: { label: "Special Ops: longest distance (share of type range)", min: 0.1, max: 1, step: 0.01 },
+  airport_dev_ops_cargo_pct: { label: "Special Ops: shipment mass (share of type cargo capacity)", min: 0.05, max: 1, step: 0.05 },
+  airport_dev_ops_base_fee: { label: "Special Ops: fixed fee per shipment (SC)", min: 0, max: 100000, step: 100, integer: true },
+  airport_dev_ops_reward_mult: { label: "Special Ops: reward multiplier", min: 0, max: 5, step: 0.05 },
+  airport_dev_ops_cooldown_base_days: { label: "Special Ops: cooldown at the lowest eligible level (days)", min: 0, max: 60, step: 1, integer: true },
+  airport_dev_ops_cooldown_step_days: { label: "Special Ops: cooldown shorter per level (days)", min: 0, max: 30, step: 1, integer: true },
+  airport_dev_ops_cooldown_min_days: { label: "Special Ops: shortest cooldown (days)", min: 1, max: 60, step: 1, integer: true },
+};
+export const isAirportDevKey = (key: string) => key in airportDevFields || key in airportDevSwitches;
 export const crisisImpactKinds = ["VOLCANO", "EARTHQUAKE", "STORM", "WILDFIRE", "FLOOD"] as const;
 const tierTriple = (max: number) => z.array(z.number().finite().min(0).max(max)).length(3);
 const crisisImpactKindSchema = z.object({
@@ -177,6 +207,12 @@ export const crisisImpactKindsSchema = z.object({
 export type CrisisImpactKinds = z.infer<typeof crisisImpactKindsSchema>;
 export const isSupplyKey = (key: string) => key in supplyFields || key in supplySwitches || key === "crisis_impact_kinds";
 export function validateEconomyValue(key: string, value: unknown) {
+  if (key in airportDevSwitches) return z.boolean().parse(value);
+  const dev = airportDevFields[key];
+  if (dev) {
+    const schema = z.number().finite().min(dev.min).max(dev.max);
+    return (dev.integer ? schema.int() : schema).parse(value);
+  }
   if (key in supplySwitches) return z.boolean().parse(value);
   const supply = supplyFields[key];
   if (supply) return z.number().finite().min(supply.min).max(supply.max).parse(value);

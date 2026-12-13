@@ -14,6 +14,7 @@ import {
   type RadarCellAirport,
 } from "@/lib/radar-cells";
 import type { SupplyZone } from "@/lib/supply";
+import type { SpecialOpsMapRow } from "@/lib/airport-development";
 
 // CR-57 — readable, cheap radar map:
 //  * every airport is a dot on ONE canvas (no SVG node per airport, no pulsing rings, no circular gauges);
@@ -21,6 +22,9 @@ import type { SupplyZone } from "@/lib/supply";
 //    screen-space collision (max RADAR_MAX_LABELS), recomputed once per pan/zoom, never on a timer;
 //  * flights: markers built when the 60 s flight list changes, positions moved every 5 s (no rebuild every second);
 //  * crisis zones from the cached supply-zones query (no extra request).
+//  * CR-65 Airport Special Ops: a pulsing beacon at the origin (a few DOM markers, CSS animation on the compositor, no
+//    redraw loop), a hollow marker at the destination and a dotted great-circle line on the canvas; Leaflet repositions them
+//    on pan/zoom only. Rows come from the 15-min special-ops query; reduced motion = static dot.
 
 export type RadarMapAirport = RadarCellAirport & { mine: boolean; hq: boolean };
 export type RadarRange = {
@@ -29,7 +33,7 @@ export type RadarRange = {
   ferry: number;
   usable: number;
 } | null;
-export type RadarLayers = { tiles: boolean; flights: boolean; zones: boolean; fbo: boolean };
+export type RadarLayers = { tiles: boolean; flights: boolean; zones: boolean; fbo: boolean; ops: boolean };
 
 const TILE = { w: 132, h: 66 },
   CHIP = { w: 80, h: 20 };
@@ -55,7 +59,7 @@ function tileHtml(a: RadarMapAirport, selected: boolean, dim: boolean, showFbo: 
       ? `<span class="rt-fbo${a.mine ? " own" : ""}">⚑${a.hq ? "HQ" : a.fbo_n > 1 ? a.fbo_n : ""}</span>`
       : "";
   return `<div class="rt-tile${a.mine ? " mine" : ""}${selected ? " sel" : ""}${dim ? " dim" : ""}" role="button" aria-label="${esc(a.icao)} airport">
-<div class="rt-r1"><b>${esc(a.icao)}</b><span class="rt-tier">T${a.size}</span>${fbo}</div>
+<div class="rt-r1"><b>${esc(a.icao)}</b><span class="rt-tier">T${a.size}</span>${(a.dev_level ?? 1) > 1 ? `<span class="rt-dev" title="Airport development level">L${a.dev_level}</span>` : ""}${fbo}</div>
 <div class="rt-name">${esc(a.name)}</div>
 <div class="rt-r3"><span class="rt-lbl">PAX</span>${paxBar(a.pax_pct)}<span class="rt-pct">${a.pax_pct == null ? "—" : `${a.pax_pct}%`}</span></div>
 <div class="rt-r4"><span>↕ ${a.ops_7d}/7d</span><span class="${a.parked ? "" : "rt-zero"}">▣ ${a.parked}</span></div></div>`;
@@ -81,8 +85,10 @@ export default function RadarMap({
   rangeOnly,
   layers,
   zones,
+  specialOps = [],
   onAirport,
   onFlight,
+  onSpecialOp,
   onMapClick,
   onViewport,
   overlay,
@@ -95,8 +101,10 @@ export default function RadarMap({
   rangeOnly: boolean;
   layers: RadarLayers;
   zones: SupplyZone[];
+  specialOps?: SpecialOpsMapRow[];
   onAirport: (icao: string) => void;
   onFlight: (f: LiveRadarFlight) => void;
+  onSpecialOp?: (id: string) => void;
   onMapClick?: () => void;
   /** Reported after every pan/zoom (and once on mount): the page turns it into grid cells. */
   onViewport: (view: { zoom: number; bounds: RadarBounds }) => void;
@@ -111,14 +119,15 @@ export default function RadarMap({
   const zoneLayer = useRef<L.LayerGroup | null>(null);
   const flightLayer = useRef<L.LayerGroup | null>(null);
   const routeLayer = useRef<L.LayerGroup | null>(null);
+  const opsLayer = useRef<L.LayerGroup | null>(null);
   const centered = useRef("");
   const [frame, setFrame] = useState(0);
   const [zoom, setZoom] = useState(5);
   const { data: focusedRoute = null } = useQuery(liveRadarRouteQuery(focusedFlight));
   const closeZoom = zoom >= 7;
 
-  const cb = useRef({ onAirport, onFlight, onMapClick, onViewport });
-  cb.current = { onAirport, onFlight, onMapClick, onViewport };
+  const cb = useRef({ onAirport, onFlight, onSpecialOp, onMapClick, onViewport });
+  cb.current = { onAirport, onFlight, onSpecialOp, onMapClick, onViewport };
 
   useEffect(() => {
     if (!div.current) return;
@@ -136,6 +145,7 @@ export default function RadarMap({
     zoneLayer.current = L.layerGroup().addTo(m);
     rangeLayer.current = L.layerGroup().addTo(m);
     dotLayer.current = L.layerGroup().addTo(m);
+    opsLayer.current = L.layerGroup().addTo(m);
     flightLayer.current = L.layerGroup().addTo(m);
     routeLayer.current = L.layerGroup().addTo(m);
     labelLayer.current = L.layerGroup().addTo(m);
@@ -331,6 +341,43 @@ export default function RadarMap({
         .addTo(layer);
     }
   }, [zones, layers.zones]);
+
+  // CR-65 Airport Special Ops: rebuilt only when the (15 min) list or the layer switch changes.
+  useEffect(() => {
+    const layer = opsLayer.current;
+    if (!layer || !canvas.current) return;
+    layer.clearLayers();
+    if (!layers.ops) return;
+    const amber = css("--amber");
+    for (const op of specialOps) {
+      const open = (e: L.LeafletEvent) => {
+        L.DomEvent.stopPropagation(e);
+        cb.current.onSpecialOp?.(op.id);
+      };
+      const route = `${op.origin_icao} → ${op.dest_icao} · T${op.tier} · ${op.open_shipments} ${op.open_shipments === 1 ? "shipment" : "shipments"}`;
+      L.geoJSON(routeArc({ lat: op.origin_lat, lon: op.origin_lon }, { lat: op.dest_lat, lon: op.dest_lon }), {
+        style: { color: amber, weight: 1.6, opacity: 0.8, dashArray: "1 6", lineCap: "round" },
+        renderer: canvas.current,
+        interactive: false,
+      } as L.GeoJSONOptions).addTo(layer);
+      L.marker([op.origin_lat, op.origin_lon], {
+        icon: L.divIcon({ className: "radar-label", html: `<span class="rt-beacon" role="button" aria-label="Special Ops ${esc(route)}"><i></i></span>`, iconSize: [22, 22], iconAnchor: [11, 11] }),
+        zIndexOffset: 2500,
+        keyboard: false,
+      })
+        .bindTooltip(`Airport Special Ops · ${esc(route)}`, { direction: "top", offset: [0, -8] })
+        .on("click", open)
+        .addTo(layer);
+      L.marker([op.dest_lat, op.dest_lon], {
+        icon: L.divIcon({ className: "radar-label", html: `<span class="rt-ops-dest" role="button" aria-label="Special Ops destination ${esc(op.dest_icao)}"></span>`, iconSize: [14, 14], iconAnchor: [7, 7] }),
+        zIndexOffset: 2400,
+        keyboard: false,
+      })
+        .bindTooltip(`Special Ops destination · ${esc(route)}`, { direction: "top", offset: [0, -6] })
+        .on("click", open)
+        .addTo(layer);
+    }
+  }, [specialOps, layers.ops]);
 
   // Flights: markers rebuilt when the (60 s) list changes; positions moved every 5 s.
   useEffect(() => {

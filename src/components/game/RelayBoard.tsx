@@ -178,6 +178,14 @@ function RelayRow({
             {left(r.expires_at)}
           </p>
           {r.crisis_tag && <CrisisBadge tag={r.crisis_tag} />}
+          {r.special_ops_level != null && (
+            <span
+              className="readout mt-1 inline-flex items-center gap-1 border border-amber/60 bg-amber/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-amber"
+              title={`Airport Special Ops from a level ${r.special_ops_level} airport. Cargo counts towards the development of the airport where it lands.`}
+            >
+              ◉ Special Ops · {r.origin_icao} L{r.special_ops_level}
+            </span>
+          )}
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-3">

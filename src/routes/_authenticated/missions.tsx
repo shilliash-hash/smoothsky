@@ -28,10 +28,10 @@ import { crisisTagOf } from "@/lib/crisis";
 
 export const Route = createFileRoute("/_authenticated/missions")({
   // CR-50: the Dashboard community board deep-links one offer (?mission=<uuid>); it is highlighted and opened in place.
-  // CR-49: ?tab=AIRLIFT opens the Airlift tab (Dashboard strip, dispatch hint).
-  validateSearch: (search: Record<string, unknown>): { mission?: string; tab?: "AIRLIFT" } => ({
+  // CR-49: ?tab=AIRLIFT opens the Airlift tab (Dashboard strip, dispatch hint). CR-65: ?tab=RELAY (radar Special Ops card).
+  validateSearch: (search: Record<string, unknown>): { mission?: string; tab?: "AIRLIFT" | "RELAY" } => ({
     ...(typeof search["mission"] === "string" && /^[0-9a-f-]{36}$/i.test(search["mission"]) ? { mission: search["mission"] } : {}),
-    ...(search["tab"] === "AIRLIFT" ? { tab: "AIRLIFT" as const } : {}),
+    ...(search["tab"] === "AIRLIFT" ? { tab: "AIRLIFT" as const } : search["tab"] === "RELAY" ? { tab: "RELAY" as const } : {}),
   }),
   loader: async ({ context }) => {
     await Promise.all([

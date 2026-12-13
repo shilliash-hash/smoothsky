@@ -15,7 +15,8 @@ import { adminAccessQuery, adminDataQuery } from "@/lib/admin";
 import { saveAdminData, resetAirports, resetAdminCompany, deleteAdminAccount } from "@/lib/admin.functions";
 import { companyQuery } from "@/lib/game";
 import { formatCr } from "@/lib/rules";
-import { routeSaturationFields, specialMissionFields, isMaintenanceKey, maintenanceFields, freightMarketFields, isReputationKey, reputationFields, reputationSwitches, isSupplyKey, supplyFields, supplySwitches, type AircraftEdit } from "@/lib/admin-rules";
+import { routeSaturationFields, specialMissionFields, isMaintenanceKey, maintenanceFields, freightMarketFields, isReputationKey, reputationFields, reputationSwitches, isSupplyKey, supplyFields, supplySwitches, isAirportDevKey, airportDevFields, airportDevSwitches, type AircraftEdit } from "@/lib/admin-rules";
+import { AdminAirportDevelopment } from "@/components/game/AdminAirportDevelopment";
 import { SupplyWaveForecast, CrisisKindsEditor, CrisisImpactEvents } from "@/components/game/SupplyAdminPanel";
 import { AdminPirepReview } from "@/components/game/AdminPirepReview";
 import { AdminLeagueSeasons } from "@/components/game/AdminLeagueSeasons";
@@ -143,6 +144,7 @@ function Admin() {
           <TabsTrigger value="users">Users & companies</TabsTrigger>
           <TabsTrigger value="pireps">PIREPs</TabsTrigger>
           <TabsTrigger value="seasons">Seasons</TabsTrigger>
+          <TabsTrigger value="airport-dev">Airport development</TabsTrigger>
         </TabsList>
         <TabsContent value="economy" className="mt-6">
           <OperatingRulesEditor />
@@ -166,7 +168,7 @@ function Admin() {
             />)}
           </div>
           <div className="divide-y divide-border">
-            {data.economy.filter(row => !routeSaturationFields[row.key] && !freightMarketFields[row.key] && !isMaintenanceKey(row.key) && !isReputationKey(row.key) && !isSupplyKey(row.key)).map((row) => (
+            {data.economy.filter(row => !routeSaturationFields[row.key] && !freightMarketFields[row.key] && !isMaintenanceKey(row.key) && !isReputationKey(row.key) && !isSupplyKey(row.key) && !isAirportDevKey(row.key)).map((row) => (
               row.key === "recruitment_commissions" ? <RecruitmentEditor key={JSON.stringify(row.value)} value={row.value} busy={busy} onSave={value => persist({ data: { kind: "economy", key: row.key, value } })} /> : <EconomyRow
                 key={`${row.key}:${JSON.stringify(row.value)}`}
                 row={row}
@@ -523,6 +525,19 @@ function Admin() {
           {/* CR-64: mounted only while this tab is open — one read, staleTime 60 s (docs/sql/0154). */}
           <AdminLeagueSeasons />
         </TabsContent>
+        <TabsContent value="airport-dev" className="mt-6">
+          <h2 className="border-b border-border pb-3 text-xl font-semibold">Airport development &amp; Special Ops (CR-65)</h2>
+          <p className="mt-2 text-sm text-muted-foreground">Passengers and cargo moved to and from an airport fill its development bar (share of its passenger pool + share of its cargo pool). A level does not change demand or pools; it unlocks Airport Special Ops, public Maintenance Bay L2 and a larger fuel farm. Settled flights and published ops are never recalculated; target and reward changes apply to new levels and new ops only.</p>
+          <div className="divide-y divide-border">
+            {data.economy.filter(row => isAirportDevKey(row.key)).sort((a, b) => Number(b.key in airportDevSwitches) - Number(a.key in airportDevSwitches)).map(row => <EconomyRow
+              key={`${row.key}:${JSON.stringify(row.value)}`}
+              row={row}
+              busy={busy}
+              onSave={value => persist({ data: { kind: "economy", key: row.key, value } })}
+            />)}
+          </div>
+          {data.economy.some(row => isAirportDevKey(row.key)) ? <AdminAirportDevelopment /> : <p className="mt-4 text-sm text-amber">Airport development settings appear after migration 0155 is deployed.</p>}
+        </TabsContent>
       </Tabs>
     </AppShell>
   );
@@ -553,7 +568,7 @@ function EconomyRow({
   onSave: (value: unknown) => Promise<boolean>;
 }) {
   const [value, setValue] = useState(JSON.stringify(row.value));
-  const saturationField = (row.key in reputationSwitches ? { label: reputationSwitches[row.key]!, min: 0, max: 1, step: 1 } : row.key in supplySwitches ? { label: supplySwitches[row.key]!, min: 0, max: 1, step: 1 } : undefined) ?? reputationFields[row.key] ?? supplyFields[row.key] ?? routeSaturationFields[row.key] ?? specialMissionFields[row.key] ?? maintenanceFields[row.key] ?? freightMarketFields[row.key] ?? (row.key === 'spot_rental_deposit_ratio' ? { label: 'Spot Rental Refundable Deposit (base fee fraction)', min: 0, max: 5, step: 0.01 } : row.key === 'secondary_hub_rental_warmup_hours' ? { label: 'Satellite Rental Warmup (hours)', min: 0, max: 168, step: 1 } : undefined);
+  const saturationField = (row.key in reputationSwitches ? { label: reputationSwitches[row.key]!, min: 0, max: 1, step: 1 } : row.key in supplySwitches ? { label: supplySwitches[row.key]!, min: 0, max: 1, step: 1 } : row.key in airportDevSwitches ? { label: airportDevSwitches[row.key]!, min: 0, max: 1, step: 1 } : undefined) ?? reputationFields[row.key] ?? supplyFields[row.key] ?? airportDevFields[row.key] ?? routeSaturationFields[row.key] ?? specialMissionFields[row.key] ?? maintenanceFields[row.key] ?? freightMarketFields[row.key] ?? (row.key === 'spot_rental_deposit_ratio' ? { label: 'Spot Rental Refundable Deposit (base fee fraction)', min: 0, max: 5, step: 0.01 } : row.key === 'secondary_hub_rental_warmup_hours' ? { label: 'Satellite Rental Warmup (hours)', min: 0, max: 168, step: 1 } : undefined);
   const isArray = Array.isArray(row.value),
     isBool = typeof row.value === "boolean";
   return (

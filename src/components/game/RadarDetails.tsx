@@ -100,7 +100,7 @@ export function RadarAirportDetails({ airport, metric, passengerStock, passenger
           {fbo && <span className="readout rounded-sm border border-primary/50 bg-primary/10 px-2 py-0.5 text-[10px] text-primary">⚑ {fbo.n} {fbo.n === 1 ? "FBO company" : "FBO companies"}</span>}
           <span className="readout rounded-sm border border-border bg-panel px-2 py-0.5 text-[10px] text-muted-foreground" title="Aircraft parked here, worldwide fleets">✈ {parked} parked</span>
         </div>
-        <p className="mt-2 text-sm text-muted-foreground">{airport.city} · {airport.country} · {airport.airport_type.replaceAll("_", " ")} · Development {airport.development_level} · provisional</p>
+        <p className="mt-2 text-sm text-muted-foreground">{airport.city} · {airport.country} · {airport.airport_type.replaceAll("_", " ")} · Development L{airport.development_level ?? 1}</p>
       </div>
       {close}
     </div>

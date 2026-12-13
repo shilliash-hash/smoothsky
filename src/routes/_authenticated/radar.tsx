@@ -19,6 +19,8 @@ import {
 import { supplyZonesQuery } from "@/lib/supply";
 import type { RadarLayers, RadarMapAirport, RadarRange } from "@/components/game/RadarMap";
 import { RadarAirportCard } from "@/components/game/RadarAirportCard";
+import { SpecialOpsCard } from "@/components/game/SpecialOpsCard";
+import { specialOpsMapQuery } from "@/lib/airport-development";
 import { projectedPassengers, type Economy } from "@/lib/dispatch-engine";
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { RadarAirportDetails, RadarFlightDetails } from "@/components/game/RadarDetails";
@@ -132,7 +134,11 @@ function Radar() {
     flights: true,
     zones: true,
     fbo: true,
+    ops: true,
   });
+  // CR-65: Airport Special Ops (beacon + dotted route); one 15-min cached read, only while the layer is on.
+  const { data: specialOps = [] } = useQuery({ ...specialOpsMapQuery, enabled: layers.ops });
+  const [opId, setOpId] = useState<string | null>(null);
   const [categories, setCategories] = useState<AirportCategory[]>(["Civilian", "Military"]);
   // Map rows = cell rows + the player's own bases / parked fleet (always shown, even before the next snapshot).
   const mapAirports = useMemo<RadarMapAirport[]>(() => {
@@ -174,23 +180,31 @@ function Radar() {
   const onAirport = useCallback((icao: string) => {
     setSelectedIcao((cur) => (cur === icao ? null : icao));
     setFlight(null);
+    setOpId(null);
   }, []);
   const onFlight = useCallback((f: LiveRadarFlight) => {
     setFlight(f);
     setSelectedIcao(null);
+    setOpId(null);
+  }, []);
+  const onSpecialOp = useCallback((id: string) => {
+    setOpId((cur) => (cur === id ? null : id));
+    setSelectedIcao(null);
+    setFlight(null);
   }, []);
   const closeDetails = useCallback(() => {
     setSelectedIcao(null);
     setFlight(null);
+    setOpId(null);
   }, []);
   useEffect(() => {
-    if (!selectedIcao && !flight) return;
+    if (!selectedIcao && !flight && !opId) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") closeDetails();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedIcao, flight, closeDetails]);
+  }, [selectedIcao, flight, opId, closeDetails]);
   const airport = d.airports.find((a) => a.icao === selectedIcao) ?? null;
   const row = mapAirports.find((a) => a.icao === selectedIcao);
   const metric = d.metrics.find((m) => m.icao === selectedIcao);
@@ -242,8 +256,7 @@ function Radar() {
   const pool = d.pools.find((p) => p.airport_icao === airport?.icao);
   const rules = d.rules as Economy;
   const capacity = airport
-    ? Number((rules["airport_capacities"] as number[])[airport.size - 1]) *
-      (1 + 0.1 * (airport.development_level - 1))
+    ? Number((rules["airport_capacities"] as number[])[airport.size - 1]) // CR-65: the level no longer scales pools
     : 0;
   const hours = pool ? Math.max(0, (now - Date.parse(pool.updated_at)) / 3600000) : 0;
   const idle = pool
@@ -293,6 +306,7 @@ function Radar() {
     flights: "Live flights",
     zones: "Crisis zones",
     fbo: "FBO",
+    ops: "Special Ops",
   };
 
   return (
@@ -423,12 +437,15 @@ function Radar() {
               rangeOnly={rangeOnly}
               layers={layers}
               zones={zones}
+              specialOps={specialOps}
               onAirport={onAirport}
               onFlight={onFlight}
+              onSpecialOp={onSpecialOp}
               onMapClick={closeDetails}
               onViewport={setViewport}
               overlay={
                 <>
+                  {opId && <SpecialOpsCard id={opId} onClose={closeDetails} />}
                   {selectedIcao && (
                     <RadarAirportCard
                       row={row}
@@ -476,6 +493,14 @@ function Radar() {
             Max range
           </span>
           <span className="text-destructive">⚠ Crisis zone</span>
+          <span className="flex items-center gap-2 text-amber">
+            <i aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-amber shadow-[0_0_6px_var(--amber)]" />
+            Airport Special Ops · ◯ destination
+          </span>
+          <span className="flex items-center gap-2">
+            <i aria-hidden="true" className="border border-amber px-0.5 text-[9px] not-italic text-amber">L2</i>
+            Airport development level
+          </span>
         </div>
       </div>
       <p className="mt-1 text-right text-[10px] text-muted-foreground">

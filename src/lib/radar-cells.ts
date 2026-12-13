@@ -16,6 +16,10 @@ export type RadarCellAirport = {
   ops_7d: number;
   parked: number;
   fbo_n: number;
+  /** CR-65 (0155): earned development level (1 = start), bar % and an active Airport Special Op; absent before 0155. */
+  dev_level?: number;
+  dev_pct?: number;
+  ops?: boolean;
 };
 export type RadarBand = 0 | 1 | 2;
 export type RadarCell = { band: RadarBand; x: number; y: number };
@@ -85,11 +89,11 @@ export function radarCategoryMatch(cat: number, categories: readonly AirportCate
   return categories.includes(kind);
 }
 
-/** Airports worth a tile: traffic, parked fleet, FBO, or the player's own. */
+/** Airports worth a tile: traffic, parked fleet, FBO, a developed airport (CR-65), or the player's own. */
 export const radarImportance = (
-  a: Pick<RadarCellAirport, "ops_7d" | "parked" | "fbo_n">,
+  a: Pick<RadarCellAirport, "ops_7d" | "parked" | "fbo_n" | "dev_level">,
   mine = false,
-) => (mine ? 10_000 : 0) + a.ops_7d + 5 * a.fbo_n + 3 * a.parked;
+) => (mine ? 10_000 : 0) + a.ops_7d + 5 * a.fbo_n + 3 * a.parked + 10 * Math.max(0, (a.dev_level ?? 1) - 1);
 
 export type LabelCandidate = {
   key: string;
