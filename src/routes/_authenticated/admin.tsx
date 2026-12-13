@@ -18,6 +18,7 @@ import { formatCr } from "@/lib/rules";
 import { routeSaturationFields, specialMissionFields, isMaintenanceKey, maintenanceFields, freightMarketFields, isReputationKey, reputationFields, reputationSwitches, isSupplyKey, supplyFields, supplySwitches, type AircraftEdit } from "@/lib/admin-rules";
 import { SupplyWaveForecast, CrisisKindsEditor, CrisisImpactEvents } from "@/components/game/SupplyAdminPanel";
 import { AdminPirepReview } from "@/components/game/AdminPirepReview";
+import { AdminLeagueSeasons } from "@/components/game/AdminLeagueSeasons";
 import { recruitmentSettings } from "@/lib/recruitment-rules";
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { saveOperatingRules } from "@/lib/fleet.functions";
@@ -141,6 +142,7 @@ function Admin() {
           <TabsTrigger value="supply">Demand wave</TabsTrigger>
           <TabsTrigger value="users">Users & companies</TabsTrigger>
           <TabsTrigger value="pireps">PIREPs</TabsTrigger>
+          <TabsTrigger value="seasons">Seasons</TabsTrigger>
         </TabsList>
         <TabsContent value="economy" className="mt-6">
           <OperatingRulesEditor />
@@ -516,6 +518,10 @@ function Admin() {
         <TabsContent value="pireps" className="mt-6">
           {/* CR-60: mounted only while this tab is open — the queue is read on demand (docs/sql/0146). */}
           <AdminPirepReview />
+        </TabsContent>
+        <TabsContent value="seasons" className="mt-6">
+          {/* CR-64: mounted only while this tab is open — one read, staleTime 60 s (docs/sql/0154). */}
+          <AdminLeagueSeasons />
         </TabsContent>
       </Tabs>
     </AppShell>

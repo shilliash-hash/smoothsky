@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Medal } from "lucide-react";
 import { useState } from "react";
 import { SupporterBadge } from "@/components/game/SupporterBadge";
-import { LEAGUE_GROUPS, LEAGUE_META, specializationLeaderboardQuery, type GridLeader, type LeagueRow, type SpecializationLeague } from "@/lib/specialization-leagues";
+import { LEAGUE_GROUPS, LEAGUE_META, seasonCountdown, specializationLeaderboardQuery, type GridLeader, type LeagueRow, type LeagueScope, type SpecializationLeague } from "@/lib/specialization-leagues";
 
 /**
  * CR-41 Specialization Leagues. Only the selected league is fetched (lazy, one RPC per tab, 15-min cache).
@@ -10,7 +10,11 @@ import { LEAGUE_GROUPS, LEAGUE_META, specializationLeaderboardQuery, type GridLe
  */
 export function SpecializationLeagues({ search, onOpenDossier }: { search: string; onOpenDossier: (icao: string) => void }) {
   const [league, setLeague] = useState<SpecializationLeague>("bush");
-  const { data, isPending, isError, error } = useQuery(specializationLeaderboardQuery(league));
+  const [scope, setScope] = useState<LeagueScope>("season");
+  const { data, isPending, isError, error } = useQuery(specializationLeaderboardQuery(league, scope));
+  // CR-64: before docs/sql/0154 the payload has no `season`; then it is simply the all-time ranking.
+  const season = scope === "season" ? data?.season : undefined;
+  const countdown = seasonCountdown(season?.ends_at);
   const meta = LEAGUE_META[league];
   const q = search.trim().toLowerCase();
   const rows = (data?.rows ?? []).filter(r => !q || `${r.company_name} ${r.icao_code} ${r.home_base_icao}`.toLowerCase().includes(q));
@@ -28,6 +32,14 @@ export function SpecializationLeagues({ search, onOpenDossier }: { search: strin
   </tr>;
 
   return <div className="mt-4">
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border border-border bg-panel p-3">
+      <div role="tablist" aria-label="Ranking period" className="flex gap-2">
+        {([["season", "Season"], ["alltime", "All-time"]] as const).map(([k, label]) => <button key={k} role="tab" aria-selected={scope === k} onClick={() => setScope(k)} className={`readout rounded-sm border px-3 py-1 text-xs uppercase ${scope === k ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>{label}</button>)}
+      </div>
+      <p className="readout text-xs uppercase text-muted-foreground" aria-live="polite">
+        {scope === "alltime" ? "All-time ranking · no reset" : season ? <><span className="text-amber">🏆 {season.name}</span>{countdown ? ` · ${countdown}` : " · runs until Live"}{season.status === "CLOSING" ? " · closing" : ""}{me ? ` · your rank ${me.rank != null ? `#${me.rank}` : "—"}` : ""}</> : "Season ranking"}
+      </p>
+    </div>
     <div className="space-y-2">
       {LEAGUE_GROUPS.map(g => <div key={g.id} className="flex flex-wrap items-center gap-2" role="tablist" aria-label={`${g.label} leagues`}>
         <span className="readout w-full text-[10px] uppercase text-muted-foreground sm:w-44">{g.label}</span>
@@ -62,6 +74,7 @@ export function SpecializationLeagues({ search, onOpenDossier }: { search: strin
       {isError && <p className="py-10 text-center text-destructive">{error instanceof Error ? error.message : "League unavailable."}</p>}
       {!isPending && !isError && rows.length === 0 && <p className="py-10 text-center text-muted-foreground">{data?.rows.length ? "No matching companies." : "No ranked companies yet."}</p>}
     </div>
+    {scope === "season" && <p className="mt-4 max-w-3xl text-xs leading-relaxed text-muted-foreground">Season rankings reset each season; the top three of every league earn a permanent trophy on their dossier. To keep them fair, only a few flights per route and day count, Smooth Landing needs a minimum number of landings, and a medal needs a minimum number of flights in that league. Rewards are cosmetic only.</p>}
     <p className="mt-4 max-w-3xl text-xs leading-relaxed text-muted-foreground">Leagues count completed ACARS flights of airline companies only; web test flights do not count and ferry flights count only for Smooth Landing. Co-op legs need a settled payout; contracts count only when delivered on time. Rankings refresh at most every 15 minutes and show the top 25 plus your own position.</p>
   </div>;
 }

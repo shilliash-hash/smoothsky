@@ -32,6 +32,10 @@ export type PublicCompanyProfile = {
   league_badges?: { league: string; rank: number }[];
   butter_tiers?: number[];
   leagues_as_of?: string | null;
+  /** docs/sql/0154 (CR-64): TOP-3 season trophies, newest first, at most 50, revoked ones excluded. Absent before 0154. */
+  season_trophies?: { season: string; season_name: string; league: string; place: number }[];
+  /** docs/sql/0154: "Beta Pilot" badge of the CEO. */
+  beta_pilot?: boolean;
   /** docs/sql/0133: Airlift badges (participant / Pioneer top 3), newest first, at most 12. Absent before 0133. */
   airlift_badges?: { kind: "PARTICIPANT" | "PIONEER"; rank: number | null; title: string; date: string }[];
   /** docs/sql/0139 (CR-55): public score + band + area bands only (no component numbers). Absent before 0139. */
@@ -43,13 +47,15 @@ export type PublicCompanyProfile = {
 const LEAGUE_KEYS = ["bush", "globetrotter", "ga", "bizjet", "regional", "longhaul", "cargo", "butter", "freighters", "contracts", "coop"] as const;
 export const getSpecializationLeaderboard = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { league: string }) => {
+  .inputValidator((d: { league: string; scope?: string }) => {
     const league = String(d?.league ?? "");
     if (!(LEAGUE_KEYS as readonly string[]).includes(league)) throw new Error("Unknown league");
-    return { league: league as (typeof LEAGUE_KEYS)[number] };
+    return { league: league as (typeof LEAGUE_KEYS)[number], scope: d?.scope === "alltime" ? ("alltime" as const) : ("season" as const) };
   })
   .handler(async ({ context, data }) => {
-    const { data: payload, error } = await context.supabase.rpc("get_specialization_leaderboard" as never, { p_league: data.league } as never);
+    // CR-64: p_scope is sent only for all-time; the SQL default is the season, so this also works before 0154 is run.
+    const args = data.scope === "alltime" ? { p_league: data.league, p_scope: "alltime" } : { p_league: data.league };
+    const { data: payload, error } = await context.supabase.rpc("get_specialization_leaderboard" as never, args as never);
     if (error) throw new Error(error.message);
     return payload as unknown as SpecializationLeaderboard;
   });

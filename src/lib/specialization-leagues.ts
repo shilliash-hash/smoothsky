@@ -22,10 +22,25 @@ export type LeagueRow = {
 export type ButterTierLeader = { tier: number; company_name: string; icao_code: string; is_supporter: boolean; avg_vs: number; flights: number; is_me: boolean };
 /** Leader per slot: tier ("T2") or mission kind ("MEDEVAC"). */
 export type GridLeader = { slot: string; company_name: string; icao_code: string; is_supporter: boolean; value: number; flights: number; is_me: boolean };
+/** CR-64 (docs/sql/0154): season ranking is the default view, all-time stays one click away. */
+export type LeagueScope = "season" | "alltime";
+export type SeasonInfo = { code: string; name: string; starts_at: string; ends_at: string | null; status: "OPEN" | "CLOSING" | "CLOSED" };
 export type SpecializationLeaderboard = {
   league: SpecializationLeague; refreshed_at: string | null; total: number;
   rows: LeagueRow[]; me: LeagueRow | null; tiers: ButterTierLeader[]; grid?: GridLeader[];
+  /** Absent before 0154 (then the payload is the all-time ranking). */
+  scope?: LeagueScope; season?: SeasonInfo;
 };
+
+/** "41 days left" from the season end, computed in the browser (no timer, no polling). Null for the endless Beta Season. */
+export function seasonCountdown(endsAt: string | null | undefined, now: number = Date.now()): string | null {
+  if (!endsAt) return null;
+  const ms = new Date(endsAt).getTime() - now;
+  if (!Number.isFinite(ms)) return null;
+  if (ms <= 0) return "season ended · final results soon";
+  const days = Math.ceil(ms / 86_400_000);
+  return days <= 1 ? "last day" : `${days} days left`;
+}
 
 const n = (v: number | string | null | undefined) => Number(v ?? 0);
 const int = (v: number | string | null | undefined) => Math.round(n(v)).toLocaleString("en-US");
@@ -58,9 +73,9 @@ export const LEAGUE_META: Record<SpecializationLeague, LeagueMeta> = {
 };
 
 /** One league per query; fetched only when its tab is opened. Snapshot refreshes at most every 15 min server-side. */
-export const specializationLeaderboardQuery = (league: SpecializationLeague) => queryOptions({
-  queryKey: ["specialization-leaderboard", league],
-  queryFn: () => getSpecializationLeaderboard({ data: { league } }),
+export const specializationLeaderboardQuery = (league: SpecializationLeague, scope: LeagueScope = "season") => queryOptions({
+  queryKey: ["specialization-leaderboard", league, scope],
+  queryFn: () => getSpecializationLeaderboard({ data: { league, scope } }),
   staleTime: 15 * 60_000,
   gcTime: 30 * 60_000,
   refetchInterval: false,

@@ -29,6 +29,7 @@ export function CompanyDossier({ icao, open, onOpenChange }: { icao: string | nu
       <DialogHeader>
         <DialogTitle className="flex flex-wrap items-center gap-2"><span className="readout rounded-sm border border-primary px-1.5 text-sm text-primary">{p?.icao_code ?? icao}</span>{p?.name ?? "Airline dossier"}{p?.is_supporter && <SupporterBadge />}</DialogTitle>
         {p && <LeagueBadges badges={p.league_badges} tiers={p.butter_tiers} asOf={p.leagues_as_of} />}
+        {p && <SeasonTrophies trophies={p.season_trophies} betaPilot={p.beta_pilot} />}
         {p && <AirliftBadges badges={p.airlift_badges} />}
         {p?.reputation && <PublicReputationPanel reputation={p.reputation} />}
         <DialogDescription className="readout text-xs uppercase">{p ? <>CEO {p.owner} · Main hub {p.hub.icao} ({p.hub.name}) · Fleet {p.fleet.length} ({owned} owned · {p.fleet.length - owned} leased/rented)</> : "Public operations dossier"}</DialogDescription>
@@ -101,6 +102,15 @@ function AirliftBadges({ badges }: { badges: { kind: "PARTICIPANT" | "PIONEER"; 
     {list.map((b, i) => <li key={`${b.kind}-${b.date}-${i}`} title={`${b.title} · ${new Date(b.date).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}`}
       className="readout max-w-[22rem] truncate rounded-sm border border-amber/40 bg-amber/10 px-1.5 py-0.5 text-[11px] text-amber">
       {b.kind === "PIONEER" ? `${MEDAL[b.rank ?? 0] ?? ""} 🛩 Airlift Pioneer` : "🤝 Airlift"} · {b.title}</li>)}
+  </ul>;
+}
+/** docs/sql/0154 (CR-64): permanent season trophies + Beta Pilot badge, from the same dossier request. */
+function SeasonTrophies({ trophies, betaPilot }: { trophies: { season: string; season_name: string; league: string; place: number }[] | undefined; betaPilot: boolean | undefined }) {
+  const list = (trophies ?? []).filter(t => isSpecializationLeague(t.league) && t.place >= 1 && t.place <= 3);
+  if (list.length === 0 && !betaPilot) return null;
+  return <ul aria-label="Season trophies" className="flex flex-wrap gap-1.5">
+    {betaPilot && <li title="Flew in the Beta Season" className="readout rounded-sm border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[11px] text-primary">🧪 Beta Pilot</li>}
+    {list.map(t => { const m = LEAGUE_META[t.league as keyof typeof LEAGUE_META]; return <li key={`${t.season}-${t.league}`} title={`${m.title} · ${t.season_name}`} className="readout rounded-sm border border-amber/40 bg-amber/10 px-1.5 py-0.5 text-[11px] text-amber">{MEDAL[t.place]} {m.icon} {m.title} · {t.season_name}</li>; })}
   </ul>;
 }
 /** docs/sql/0128: TOP-3 Specialization League placements and Butter Boss tiers, from the same dossier request. */
