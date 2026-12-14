@@ -25,4 +25,4 @@ with open(sys.argv[1]) as f:
 cols='icao,iata,name,city,country,lat,lon,elevation_ft,airport_type,size,longest_runway_ft,runway_surface,data_source,classification_source'.split(',')
 values=list(rows.values())
 for i in range(0,len(values),250):
- print('INSERT INTO public.airports('+','.join(cols)+') VALUES '+','.join('('+','.join(sql(x) for x in r)+')' for r in values[i:i+250])+' ON CONFLICT(icao) DO UPDATE SET '+','.join(c+'=excluded.'+c for c in cols[1:])+';')
+ print('INSERT INTO public.airports('+','.join(cols)+') VALUES '+','.join('('+','.join(sql(x) for x in r)+')' for r in values[i:i+250])+' ON CONFLICT(icao) DO UPDATE SET '+','.join(c+'=excluded.'+c for c in cols[1:])+' WHERE NOT airports.size_locked;')  # CR-69: manual T (admin Airport T-tool) is never overwritten
