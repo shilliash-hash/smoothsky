@@ -2,8 +2,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { aircraftFinanceQuery } from '@/lib/fleet';
-import { leaseAction, quoteLeaseBuyout, quoteLeaseTermination, terminateLeaseEarly, type LeaseTerminationQuote } from '@/lib/fleet.functions';
+import { aircraftFinanceQuery, registrationRulesQuery } from '@/lib/fleet';
+import { companyQuery } from '@/lib/game';
+import { matchesRegistrationRule, normalizeRegistration, registrationRule } from '@/lib/registration-rules';
+import { buyoutLease, leaseAction, quoteLeaseBuyout, quoteLeaseTermination, terminateLeaseEarly, type LeaseTerminationQuote } from '@/lib/fleet.functions';
 import { displayTerminology } from '@/lib/display-terminology';
 import { aircraftProfit, renewalRate } from '@/lib/fleet-rules';
 import { leaseTermDiscount } from '@/lib/lease-terms';
@@ -23,6 +25,14 @@ export function AircraftDetails({ aircraft, registration, renewalDiscount, baseR
   const [confirmReturn, setConfirmReturn] = useState(false);
   const getBuyout = useServerFn(quoteLeaseBuyout);
   const [confirmBuyout, setConfirmBuyout] = useState(false);
+  // CR-66: optional new registration at buyout. Rules + company come from cache (no refetch on open: staleTime Infinity here).
+  const buy = useServerFn(buyoutLease);
+  const [newRegistration, setNewRegistration] = useState('');
+  const { data: company } = useQuery({ ...companyQuery, enabled: confirmBuyout, staleTime: Infinity });
+  const { data: rules } = useQuery({ ...registrationRulesQuery, enabled: confirmBuyout });
+  const rule = rules ? registrationRule(rules, company?.home_base?.country ?? undefined) : null;
+  const wantedRegistration = normalizeRegistration(newRegistration);
+  const registrationInvalid = wantedRegistration !== '' && wantedRegistration !== registration && !!rule && !matchesRegistrationRule(rule, wantedRegistration);
   const expiredLease = !!f && f.ownership === 'LEASED' && !f.returned_at && Date.now() >= Date.parse(f.ends_at);
   const { data: buyout } = useQuery({ queryKey: ['lease-buyout-quote', aircraft], queryFn: () => getBuyout({ data: { aircraft } }), enabled: expiredLease, staleTime: 5 * 60_000, refetchOnWindowFocus: false });
   const renewalWeekly = Math.round(renewalRate(baseRate, renewalDiscount) * (1 - leaseTermDiscount(weeks)) * 100) / 100;
@@ -46,6 +56,19 @@ export function AircraftDetails({ aircraft, registration, renewalDiscount, baseR
       await qc.invalidateQueries();
       toast.success(`Lease terminated · ${formatCr(result.refund + Number(result.rent_refund ?? 0))} refunded · ${formatCr(result.penalty)} fee`);
     } catch (e) { toast.error(displayTerminology(e instanceof Error ? e.message : 'Lease termination failed')); setTermination(null); }
+    finally { setBusy(false); }
+  }
+  async function confirmBuyoutNow() {
+    if (busy || registrationInvalid) return;
+    setBusy(true);
+    try {
+      const changed = wantedRegistration !== '' && wantedRegistration !== registration;
+      const result = await buy({ data: { aircraft, ...(changed ? { registration: wantedRegistration } : {}) } });
+      await qc.invalidateQueries();
+      toast.success(changed && result.registration ? `${registration} bought out · now owned as ${result.registration}` : `${registration} bought out · now owned`);
+      setConfirmBuyout(false); setNewRegistration('');
+      onClose();
+    } catch (e) { toast.error(displayTerminology(e instanceof Error ? e.message : 'Buyout failed')); }
     finally { setBusy(false); }
   }
   async function manage(kind: 'renew' | 'return' | 'buyout') {
@@ -97,7 +120,13 @@ export function AircraftDetails({ aircraft, registration, renewalDiscount, baseR
             <div className="flex justify-between"><span>Loyalty discount ({buyout.paid_weeks} paid weeks)</span><span>−{(Number(buyout.loyalty_pct) * 100).toFixed(1)}%</span></div>
             <div className="flex justify-between"><span>Deposit credited</span><span>−{formatCr(Number(buyout.deposit))}</span></div>
             <div className="flex justify-between font-semibold"><span>Cash due</span><span className="text-primary">{formatCr(Number(buyout.cash_due))}</span></div>
-            {confirmBuyout ? <div className="flex gap-2 pt-2"><Button disabled={busy} onClick={() => manage('buyout')}>Confirm buyout</Button><Button variant="outline" onClick={() => setConfirmBuyout(false)}>Cancel</Button></div> : <Button variant="outline" disabled={busy} onClick={() => setConfirmBuyout(true)} className="mt-2 w-full border-amber/60 text-amber">Buy out aircraft</Button>}
+            {confirmBuyout ? <div className="space-y-2 pt-2">
+              <label className="block text-xs">New registration (optional)
+                <Input aria-label="New registration" disabled={busy} className="mt-1 readout" maxLength={12} placeholder={registration} value={newRegistration} onChange={e => setNewRegistration(e.target.value.toUpperCase())} />
+              </label>
+              <p className={`text-xs ${registrationInvalid ? 'text-destructive' : 'text-muted-foreground'}`}>{rule ? `${rule.prefix}${rule.suffix_pattern}` : 'Country format of your HQ'} · Leave empty to keep {registration}. One-time change at buyout, free of charge; {registration} stays reserved for this airframe's history.</p>
+              <div className="flex gap-2"><Button disabled={busy || registrationInvalid} onClick={() => void confirmBuyoutNow()}>Confirm buyout</Button><Button variant="outline" disabled={busy} onClick={() => { setConfirmBuyout(false); setNewRegistration(''); }}>Cancel</Button></div>
+            </div> : <Button variant="outline" disabled={busy} onClick={() => setConfirmBuyout(true)} className="mt-2 w-full border-amber/60 text-amber">Buy out aircraft</Button>}
           </div>}
           {confirmReturn ? <div className="space-y-2"><p className="text-sm">Return this aircraft and release {formatCr(Number(f.deposit))}?</p>{Number(f.ownership_terms?.return_condition?.amount ?? 0) > 0 && <p className="text-xs text-destructive">Lessor return condition: overdue {f.ownership_terms?.return_condition?.overdue_kind}-check — {formatCr(Number(f.ownership_terms?.return_condition?.amount))} will be deducted.</p>}<div className="flex gap-2"><Button variant="destructive" disabled={busy} onClick={() => manage('return')}>Confirm return</Button><Button variant="outline" onClick={() => setConfirmReturn(false)}>Keep aircraft</Button></div></div> : <Button variant="outline" disabled={busy} onClick={() => setConfirmReturn(true)} className="w-full">Return aircraft & recover deposit</Button>}
         </div> : <div className="space-y-3 border-t border-border pt-4"><p className="text-xs text-muted-foreground">Weekly rate: {formatCr(Number(f.weekly_rate))} · Full deposit return or renewal available at expiry</p>{f.ownership_terms && <p className="text-xs text-muted-foreground">Lessor terms: hull insurance {Math.round(Number(f.ownership_terms.lease_hull_insurance_pct ?? 0) * 100)}% of flight revenue · Maintenance Bay discount {Math.round(Number(f.ownership_terms.bay_discount) * 100)}% (owned aircraft get more)</p>}<Button variant="outline" className="w-full" disabled={busy} onClick={() => void prepareTermination()}>Terminate Lease Early</Button></div>}

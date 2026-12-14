@@ -35,5 +35,13 @@ describe('Financial report accounting', () => {
   it('revenue mix reconciles exactly', () => { const r = report([entry(1, 'TICKET_REVENUE', 1000), entry(2, 'PASSENGER_TIP', 50)]); expect(r.revenueMix.reduce((s, x) => s + x.value, 0)).toBe(1050); expect(r.revenueMix.find(x => x.name === 'Cargo')?.value).toBe(200); });
   it('frozen special mission revenue is not classified as ordinary PAX', () => { const r = report([entry(1, 'TICKET_REVENUE', 1000)], [aircraft], [{ ...flight, estimate: { mission_id: 'mission' } }]); expect(r.revenueMix).toEqual([{ name: 'Special missions', value: 1000 }]); expect(r.tiers[0]?.lf).toBeNull(); });
   it('preserves opening cash across idle days', () => { const r = buildFinancialReport({ period: '7D', now, ledger: [], fleet: [], flights: [], bases: [], missionFlights: [], openingBalance: 1234 }); expect(r.points).toHaveLength(7); expect(r.points.every(p => p.balance === 1234)).toBe(true); });
+  it('CR-66: lease costs posted under a former registration stay on the airframe after buyout re-registration', () => {
+    const renamed = { ...aircraft, registration: 'SP-NEW' };
+    const ledger = [entry(1, 'LEASE_PAYMENT', -300, 'SP-ONE'), entry(2, 'MAINTENANCE', -100, 'SP-NEW')];
+    const r = buildFinancialReport({ period: '7D', now, ledger, fleet: [renamed], flights: [], bases: [], missionFlights: [], openingBalance: 0, formerRegistrations: [{ aircraft_id: 'a', registration: 'SP-ONE' }] });
+    expect(r.fleet.find(x => x.id === 'a')?.expenses).toBe(400);
+    const without = buildFinancialReport({ period: '7D', now, ledger, fleet: [renamed], flights: [], bases: [], missionFlights: [], openingBalance: 0 });
+    expect(without.fleet.find(x => x.id === 'a')?.expenses).toBe(100);
+  });
   it('7D and 30D include today and use UTC boundaries', () => { expect(periodStart('7D', new Date(now))).toBe('2026-11-22T00:00:00.000Z'); expect(periodStart('30D', new Date(now))).toBe('2026-10-30T00:00:00.000Z'); });
 });

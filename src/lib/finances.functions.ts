@@ -46,12 +46,14 @@ export const getFinancialReport = createServerFn({ method: 'POST' }).middleware(
       after = rows[rows.length - 1]!.id;
     }
 
-    const [fleet, bases, missions, opening] = await Promise.all([
+    const [fleet, bases, missions, opening, former] = await Promise.all([
       allPages(offset => db.from('fleet_aircraft').select('id, registration, aircraft_type_id, ownership, lease_deposit, returned_at, type:aircraft_types(model, tier, pax)').eq('company_id', cid).order('id').range(offset, offset + 499)),
       allPages(offset => db.from('company_fobs').select('id, airport_icao, base_type, closed_at').eq('company_id', cid).order('id').range(offset, offset + 499)),
       allPages(offset => db.from('special_missions').select('flight_id').eq('accepted_by', context.userId).not('flight_id', 'is', null).order('id').range(offset, offset + 499)),
       start ? db.from('company_ledger').select('balance_after').eq('company_id', cid).lt('created_at', start).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1) : Promise.resolve({ data: [], error: null }),
+      // CR-66 (docs/sql/0156): former registrations (a few rows per company). Missing table before 0156 → none.
+      db.from('fleet_registration_history' as never).select('aircraft_id, registration').eq('company_id', cid).limit(1000),
     ]);
     if (opening.error) throw new Error(opening.error.message);
-    return buildFinancialReport({ period: data.period, now, ledger, fleet, flights, bases, missionFlights: missions.flatMap(m => m.flight_id ? [m.flight_id] : []), openingBalance: opening.data?.[0]?.balance_after ?? 0 });
+    return buildFinancialReport({ period: data.period, now, ledger, fleet, flights, bases, missionFlights: missions.flatMap(m => m.flight_id ? [m.flight_id] : []), openingBalance: opening.data?.[0]?.balance_after ?? 0, formerRegistrations: former.error ? [] : (former.data ?? []) as unknown as { aircraft_id: string; registration: string }[] });
   });

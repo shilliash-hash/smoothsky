@@ -108,6 +108,22 @@ export const quoteLeaseBuyout = createServerFn({ method: "POST" })
     if (result.error) throw new Error(result.error.message);
     return result.data as LeaseBuyoutQuote;
   });
+/** CR-66 (docs/sql/0156): buyout with an optional new registration in one SQL transaction (lease_buyout_registered).
+ *  Without a registration it stays on manage_lease 'buyout', so the button also works before 0156 is run. */
+export type LeaseBuyoutResult = { aircraft_id: string; registration: string | null; previous_registration: string | null };
+export const buyoutLease = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ aircraft: z.string().uuid(), registration: z.string().trim().max(12).optional() }))
+  .handler(async ({ data, context }): Promise<LeaseBuyoutResult> => {
+    if (!data.registration) {
+      const result = await context.supabase.rpc("manage_lease", { p_aircraft: data.aircraft, p_action: "buyout", p_weeks: 4 });
+      if (result.error) throw new Error(result.error.message);
+      return { aircraft_id: data.aircraft, registration: null, previous_registration: null };
+    }
+    const result = await (context.supabase.rpc as unknown as UntypedRpc).call(context.supabase, "lease_buyout_registered", { p_aircraft: data.aircraft, p_registration: data.registration });
+    if (result.error) throw new Error(result.error.message);
+    return result.data as LeaseBuyoutResult;
+  });
 export type LeaseTerminationQuote = { return_condition?: number; deposit: number; penalty_rate: number; penalty: number; refund: number; balance_before: number; balance_after: number;
   /** CR-39: optional so the UI also works before docs/sql/0125 is applied. */
   rent_refund?: number; remaining_days?: number; weekly_rate?: number; net_refund?: number };

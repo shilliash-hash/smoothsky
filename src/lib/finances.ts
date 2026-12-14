@@ -15,11 +15,13 @@ export function periodStart(period: Period, now: Date) { return period === 'ALL'
 const costTypes: Record<string, string> = { FUEL_EXPENSE: 'Fuel', FUEL_REFUND: 'Fuel', LEASE_PAYMENT: 'Leasing & rentals', LEASE_PAYMENT_REFUND: 'Leasing & rentals', SPOT_RENTAL: 'Leasing & rentals', LEASE_TERMINATION_FEE: 'Leasing & rentals', LEASE_RETURN_CONDITION: 'Leasing & rentals', FOB_MODULE_UPGRADE: 'FBO upkeep', LEASE_INSURANCE: 'Leasing & rentals', AIRCRAFT_RETROFIT: 'Maintenance & repairs', MAINTENANCE_RESERVE: 'Maintenance & repairs', MAINTENANCE: 'Maintenance & repairs', RENTAL_DAMAGE: 'Maintenance & repairs', AIRPORT_FEES: 'Airport & handling', HANDLING_FEES: 'Airport & handling', FOB_UPKEEP: 'FBO upkeep', HQ_RELOCATION: 'HQ relocation', PILOT_COMMISSION: 'Crew', TYPE_RATING: 'Training' };
 const row = (id: string, label: string, model = '', ownership = 'UNATTRIBUTED', tier: number | null = null): PerformanceRow => ({ id, label, model, ownership, tier, flights: 0, hours: 0, revenue: 0, expenses: 0, fuel: 0, leaseMro: 0, net: 0, perHour: null, passengers: 0, seats: 0, lf: null });
 function finish(r: PerformanceRow) { r.net = r.revenue - r.expenses; r.perHour = r.hours > 0 ? r.net / r.hours : null; r.lf = ratio(r.passengers, r.seats); return r; }
-export function buildFinancialReport(input: { period: Period; now: string; ledger: LedgerEntry[]; fleet: ReportAircraft[]; flights: ReportFlight[]; bases: ReportBase[]; missionFlights: string[]; openingBalance: number }) {
+export function buildFinancialReport(input: { period: Period; now: string; ledger: LedgerEntry[]; fleet: ReportAircraft[]; flights: ReportFlight[]; bases: ReportBase[]; missionFlights: string[]; openingBalance: number; formerRegistrations?: { aircraft_id: string; registration: string }[] }) {
   const start = periodStart(input.period, new Date(input.now));
   const ledger = input.ledger.filter(e => (!start || e.created_at >= start) && e.created_at <= input.now);
   const aircraft = new Map(input.fleet.map(a => [a.id, a]));
   const registrations = new Map(input.fleet.map(a => [a.registration, a]));
+  // CR-66: ledger entries keep the registration of their time; former registrations still point at the airframe.
+  for (const h of input.formerRegistrations ?? []) { const a = aircraft.get(h.aircraft_id); if (a && !registrations.has(h.registration)) registrations.set(h.registration, a); }
   const flights = new Map(input.flights.map(f => [f.id, f]));
   const missions = new Set(input.missionFlights);
   for (const f of input.flights) {
