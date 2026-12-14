@@ -123,7 +123,7 @@ export function RadarAirportCard({
         </Cell>
       </dl>
       {dev.data?.enabled && (
-        <div className="mt-2" title="PAX moved / passenger pool + cargo moved / cargo pool, departures and landings. Levels change daily at 03:15 UTC.">
+        <div className="mt-2" title="PAX moved / passenger pool + cargo moved / cargo pool, departures and landings. One player can add at most 20 % of this bar per UTC day, so flying the same route over and over does not speed it up. Levels change daily at 03:15 UTC.">
           <div className="h-1.5 w-full overflow-hidden bg-muted">
             <div className="h-full bg-amber" style={{ width: `${Math.min(100, dev.data.progress_pct)}%` }} />
           </div>
