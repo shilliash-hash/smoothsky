@@ -5,7 +5,7 @@ export type MissionAirport = Coordinates & { icao: string; name: string; longest
 export type PreviewAircraft = {
   id: string; registration: string; location_icao: string; returned_at: string | null; status: string;
   reserved_by?: string | null; reserved_until?: string | null; maintenance_status?: string | null;
-  type: { cargo_kg: number | null; pax: number | null; model?: string; cruise_kts?: number | null; is_freighter?: boolean | null } | null;
+  type: { cargo_kg: number | null; pax: number | null; model?: string; cruise_kts?: number | null; is_freighter?: boolean | null; tier?: number | null } | null;
 };
 type PreviewMission = FitMission;
 

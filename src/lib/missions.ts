@@ -33,8 +33,37 @@ export type Mission = {
   near_registration: string | null;
   /** CR-62: why nothing in the caller's fleet can fly this OPEN offer (the furthest stage any aircraft reached). */
   fit_block?: MissionFitBlock | null;
+  /**
+   * CR-71 (docs/sql/0163): category pill = the tier range that may fly the mission, frozen at creation. The board only
+   * returns pills matching the tiers of the caller's airline fleet; accept and the mission quote enforce it.
+   * null = offer created before CR-71 (no tier limit).
+   */
+  aircraft_class?: MissionClass | null;
 };
-export type MissionFitBlock = "LOAD" | "RANGE" | "RUNWAY_DEST" | "RUNWAY_ORIGIN";
+export type MissionFitBlock = "LOAD" | "RANGE" | "RUNWAY_DEST" | "RUNWAY_ORIGIN" | "TIER";
+
+// ── CR-71 mission category pills (mirror of SQL mission_class_tier_ok, docs/sql/0163) ──────────────────────────────────
+export type MissionClass =
+  | "GA_T1_T3" | "BIZJET_T4" | "REGIONAL_T5" | "MEDIUM_T6" | "LONGHAUL_T7"
+  | "CARGO_T2_T3" | "CARGO_T4_T5" | "CARGO_T6_T7";
+export const MISSION_CLASSES: Record<MissionClass, { label: string; cargo: boolean; lo: number; hi: number }> = {
+  GA_T1_T3: { label: "General Aviation - T1-T3", cargo: false, lo: 1, hi: 3 },
+  BIZJET_T4: { label: "Bizjet - T4", cargo: false, lo: 4, hi: 4 },
+  REGIONAL_T5: { label: "Regional - T5", cargo: false, lo: 5, hi: 5 },
+  MEDIUM_T6: { label: "Medium Range - T6", cargo: false, lo: 6, hi: 6 },
+  LONGHAUL_T7: { label: "Long Haul - T7", cargo: false, lo: 7, hi: 7 },
+  CARGO_T2_T3: { label: "Cargo - T2-T3", cargo: true, lo: 2, hi: 3 },
+  CARGO_T4_T5: { label: "Cargo - T4-T5", cargo: true, lo: 4, hi: 5 },
+  CARGO_T6_T7: { label: "Cargo - T6-T7", cargo: true, lo: 6, hi: 7 },
+};
+export const MISSION_CLASS_ORDER = Object.keys(MISSION_CLASSES) as MissionClass[];
+export const isMissionClass = (c: unknown): c is MissionClass => typeof c === "string" && c in MISSION_CLASSES;
+/** May an aircraft of this tier fly a mission of this pill? No pill (pre-CR-71 offer) = any tier. */
+export function missionClassAllows(c: string | null | undefined, tier: number | null | undefined) {
+  if (!isMissionClass(c)) return true;
+  const { lo, hi } = MISSION_CLASSES[c];
+  return tier != null && tier >= lo && tier <= hi;
+}
 export type MissionBoard = { missions: Mission[]; server_time: number };
 
 /**
@@ -58,9 +87,9 @@ export function missionPayout(payout: number, deadlineAt: string | null, at: num
   return { amount: late ? Math.round(payout * 50) / 100 : payout, late };
 }
 
-export type FitAircraft = { returned_at: string | null; location_icao: string; status?: string | null; registration?: string | null; type?: { cargo_kg: number | null; pax?: number | null; is_freighter?: boolean | null } | null };
+export type FitAircraft = { returned_at: string | null; location_icao: string; status?: string | null; registration?: string | null; type?: { cargo_kg: number | null; pax?: number | null; is_freighter?: boolean | null; tier?: number | null } | null };
 /** Minimal mission shape the fit rules need (board rows, relay legs, previews). */
-export type FitMission = { category: string; cargo_kg: number; passengers?: number | null; origin_icao: string };
+export type FitMission = { category: string; cargo_kg: number; passengers?: number | null; origin_icao: string; aircraft_class?: string | null };
 
 /** Mission cargo capacity: PAX aircraft keep the mission cabin bonus, dedicated freighters (CR-43) fly their catalogue capacity. */
 export function missionCargoCapacity(type: { cargo_kg: number | null; is_freighter?: boolean | null } | null | undefined, allCargoBonus: number) {
@@ -125,14 +154,18 @@ export function charterFits(f: FitAircraft, pax: number, baggageKg: number) {
 /** Active (not returned) aircraft with a known type that can fly this mission. */
 export function aircraftFitsMission(f: FitAircraft, m: FitMission, allCargoBonus: number) {
   if (f.returned_at || !f.type) return false;
+  if (!missionClassAllows(m.aircraft_class, f.type.tier)) return false; // CR-71 pill
+
   return m.category === "CHARTER" ? charterFits(f, missionPax(m), m.cargo_kg) : cargoFits(f, m.cargo_kg, allCargoBonus);
 }
 
 /** Fleet fit for one board row: the charter or cargo variant, exactly as /missions shows it. */
 export function missionFleetFitFor(fleet: FitAircraft[], m: FitMission, allCargoBonus: number) {
+  // CR-71: only aircraft whose tier is inside the mission pill count (accept and the mission quote enforce the same).
+  const eligible = fleet.filter((f) => missionClassAllows(m.aircraft_class, f.type?.tier));
   return m.category === "CHARTER"
-    ? charterFleetFit(fleet, missionPax(m), m.cargo_kg, m.origin_icao)
-    : missionFleetFit(fleet, m.cargo_kg, m.origin_icao, allCargoBonus);
+    ? charterFleetFit(eligible, missionPax(m), m.cargo_kg, m.origin_icao)
+    : missionFleetFit(eligible, m.cargo_kg, m.origin_icao, allCargoBonus);
 }
 
 /** Short requirement label for a mission load: "2,107 kg" or "45 PAX + 900 kg". */
@@ -148,6 +181,7 @@ export function missionBlockReason(m: Mission): string {
     case "RANGE": return `Beyond your fleet's range (${Math.round(Number(m.distance_nm))} NM)`;
     case "RUNWAY_DEST": return `Runway at ${m.destination_icao} too short for your fleet`;
     case "RUNWAY_ORIGIN": return `Runway at ${m.origin_icao} too short for your fleet`;
+    case "TIER": return isMissionClass(m.aircraft_class) ? `Needs a ${MISSION_CLASSES[m.aircraft_class].label} aircraft` : "Needs another aircraft class";
     default: return `No fitting aircraft (req. ${missionRequirement(m)})`;
   }
 }

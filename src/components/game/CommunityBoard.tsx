@@ -6,6 +6,7 @@ import { communityBoardNotes, charterKind, missionsQuery, type BoardFit, type Mi
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { companyQuery } from "@/lib/game";
 import { formatCr } from "@/lib/rules";
+import { MissionClassPill } from "@/components/game/MissionClassPill";
 
 // CR-50 Local Ops — "LOCAL DISPATCH · COMMUNITY BOARD" on the Dashboard.
 // Reads the same cached ["missions"] query as /missions (get_mission_board, staleTime 10 min, no polling, no focus
@@ -324,6 +325,7 @@ export function CommunityBoard() {
                       >
                         <span aria-hidden="true" className="absolute top-1 h-2.5 w-2.5 -translate-x-1/2 rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.4)]" style={{ background: pin.pin, left: pin.pinLeft }} />
                         <span className="readout block truncate text-[10px] tracking-wide text-[#5c4a14]">{kindLabel(m)}</span>
+                        <MissionClassPill value={m.aircraft_class} paper className="mt-1 max-w-full truncate" />
                         <span className="mt-1 line-clamp-2 text-sm font-semibold leading-tight">{noteTitle(m)}</span>
                         <span className="readout mt-1.5 block truncate text-[11px]">{m.origin_icao} → {m.destination_icao}</span>
                         <span className={`mt-0.5 block truncate text-[11px] font-semibold ${nearTone(fit)}`}>{near(fit)}</span>
@@ -331,6 +333,7 @@ export function CommunityBoard() {
                     </PopoverTrigger>
                     <PopoverContent align="center" className="w-[min(340px,calc(100vw-2rem))] border-[#8a7440] bg-[#fff7d6] p-4 text-[#2b2410]">
                       <p className="readout text-[11px] text-[#5c4a14]">{kindLabel(m)} · deadline {Number(m.deadline_hours)} h after acceptance</p>
+                      <MissionClassPill value={m.aircraft_class} paper className="mt-1" />
                       <p className="mt-1 text-lg font-semibold leading-tight">{noteTitle(m)}</p>
                       <p className="readout mt-1 text-xs">{m.origin_icao} → {m.destination_icao} · {Math.round(Number(m.distance_nm))} NM</p>
                       {m.local_story && <p className="mt-2 text-sm leading-snug">{m.local_story}</p>}

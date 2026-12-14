@@ -14,7 +14,8 @@ import { MissionPreview } from "@/components/game/MissionPreview";
 import type { PreviewAircraft } from "@/lib/mission-preview";
 import { companyQuery } from "@/lib/game";
 import { fleetOverviewQuery } from "@/lib/fleet";
-import { missionsQuery, missionPayout, missionFleetFit, missionFleetFitFor, missionBoardFit, missionBlockReason, missionUnflyable, aircraftFitsMission, missionCargoCapacity, charterFleetFit, charterKind, missionPax, type Mission, type MissionTab } from "@/lib/missions";
+import { missionsQuery, missionPayout, missionFleetFit, missionFleetFitFor, missionBoardFit, missionBlockReason, missionUnflyable, aircraftFitsMission, missionCargoCapacity, charterFleetFit, charterKind, missionPax, MISSION_CLASSES, MISSION_CLASS_ORDER, type Mission, type MissionClass, type MissionTab } from "@/lib/missions";
+import { MissionClassPill } from "@/components/game/MissionClassPill";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { acceptMission, cancelMission } from "@/lib/missions.functions";
@@ -81,11 +82,14 @@ function Missions() {
   const open = data.missions.filter((m) => m.status === "OPEN");
   const [tab, setTab] = useState<MissionTab>(initialTab ?? "ALL");
   const [readyOnly, setReadyOnly] = useState(false);
+  // CR-71: the server already returns only pills matching the airline fleet tiers; this narrows to one pill.
+  const [pill, setPill] = useState<MissionClass | "ALL">("ALL");
+  const pills = MISSION_CLASS_ORDER.map((c) => ({ c, n: open.filter((m) => m.aircraft_class === c).length })).filter((p) => p.n > 0);
   const fitOf = (m: Mission) => missionFleetFitFor(airlineFleet, m, bonus);
   const count = (c: MissionTab) => (c === "ALL" ? open.length : open.filter((m) => m.category === c).length);
   const relay = tab === "RELAY";
   const airliftTab = tab === "AIRLIFT";
-  const shown = open.filter((m) => (tab === "ALL" || m.category === tab) && (!readyOnly || (fitOf(m).atOrigin && !missionUnflyable(m))));
+  const shown = open.filter((m) => (tab === "ALL" || m.category === tab) && (pill === "ALL" || m.aircraft_class === pill) && (!readyOnly || (fitOf(m).atOrigin && !missionUnflyable(m))));
   return (
     <AppShell company={company ?? null}>
       <p className="readout text-xs uppercase text-amber">Urgent contracts · Fixed payout</p>
@@ -95,12 +99,13 @@ function Missions() {
           <p><span className="text-foreground">First come, first served:</span> fly an empty repositioning leg to the origin before the offer leaves the board — if another airline accepts it first, the contract is gone.</p>
           <p><span className="text-foreground">Abandon:</span> you can give up an accepted mission any time before its flight is dispatched — no penalty, it simply returns to the shared board.</p>
           <p><span className="text-foreground">Auto-release:</span> if no aircraft is dispatched before the deadline, the contract goes back to the board automatically.</p>
-          <p><span className="text-foreground">Charters:</span> VIP (6–14 PAX) and Group (45–150 PAX) charters book the whole aircraft — only the charter party and their baggage fly, no scheduled passengers or freight. The fixed payout is not reduced by corridor saturation.</p>
+          <p><span className="text-foreground">Category pills:</span> every mission is tied to the aircraft tiers that may fly it (General Aviation T1–T3, Bizjet T4, Regional T5, Medium Range T6, Long Haul T7, Cargo T2–T3 / T4–T5 / T6–T7). The board shows only pills that match the aircraft in your airline fleet, and only an aircraft of that tier can accept and fly the mission.</p>
+          <p><span className="text-foreground">Charters:</span> VIP (up to 20 PAX) and Group charters book the whole aircraft — only the charter party and their baggage fly, no scheduled passengers or freight. The fixed payout is not reduced by corridor saturation.</p>
           <p><span className="text-foreground">Late delivery:</span> once the flight is under way the contract stays yours; landing after the deadline pays 50%.</p>
         </InfoHint>
       </h1>
       <p className="mt-2 max-w-3xl text-sm text-muted-foreground">
-        MEDEVAC flights carry 150–300 kg with airport fees waived and a 2–3 h deadline. AOG freight needs at least 1,500 kg capacity and a 4 h deadline. VIP and Group charters need enough seats for the whole party plus baggage space. Relief flights (marked LIVE CRISIS) bring supplies to airports near real-world earthquakes, wildfires, volcanoes and storms. To accept, an aircraft must already be parked at the origin; the clock starts when you accept and late delivery halves the payout.
+        Each mission carries a category pill (for example Regional - T5 or Cargo - T2-T3): only aircraft of those tiers can fly it, and you see the pills that match your fleet. Loads and distances are sized for the pill, so a Long Haul charter needs a widebody and a General Aviation one fits a light aircraft. MEDEVAC flights have airport fees waived. Charters need enough seats for the whole party plus baggage space. Relief flights (marked LIVE CRISIS) bring supplies to airports near real-world earthquakes, wildfires, volcanoes and storms. To accept, an aircraft must already be parked at the origin; the clock starts when you accept and late delivery halves the payout.
       </p>
       {active.map((m) => <ActiveMission key={m.id} mission={m} now={now} companyId={company?.id ?? null} />)}
       <section className="mt-8">
@@ -123,6 +128,15 @@ function Missions() {
             </label>
           )}
         </div>
+        {!relay && !airliftTab && pills.length > 1 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by mission category">
+            <span className="text-xs uppercase text-muted-foreground">Category</span>
+            <Button size="sm" variant={pill === "ALL" ? "default" : "outline"} className="h-7 rounded-full px-3 text-xs" aria-pressed={pill === "ALL"} onClick={() => setPill("ALL")}>All ({open.length})</Button>
+            {pills.map(({ c, n }) => (
+              <Button key={c} size="sm" variant={pill === c ? "default" : "outline"} className="h-7 rounded-full px-3 text-xs" aria-pressed={pill === c} onClick={() => setPill(c)}>{MISSION_CLASSES[c].label} ({n})</Button>
+            ))}
+          </div>
+        )}
         {airliftTab ? <AirliftPanel now={now} /> : relay ? <RelayBoard fleet={airlineFleet} bonus={bonus} hasAirline={!!company} /> : (
           <div className="mt-3 divide-y divide-border border-y border-border">
             {shown.map((m) => <MissionRow key={m.id} mission={m} now={now} canAccept={active.length === 0} fit={fitOf(m)} fleet={airlineFleet} bonus={bonus} focused={m.id === focusId} />)}
@@ -136,7 +150,7 @@ function Missions() {
           <div className="mt-3 divide-y divide-border border-y border-border">
             {mine.filter((m) => m.status === "COMPLETED").map((m) => (
               <div key={m.id} className="flex flex-wrap justify-between gap-3 py-3 text-sm">
-                <span className="readout">{m.category} · {m.origin_icao} → {m.destination_icao}</span>
+                <span className="readout flex flex-wrap items-center gap-2">{m.category} · {m.origin_icao} → {m.destination_icao}<MissionClassPill value={m.aircraft_class} /></span>
                 <span className={m.delivered_late ? "text-destructive" : "text-primary"}>{formatCr(Number(m.final_payout ?? 0))}{m.delivered_late ? " · late −50%" : ""}</span>
               </div>
             ))}
@@ -185,7 +199,7 @@ function MissionRow({ mission: m, now, canAccept, fit, fleet, bonus, focused = f
               <span className="font-medium text-foreground">{m.local_title}</span>
             </p>
           )}
-          <p className="readout text-primary">{missionTitle(m)} · {m.origin_icao} → {m.destination_icao}</p>
+          <p className="readout flex flex-wrap items-center gap-2 text-primary">{missionTitle(m)} · {m.origin_icao} → {m.destination_icao}<MissionClassPill value={m.aircraft_class} /></p>
           {m.is_local && m.local_story && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{m.local_story}</p>}
           <p className="mt-1 text-xs text-muted-foreground">
             {Math.round(Number(m.distance_nm))} NM · {charter ? `${pax} PAX + ${m.cargo_kg} kg baggage · exclusive cabin` : `${m.cargo_kg} kg`} · deadline {Number(m.deadline_hours)} h after acceptance{m.category === "MEDEVAC" ? " · airport fees 0 SC" : ""} · board expires in {countdown(m.expires_at, now)}
@@ -248,7 +262,7 @@ function ActiveMission({ mission: m, now, companyId }: { mission: Mission; now: 
         <div className="flex items-start gap-3">
           <Icon category={m.category} />
           <div>
-            <p className="readout text-xs uppercase text-amber">Accepted mission</p>
+            <p className="readout flex flex-wrap items-center gap-2 text-xs uppercase text-amber">Accepted mission<MissionClassPill value={m.aircraft_class} /></p>
             <h2 className="mt-1 text-xl font-semibold">{m.origin_icao} → {m.destination_icao} · {m.cargo_kg} kg</h2>
             <p className="mt-1 text-sm text-muted-foreground">{m.flight_id ? "Flight dispatched — complete it from Dispatch to collect the payout." : "Dispatch an aircraft parked at " + m.origin_icao + "."}</p>
           </div>
@@ -262,7 +276,7 @@ function ActiveMission({ mission: m, now, companyId }: { mission: Mission; now: 
         <div className="mt-4 grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
           <label className="text-xs uppercase text-muted-foreground">Aircraft at {m.origin_icao}
             <select className="mt-2 block w-full rounded-sm border border-input bg-panel p-3 text-sm normal-case text-foreground" value={aircraft} onChange={(e) => setAircraft(e.target.value)}>
-              <option value="">{candidates.length ? "Select aircraft" : "No suitable aircraft at origin"}</option>
+              <option value="">{candidates.length ? "Select aircraft" : m.aircraft_class && m.aircraft_class in MISSION_CLASSES ? `No suitable ${MISSION_CLASSES[m.aircraft_class].label} aircraft at origin` : "No suitable aircraft at origin"}</option>
               {candidates.map((f) => <option key={f.id} value={f.id}>{f.registration} · {f.type?.model} · {m.category === "CHARTER" ? `${f.type?.pax ?? 0} seats` : `${missionCargoCapacity(f.type, bonus)} kg ${f.type?.is_freighter ? "Freighter" : "All-Cargo"}`}</option>)}
             </select>
           </label>

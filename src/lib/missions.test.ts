@@ -66,3 +66,33 @@ describe("CR-62 board fit (server verdict from get_mission_board)", () => {
     expect(communityBoardNotes([base], [], 6).map((n) => n.fit.kind)).toEqual(["NO_FLEET"]);
   });
 });
+
+// CR-71 (docs/sql/0163): category pills mirror SQL mission_class_tier_ok
+import { missionClassAllows, missionFleetFitFor, aircraftFitsMission, MISSION_CLASSES } from "./missions";
+describe("CR-71 mission category pills", () => {
+  it("tier ranges match the SQL rule", () => {
+    expect(missionClassAllows("GA_T1_T3", 1)).toBe(true);
+    expect(missionClassAllows("GA_T1_T3", 4)).toBe(false);
+    expect(missionClassAllows("CARGO_T2_T3", 1)).toBe(false);
+    expect(missionClassAllows("CARGO_T4_T5", 5)).toBe(true);
+    expect(missionClassAllows("LONGHAUL_T7", 6)).toBe(false);
+    expect(missionClassAllows(null, 7)).toBe(true);
+    expect(missionClassAllows("GA_T1_T3", null)).toBe(false);
+  });
+  it("labels are the player-facing names", () => {
+    expect(MISSION_CLASSES.REGIONAL_T5.label).toBe("Regional - T5");
+    expect(MISSION_CLASSES.CARGO_T6_T7.label).toBe("Cargo - T6-T7");
+  });
+  const t7 = { returned_at: null, location_icao: "EGLL", status: "AVAILABLE", registration: "G-T7", type: { cargo_kg: 50000, pax: 350, tier: 7 } };
+  const t2 = { returned_at: null, location_icao: "EGLL", status: "AVAILABLE", registration: "G-T2", type: { cargo_kg: 500, pax: 12, tier: 2 } };
+  const ga = { category: "CHARTER", cargo_kg: 50, passengers: 2, origin_icao: "EGLL", aircraft_class: "GA_T1_T3" };
+  it("a widebody at the origin does not make a GA mission ready", () => {
+    expect(missionFleetFitFor([t7], ga, 0.5).atOrigin).toBe(false);
+    expect(missionFleetFitFor([t7, t2], ga, 0.5).readyRegistration).toBe("G-T2");
+    expect(aircraftFitsMission(t7, ga, 0.5)).toBe(false);
+    expect(aircraftFitsMission(t7, { ...ga, aircraft_class: null }, 0.5)).toBe(true);
+  });
+  it("TIER block names the pill", () => {
+    expect(missionBlockReason({ fit_block: "TIER", aircraft_class: "BIZJET_T4" } as never)).toBe("Needs a Bizjet - T4 aircraft");
+  });
+});
