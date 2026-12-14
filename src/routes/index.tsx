@@ -28,8 +28,11 @@ export const Route = createFileRoute("/")({
       { property: "og:title", content: "SmoothSky · Persistent Aviation World" },
       { property: "og:description", content: "No grind, real stakes: a shared airline economy, freighters, co-op relay freight, real-world crisis missions and live ACARS across 31,000+ airports." },
       { property: "og:type", content: "website" },
+      { property: "og:url", content: "https://smoothsky.net/" },
+      { property: "og:site_name", content: "SmoothSky" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
+    links: [{ rel: "canonical", href: "https://smoothsky.net/" }],
   }),
   component: Index,
 });

@@ -19,7 +19,7 @@ const [t0, t1] = (opt["tiers"] ?? "2-7").split("-").map(Number) as [number, numb
 const out = opt["out"] ?? "out/airport-diagrams", dir = join(out, "diagrams", "v1");
 const concurrency = Math.max(1, Math.min(3, Number(opt["concurrency"] ?? 2))), delayMs = Math.max(0, Number(opt["delay-ms"] ?? 600)), limit = Number(opt["limit"] ?? 0);
 const skip = new Set((opt["skip"] ?? "").split(",").map(s => s.trim().toUpperCase()).filter(Boolean));
-const UA = opt["user-agent"] ?? "SmoothSky-diagram-batch/1.0 (one-off bake of airport layouts; https://smoothsky.shilliash.workers.dev)";
+const UA = opt["user-agent"] ?? "SmoothSky-diagram-batch/1.0 (one-off bake of airport layouts; https://smoothsky.net)";
 mkdirSync(dir, { recursive: true });
 
 const byIcao = new Map<string, AnchorRow>();

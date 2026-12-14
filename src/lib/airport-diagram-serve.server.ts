@@ -9,7 +9,7 @@ import { mirrorsFor, queryMirrors } from "./overpass-mirrors";
 
 type R2Like = { get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string, o?: { httpMetadata?: { contentType?: string } }): Promise<unknown> };
 type CacheLike = { match(r: Request): Promise<Response | undefined>; put(r: Request, res: Response): Promise<void>; delete?(r: Request): Promise<boolean> };
-const USER_AGENT = "SmoothSky/1.0 (https://smoothsky.shilliash.workers.dev)";
+const USER_AGENT = "SmoothSky/1.0 (https://smoothsky.net)";
 const inflight = new Map<string, Promise<BakeResult>>();
 /** After a failed server-side Overpass bake we stop asking for 3 min and let browsers bake (Cloudflare egress IPs are often blocked). */
 const PAUSE_MS = 3 * 60_000;

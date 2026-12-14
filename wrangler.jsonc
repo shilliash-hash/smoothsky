@@ -6,6 +6,12 @@
   "compatibility_date": "2025-09-01",
   "compatibility_flags": ["nodejs_compat"],
   "assets": { "directory": ".output/public", "binding": "ASSETS" },
+  // Domain: smoothsky.net is canonical. The old workers.dev host MUST stay enabled forever: installed ACARS clients (config.json) still POST to it.
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "smoothsky.net", "custom_domain": true },
+    { "pattern": "www.smoothsky.net", "custom_domain": true }
+  ],
   "observability": { "enabled": true },
   // CR-44: durable store for baked airport diagrams. The bucket must exist BEFORE this config is deployed (see roadmap.md / CR-44).
   "r2_buckets": [{ "binding": "AIRPORT_DIAGRAMS", "bucket_name": "smoothsky-airport-diagrams" }],
