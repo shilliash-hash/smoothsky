@@ -20,6 +20,7 @@ import { AdminAirportDevelopment } from "@/components/game/AdminAirportDevelopme
 import { SupplyWaveForecast, CrisisKindsEditor, CrisisImpactEvents } from "@/components/game/SupplyAdminPanel";
 import { AdminPirepReview } from "@/components/game/AdminPirepReview";
 import { AdminLeagueSeasons } from "@/components/game/AdminLeagueSeasons";
+import { AdminBetaAccess } from "@/components/game/AdminBetaAccess";
 import { recruitmentSettings } from "@/lib/recruitment-rules";
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { saveOperatingRules } from "@/lib/fleet.functions";
@@ -145,6 +146,7 @@ function Admin() {
           <TabsTrigger value="pireps">PIREPs</TabsTrigger>
           <TabsTrigger value="seasons">Seasons</TabsTrigger>
           <TabsTrigger value="airport-dev">Airport development</TabsTrigger>
+          <TabsTrigger value="beta">Beta access</TabsTrigger>
         </TabsList>
         <TabsContent value="economy" className="mt-6">
           <OperatingRulesEditor />
@@ -524,6 +526,10 @@ function Admin() {
         <TabsContent value="seasons" className="mt-6">
           {/* CR-64: mounted only while this tab is open — one read, staleTime 60 s (docs/sql/0154). */}
           <AdminLeagueSeasons />
+        </TabsContent>
+        <TabsContent value="beta" className="mt-6">
+          {/* CR-67b: mounted only while this tab is open — keyset pages, staleTime 60 s, no polling (docs/sql/0158). */}
+          <AdminBetaAccess />
         </TabsContent>
         <TabsContent value="airport-dev" className="mt-6">
           <h2 className="border-b border-border pb-3 text-xl font-semibold">Airport development &amp; Special Ops (CR-65)</h2>
