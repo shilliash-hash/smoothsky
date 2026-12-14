@@ -17,6 +17,7 @@ import { companyQuery } from "@/lib/game";
 import { formatCr } from "@/lib/rules";
 import { routeSaturationFields, specialMissionFields, isMaintenanceKey, maintenanceFields, freightMarketFields, isReputationKey, reputationFields, reputationSwitches, isSupplyKey, supplyFields, supplySwitches, isAirportDevKey, airportDevFields, airportDevSwitches, type AircraftEdit } from "@/lib/admin-rules";
 import { AdminAirportDevelopment } from "@/components/game/AdminAirportDevelopment";
+import { AdminAirportSize } from "@/components/game/AdminAirportSize";
 import { SupplyWaveForecast, CrisisKindsEditor, CrisisImpactEvents } from "@/components/game/SupplyAdminPanel";
 import { AdminPirepReview } from "@/components/game/AdminPirepReview";
 import { AdminLeagueSeasons } from "@/components/game/AdminLeagueSeasons";
@@ -146,6 +147,7 @@ function Admin() {
           <TabsTrigger value="pireps">PIREPs</TabsTrigger>
           <TabsTrigger value="seasons">Seasons</TabsTrigger>
           <TabsTrigger value="airport-dev">Airport development</TabsTrigger>
+          <TabsTrigger value="airport-size">Airport T-tool</TabsTrigger>
           <TabsTrigger value="beta">Beta access</TabsTrigger>
         </TabsList>
         <TabsContent value="economy" className="mt-6">
@@ -530,6 +532,10 @@ function Admin() {
         <TabsContent value="beta" className="mt-6">
           {/* CR-67b: mounted only while this tab is open — keyset pages, staleTime 60 s, no polling (docs/sql/0158). */}
           <AdminBetaAccess />
+        </TabsContent>
+        <TabsContent value="airport-size" className="mt-6">
+          {/* CR-69: mounted only while this tab is open — reads one airport on demand (docs/sql/0160). */}
+          <AdminAirportSize />
         </TabsContent>
         <TabsContent value="airport-dev" className="mt-6">
           <h2 className="border-b border-border pb-3 text-xl font-semibold">Airport development &amp; Special Ops (CR-65)</h2>
