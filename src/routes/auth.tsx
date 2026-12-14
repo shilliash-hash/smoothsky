@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Logo } from "@/components/game/Logo";
-import { GoogleButton } from "@/components/game/GoogleButton";
+// Google sign-in is hidden during the closed beta: the /~oauth broker is not served by the Worker (404) and OAuth accounts would bypass the admin approval gate.
 import { accountHome } from "@/lib/account-home";
 
 export const Route = createFileRoute("/auth")({
@@ -23,6 +23,7 @@ export const Route = createFileRoute("/auth")({
       { property: "og:title", content: "Sign in — SmoothSky" },
       { property: "og:description", content: "Access your SmoothSky airline operations center." },
       { property: "og:type", content: "website" },
+      { name: "robots", content: "noindex, follow" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
@@ -107,8 +108,6 @@ function AuthPage() {
                   </form>
                 </TabsContent>
               ))}
-              <div className="my-4 flex items-center gap-3 text-xs text-muted-foreground"><div className="h-px flex-1 bg-border" />or<div className="h-px flex-1 bg-border" /></div>
-              <GoogleButton />
             </Tabs>
           )}
         </div>
