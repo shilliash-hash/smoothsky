@@ -57,19 +57,21 @@ index 0000000..588b11e
 +
 +COMMIT;
 diff --git a/src/components/game/RadarAirportCard.tsx b/src/components/game/RadarAirportCard.tsx
-index 8c0227b..82ed59c 100644
+index 75f7671..a3e8929 100644
 --- a/src/components/game/RadarAirportCard.tsx
 +++ b/src/components/game/RadarAirportCard.tsx
-@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
+@@ -1,8 +1,9 @@
+ import { useQuery } from "@tanstack/react-query";
+ import { Link } from "@tanstack/react-router";
  import { ChevronDown, Plane, X } from "lucide-react";
- import { InfoHint } from "@/components/game/InfoHint";
++import { InfoHint } from "@/components/game/InfoHint";
  import { cargoPoolLabel, cargoPoolQuery } from "@/lib/cargo-pool";
 -import { airportDevQuery, devProgressLabel, devLevelLabel } from "@/lib/airport-development";
 +import { airportDevQuery, devProgressLabel, devLevelLabel, devCapRoom } from "@/lib/airport-development";
  import { fuelLabel } from "@/lib/fleet-rules";
  import type { Airport, Operations } from "@/lib/operations";
  import type { RadarMapAirport } from "./RadarMap";
-@@ -53,6 +53,7 @@ export function RadarAirportCard({
+@@ -52,6 +53,7 @@ export function RadarAirportCard({
    const icao = airport?.icao ?? row?.icao ?? "";
    const cargo = useQuery(cargoPoolQuery(icao));
    const dev = useQuery(airportDevQuery(icao || null));
@@ -77,16 +79,30 @@ index 8c0227b..82ed59c 100644
    if (!icao) return null;
    const size = airport?.size ?? row?.size;
    const loaded = !!airport && passengerCapacity > 0;
-@@ -135,10 +136,17 @@ export function RadarAirportCard({
-             {dev.data.special_ops ? ` · ◉ Special Ops to ${dev.data.special_ops.dest_icao}` : ""}</span>
-             <InfoHint label="Airport development">
-               <p>PAX moved / passenger pool + cargo moved / cargo pool, departures and landings.</p>
--              <p>One airline (all its pilots together) can add at most 20 % of this bar per UTC day, so flying the same route over and over does not speed it up.</p>
+@@ -123,16 +125,27 @@ export function RadarAirportCard({
+         </Cell>
+       </dl>
+       {dev.data?.enabled && (
+-        <div className="mt-2" title="PAX moved / passenger pool + cargo moved / cargo pool, departures and landings. One player can add at most 20 % of this bar per UTC day, so flying the same route over and over does not speed it up. Levels change daily at 03:15 UTC.">
++        <div className="mt-2">
+           <div className="h-1.5 w-full overflow-hidden bg-muted">
+             <div className="h-full bg-amber" style={{ width: `${Math.min(100, dev.data.progress_pct)}%` }} />
+           </div>
+-          <p className="readout mt-1 text-[10px] text-muted-foreground">
+-            {dev.data.level >= dev.data.max_level
++          <div className="readout mt-1 flex items-start gap-1 text-[10px] text-muted-foreground">
++            <span className="min-w-0 flex-1">{dev.data.level >= dev.data.max_level
+               ? "Fully developed"
+               : `${dev.data.moved_pax.toLocaleString()} / ${dev.data.target_pax.toLocaleString()} PAX · ${dev.data.moved_cargo_kg.toLocaleString()} / ${dev.data.target_cargo_kg.toLocaleString()} kg · ${dev.data.airlines} ${dev.data.airlines === 1 ? "airline" : "airlines"}`}
+-            {dev.data.special_ops ? ` · ◉ Special Ops to ${dev.data.special_ops.dest_icao}` : ""}
+-          </p>
++            {dev.data.special_ops ? ` · ◉ Special Ops to ${dev.data.special_ops.dest_icao}` : ""}</span>
++            <InfoHint label="Airport development">
++              <p>PAX moved / passenger pool + cargo moved / cargo pool, departures and landings.</p>
 +              <p>One airline (all its pilots together) can add at most {dev.data.cap_pct ?? 20} % of this bar per UTC day, so flying the same route over and over does not speed it up.</p>
 +              <p>The day resets at 00:00 UTC. Counted per airport, for departures and landings together.</p>
-               <p>Levels change daily at 03:15 UTC.</p>
-             </InfoHint>
-           </div>
++            </InfoHint>
++          </div>
 +          {capRoom && dev.data.level < dev.data.max_level && !dev.data.frozen && (
 +            <p className="readout mt-1 text-[10px] text-muted-foreground">
 +              Your airline's cap today: {capRoom.used} % / {capRoom.cap} %
@@ -176,14 +192,14 @@ index a3a64c2..b8664d7 100644
  export function opsShipmentsSummary(contracts: Pick<SpecialOpsContract, "status">[]) {
    const open = contracts.filter((c) => c.status === "AVAILABLE").length;
 diff --git a/src/routes/_authenticated/guide.tsx b/src/routes/_authenticated/guide.tsx
-index 7d300b0..80a9d19 100644
+index 77d2037..80a9d19 100644
 --- a/src/routes/_authenticated/guide.tsx
 +++ b/src/routes/_authenticated/guide.tsx
 @@ -146,7 +146,7 @@ const MANUAL: ChapterDef[] = [
        { heading: "Airport development and Airport Special Ops", points: [
          <>Every airport has a <K>development level</K> (L1 to L5) and a bar. Passengers and cargo flown to or from it fill the bar: the share of its passenger pool plus the share of its cargo pool. Each next level needs 25 % more than the last. Everyone starts at L1.</>,
          <>A level never changes demand or prices. It unlocks things for everyone: <K>Airport Special Ops</K> from L2, a public <K>Maintenance Bay L2</K> upgrade from L3, and a larger fuel farm.</>,
--        <>It is a shared goal, so there is a daily limit to stop one airline from maxing out an airport by flying the same route over and over. One airline (all its pilots together) can add at most <K>20 % of an airport's bar per UTC day</K>, counted separately for each airport. A departure counts for the departure airport and a landing for the arrival airport, both against the same daily limit. At a small airport a single large flight can use up the whole 20 %, so a second flight on the same day may add nothing: that is intended, not a bug. The day resets at 00:00 UTC, and a full bar levels up at the next 03:15 UTC check.</>,
+-        <>It is a shared goal, so there is a daily limit to stop one pilot from maxing out an airport by flying the same route over and over. One player (one airline owner) can add at most <K>20 % of an airport's bar per UTC day</K>, counted separately for each airport. A departure counts for the departure airport and a landing for the arrival airport, both against the same daily limit. At a small airport a single large flight can use up the whole 20 %, so a second flight on the same day may add nothing: that is intended, not a bug. The day resets at 00:00 UTC, and a full bar levels up at the next 03:15 UTC check.</>,
 +        <>It is a shared goal, so there is a daily limit to stop one airline from maxing out an airport by flying the same route over and over. One airline (all its pilots together) can add at most <K>20 % of an airport's bar per UTC day</K> by default, counted separately for each airport. A departure counts for the departure airport and a landing for the arrival airport, both against the same daily limit. At a small airport a single large flight can use up the whole 20 %, so a second flight on the same day may add nothing: that is intended, not a bug. The day resets at 00:00 UTC, and a full bar levels up at the next 03:15 UTC check.</>,
          <>ACARS flights count fully. Web/manual flights count half, where they are enabled. Ferry flights, hops under 20 NM and flights with no passengers or cargo do not count.</>,
          <>Airport Special Ops appear rarely and run for a few days. They are long relay shipments from the developed airport, close to the range limit of one aircraft tier, so they take at least two rotations. Anyone can fly them; they appear on the Relay board on <L to="/missions">/missions</L> and need ACARS.</>,

@@ -22,6 +22,10 @@ export type AirportDevCard = {
   next_tick_at: string;
   ops_min_level: number;
   fbo_l2_min_level: number;
+  /** CR-70: share of the bar this airline already credited today (UTC), null when the caller owns no airline. */
+  my_today_pct?: number | null;
+  /** CR-70: daily cap per airline in % of the bar (economy_config airport_dev_owner_daily_pct). */
+  cap_pct?: number;
   special_ops: { id: string; dest_icao: string; expires_at: string } | null;
 };
 
@@ -129,6 +133,25 @@ export function devProgressLabel(c: Pick<AirportDevCard, "enabled" | "level" | "
   if (c.frozen) return `${devLevelLabel(c.level)} · on hold`;
   if (c.level >= c.max_level) return `${devLevelLabel(c.level)} · max`;
   return `${devLevelLabel(c.level)} · ${Math.floor(c.progress_pct)} % to ${devLevelLabel(c.level + 1)}`;
+}
+
+/**
+ * CR-70: what is left of the airline's daily cap at this airport, in rough terms. The same share of the bar can be spent on
+ * passengers only (room x passenger target) or on cargo only (room x cargo target); ACARS flights count in full.
+ */
+export function devCapRoom(c: Pick<AirportDevCard, "my_today_pct" | "cap_pct" | "target_pax" | "target_cargo_kg">) {
+  if (c.my_today_pct == null || c.cap_pct == null) return null;
+  const used = Math.max(0, c.my_today_pct);
+  const roomPct = Math.max(0, Math.round((c.cap_pct - used) * 10) / 10);
+  const share = roomPct / 100;
+  return {
+    used,
+    cap: c.cap_pct,
+    roomPct,
+    full: roomPct <= 0,
+    pax: Math.floor(share * c.target_pax),
+    kg: Math.floor(share * c.target_cargo_kg),
+  };
 }
 
 /** Shipments that can still be taken (AVAILABLE) or are on their way (RESERVED / IN_FLIGHT). */

@@ -174,7 +174,7 @@ export const airportDevFields: Record<string, { label: string; min: number; max:
   airport_dev_max_level: { label: "Highest airport level", min: 2, max: 10, step: 1, integer: true },
   airport_dev_step_pct: { label: "Extra bar per level (0.25 = L3 needs 125 %)", min: 0, max: 2, step: 0.05 },
   airport_dev_target_mult: { label: "Bar size multiplier (new levels only)", min: 0.05, max: 10, step: 0.05 },
-  airport_dev_owner_daily_pct: { label: "One owner per airport per UTC day (bar share)", min: 0.01, max: 1, step: 0.01 },
+  airport_dev_owner_daily_pct: { label: "One airline (all its pilots) per airport per UTC day (bar share, default 0.2)", min: 0.01, max: 1, step: 0.01 },
   airport_dev_web_weight: { label: "Weight of web/manual flights", min: 0, max: 1, step: 0.05 },
   airport_dev_min_nm: { label: "Shortest counted flight (NM)", min: 0, max: 500, step: 1, integer: true },
   airport_dev_decay_grace_days: { label: "Decay: days without traffic before the bar drains", min: 1, max: 365, step: 1, integer: true },

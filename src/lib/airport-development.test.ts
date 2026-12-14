@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { devLevelLabel, devProgressLabel, opsShipmentsSummary, timeLeft } from "./airport-development";
+import { devCapRoom, devLevelLabel, devProgressLabel, opsShipmentsSummary, timeLeft } from "./airport-development";
 import { radarImportance } from "./radar-cells";
 import { readFileSync } from "node:fs";
 
@@ -17,6 +17,12 @@ describe("CR-65 airport development helpers", () => {
     expect(devProgressLabel({ ...card, level: 5 })).toBe("L5 · max");
     expect(devProgressLabel({ ...card, frozen: true })).toBe("L2 · on hold");
     expect(devProgressLabel({ ...card, enabled: false })).toBe("L2");
+  });
+  it("CR-70: shows what is left of the airline's daily cap", () => {
+    const base = { target_pax: 840, target_cargo_kg: 9000 };
+    expect(devCapRoom({ ...base, my_today_pct: null, cap_pct: 20 })).toBeNull();
+    expect(devCapRoom({ ...base, my_today_pct: 8, cap_pct: 20 })).toMatchObject({ used: 8, cap: 20, roomPct: 12, full: false, pax: 100, kg: 1080 });
+    expect(devCapRoom({ ...base, my_today_pct: 25, cap_pct: 20 })).toMatchObject({ roomPct: 0, full: true, pax: 0, kg: 0 });
   });
   it("counts shipments by state", () => {
     expect(opsShipmentsSummary([{ status: "AVAILABLE" }, { status: "IN_FLIGHT" }, { status: "DELIVERED" }, { status: "RESERVED" }]))

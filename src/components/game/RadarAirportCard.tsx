@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, Plane, X } from "lucide-react";
+import { InfoHint } from "@/components/game/InfoHint";
 import { cargoPoolLabel, cargoPoolQuery } from "@/lib/cargo-pool";
-import { airportDevQuery, devProgressLabel, devLevelLabel } from "@/lib/airport-development";
+import { airportDevQuery, devProgressLabel, devLevelLabel, devCapRoom } from "@/lib/airport-development";
 import { fuelLabel } from "@/lib/fleet-rules";
 import type { Airport, Operations } from "@/lib/operations";
 import type { RadarMapAirport } from "./RadarMap";
@@ -52,6 +53,7 @@ export function RadarAirportCard({
   const icao = airport?.icao ?? row?.icao ?? "";
   const cargo = useQuery(cargoPoolQuery(icao));
   const dev = useQuery(airportDevQuery(icao || null));
+  const capRoom = dev.data ? devCapRoom(dev.data) : null;
   if (!icao) return null;
   const size = airport?.size ?? row?.size;
   const loaded = !!airport && passengerCapacity > 0;
@@ -123,16 +125,27 @@ export function RadarAirportCard({
         </Cell>
       </dl>
       {dev.data?.enabled && (
-        <div className="mt-2" title="PAX moved / passenger pool + cargo moved / cargo pool, departures and landings. One player can add at most 20 % of this bar per UTC day, so flying the same route over and over does not speed it up. Levels change daily at 03:15 UTC.">
+        <div className="mt-2">
           <div className="h-1.5 w-full overflow-hidden bg-muted">
             <div className="h-full bg-amber" style={{ width: `${Math.min(100, dev.data.progress_pct)}%` }} />
           </div>
-          <p className="readout mt-1 text-[10px] text-muted-foreground">
-            {dev.data.level >= dev.data.max_level
+          <div className="readout mt-1 flex items-start gap-1 text-[10px] text-muted-foreground">
+            <span className="min-w-0 flex-1">{dev.data.level >= dev.data.max_level
               ? "Fully developed"
               : `${dev.data.moved_pax.toLocaleString()} / ${dev.data.target_pax.toLocaleString()} PAX · ${dev.data.moved_cargo_kg.toLocaleString()} / ${dev.data.target_cargo_kg.toLocaleString()} kg · ${dev.data.airlines} ${dev.data.airlines === 1 ? "airline" : "airlines"}`}
-            {dev.data.special_ops ? ` · ◉ Special Ops to ${dev.data.special_ops.dest_icao}` : ""}
-          </p>
+            {dev.data.special_ops ? ` · ◉ Special Ops to ${dev.data.special_ops.dest_icao}` : ""}</span>
+            <InfoHint label="Airport development">
+              <p>PAX moved / passenger pool + cargo moved / cargo pool, departures and landings.</p>
+              <p>One airline (all its pilots together) can add at most {dev.data.cap_pct ?? 20} % of this bar per UTC day, so flying the same route over and over does not speed it up.</p>
+              <p>The day resets at 00:00 UTC. Counted per airport, for departures and landings together.</p>
+            </InfoHint>
+          </div>
+          {capRoom && dev.data.level < dev.data.max_level && !dev.data.frozen && (
+            <p className="readout mt-1 text-[10px] text-muted-foreground">
+              Your airline's cap today: {capRoom.used} % / {capRoom.cap} %
+              {capRoom.full ? " · used up until 00:00 UTC" : ` · room for ~${capRoom.pax.toLocaleString()} PAX or ~${capRoom.kg.toLocaleString()} kg`}
+            </p>
+          )}
         </div>
       )}
       <div className="mt-3 flex flex-wrap gap-2">
