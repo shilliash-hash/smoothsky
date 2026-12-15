@@ -662,3 +662,21 @@
 - [ ] 0164 on PROD (before the frontend), push the files.
 - [ ] Later: replace approximate GA values with POH/AFM figures one by one (`UPDATE ... minimum_runway_source`, `minimum_runway_is_estimate=false`); water/amphibian airframes need a new catalogue type (not in this CR).
 
+## CR-69 — Airport T repair (starter rows) + admin Airport T-tool
+- [x] Finding (PROD Q3/Q4/Q9): KLGA at T3 (140 pax pool) was a data error, not a scale error. 106 rows had `data_source = 'starter'` (`airport_type = 'unknown'`, `size = 3` from the column default in drizzle 0001) and were never reclassified because `scripts/import-airports.py` only covers Europe. Same OurAirports curve as everywhere else gives T7 for 49 and T6 for 49 of them (KLGA 6; KJFK, KATL, KORD, PANC, OMDB, VHHH, ZSPD 7), T5 for KASE, KOSH, PAJN, YAYE, T4 for CYTZ, KEYW.
+- [x] Decisions (Maciek, 2026-12-14): fix the data, do not add `pax_class` / `cargo_class` or any external traffic statistics for now (no sources, years or numbers in the UI; fewer inputs to defend); pools keep following `size`; CR-65 bar target of a changed airport is recomputed from the new pools and the bar restarts at the current level; no ±2 limiter.
+- [x] `docs/sql/0160_cr69_airport_size_admin.sql` (manual, replayable; requires 0155 and `is_admin()`): `airports.size_locked`, append-only `airport_size_log`, `admin_airport_size_get(icao)` (T, type, runway, pax / belly / freighter pools, last change) and `admin_airport_size_set(icao, size 1-7, reason)` (admin only, reason required, locks the row against re-imports, logs, recomputes the CR-65 target). Pools are read live from `size`, so nothing else is recalculated; frozen quotes, settled flights and accepted missions are untouched.
+- [x] `docs/sql/0160b_cr69_starter_airports.sql` (manual, replayable; requires 0160): updates 104 of the 106 starter rows (`WHERE data_source = 'starter' AND size = old`, so a manual fix is never overwritten); TFFJ and VNLK (runway < 2500 ft, OurAirports calls them medium) are left alone. Review list: `LISTA_103_starterow.csv` in the audit folder.
+- [x] Frontend: Admin → "Airport T-tool" (`AdminAirportSize.tsx`, `admin-airport-size.ts`): ICAO → Load → T1-T7 → reason → Save. Read only on click, no polling. `scripts/import-airports.py` skips `size_locked` rows.
+- [x] Local PostgreSQL 16 (stub): 0160 ×2 and 0160b ×2 replay, KLGA 3→6 (pool 140→1660), CR-65 target and bar reset, rejects bad size / missing reason / unknown ICAO / non-admin.
+- [x] 0160 and 0160b on PROD, T-tool frontend pushed (CR69 -1- … -4-). SQL files added to `docs/sql/` with CR-69b.
+- [ ] Manual: VNLK (Lukla) to T2 in the T-tool.
+
+### CR-69b — T tuned from published passenger traffic (raise only)
+- [x] Data (files in the audit folder `zrodla/`): FAA CY2024 Commercial Service Enplanements ×2 (estimate of two-way traffic), Eurostat `avia_paoa` 2024 passengers carried; 909 airports matched to ICAO through OurAirports. PROD sizes read with Q10/Q11 (read only).
+- [x] Decision (Maciek, 2026-12-15, option A): raise only, nobody goes down. Thresholds (game settings): T7 ≥ 20 M pax/yr, T6 ≥ 5 M, T5 ≥ 1 M, T4 ≥ 100 k. Map tooltip unchanged; one line in Airport details only.
+- [x] `docs/sql/0165_cr69b_airport_traffic_tuning.sql` (manual, replayable; requires 0160): `airports.traffic_note`; 68 airports raised (26× T7 e.g. KCLT, LEBL, KSEA, KSFO, KEWR, KBOS, EIDW, KLGA; 3× T6 LMML, BIKF, LBSF; 23× T5; 16× T4), `size_locked = true`, logged in `airport_size_log`, CR-65 target recomputed and bar restarted. Skips rows already locked or no longer at the expected T.
+- [x] Frontend: Airport details → Passenger pool tile shows the note (`airport-traffic-note.ts`, read on open, staleTime 24 h, not in the radar projection); Guide → "Fuel and passenger supply" explains T and the 2024 basis. Cargo hubs (separate freighter class) deliberately left for later.
+- [x] Local PostgreSQL 16 (stub): 0165 ×2 replay (second run 0 rows), locked airport skipped, CR-65 bar reset; `tsc` clean apart from the existing `waitFor` test error.
+- [ ] Run 0165 on PROD, push the files, optionally `SELECT public.radar_snapshot_refresh(true);`.
+

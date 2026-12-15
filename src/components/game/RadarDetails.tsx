@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Navigation, Network, Package, Plane, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { airportTrafficNoteQuery } from "@/lib/airport-traffic-note";
 import { cargoPoolLabel, cargoPoolLbs, cargoPoolQuery } from "@/lib/cargo-pool";
 import { distanceNm } from "@/lib/dispatch-engine";
 import { fuelLabel } from "@/lib/fleet-rules";
@@ -68,6 +69,7 @@ export function RadarAirportDetails({ airport, metric, passengerStock, passenger
   onClose: () => void;
 }) {
   const cargo = useQuery(cargoPoolQuery(airport.icao));
+  const traffic = useQuery(airportTrafficNoteQuery(airport.icao));
   const profile = useMemo(() => industryProfile(airport), [airport]);
   const synergy = useMemo(() => radarBaseSynergy(airport, bases, airports), [airport, bases, airports]);
   const base = bases.find(item => item.airport_icao === airport.icao);
@@ -119,7 +121,7 @@ export function RadarAirportDetails({ airport, metric, passengerStock, passenger
       <TelemetryTile label="Elevation" detail={(airport.elevation_ft ?? 0) > 3000 ? "High-elevation airfield" : "Field elevation"}>
         {airport.elevation_ft == null ? "Unknown" : `${airport.elevation_ft.toLocaleString()} ft`}
       </TelemetryTile>
-      <TelemetryTile label="Passenger pool" bar={<PoolBar label="Passenger pool" ratio={poolRatio(passengerStock, passengerCapacity)} />}>
+      <TelemetryTile label="Passenger pool" detail={traffic.data ?? undefined} bar={<PoolBar label="Passenger pool" ratio={poolRatio(passengerStock, passengerCapacity)} />}>
         {Math.floor(passengerStock).toLocaleString()} / {Math.round(passengerCapacity).toLocaleString()} pax
       </TelemetryTile>
       <TelemetryTile label="Cargo pool" bar={cargo.data ? <PoolBar label="Cargo pool" ratio={poolRatio(cargo.data.stock, cargo.data.capacity)} amber /> : undefined} detail={cargo.data ? cargoPoolLbs(cargo.data) : undefined}>

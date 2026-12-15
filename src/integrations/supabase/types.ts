@@ -265,6 +265,7 @@ export type Database = {
           airport_type: string
           city: string
           classification_source: string
+          traffic_note: string | null
           country: string
           data_source: string
           development_level: number
@@ -289,6 +290,7 @@ export type Database = {
           airport_type?: string
           city: string
           classification_source?: string
+          traffic_note?: string | null
           country: string
           data_source?: string
           development_level?: number
@@ -312,6 +314,7 @@ export type Database = {
           airport_type?: string
           city?: string
           classification_source?: string
+          traffic_note?: string | null
           country?: string
           data_source?: string
           development_level?: number

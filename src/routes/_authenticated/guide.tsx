@@ -101,6 +101,7 @@ const MANUAL: ChapterDef[] = [
       { heading: "Fuel and passenger supply", points: [
         <>Each airport holds its own stock of <K>100LL</K> and <K>Jet-A1</K>. Every departure takes fuel out; the tanks refill gradually over time. Small fields can run dry when several airlines use them.</>,
         <>Passenger demand works the same way: a busy route empties its pool and recovers slowly. Spread your network instead of hammering one city pair.</>,
+        <>An airport's <K>T level</K> (T1 to T7) sets the size of its passenger and cargo pools, its fees and its hub bonus. It comes from the airport's type and runway length; for the busiest airports in the USA and Europe it was raised to match their published passenger traffic (FAA and Eurostat, 2024). These are the values the economy is balanced on, not live statistics.</>,
         <>Fuel prices change from day to day and from airport to airport, and fuel and payload share the same MTOW budget.</>,
         <>Plan enough fuel for the trip plus a sensible reserve. The flight debrief compares your planned and actual burn: efficient flying saves money, an overburn costs it.</>,
       ] },
