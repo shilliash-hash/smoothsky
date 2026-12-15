@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { getPilotProfile } from "@/lib/pilot.functions";
 import { acarsOnline } from "@/lib/acars-status";
-import { Info, LogOut, Shield } from "lucide-react";
+import { Info, LogOut, Shield, User } from "lucide-react";
 import { adminAccessQuery } from "@/lib/admin";
 import { companyQuery } from "@/lib/game";
 import { supabase } from "@/integrations/supabase/client";
@@ -104,9 +104,9 @@ export function AppShell({
           <div className="flex items-center gap-3">
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button asChild variant="ghost" size="icon">
+                <Button asChild variant="ghost" size="sm">
                   <Link to="/guide" aria-label="Pilot's Guide" className="text-muted-foreground" activeProps={{ className: "bg-primary/10 text-primary" }}>
-                    <Info className="h-4 w-4" />
+                    <Info className="h-4 w-4" /><span className="ml-1.5 hidden sm:inline">Pilot's Guide</span>
                   </Link>
                 </Button>
               </TooltipTrigger>
@@ -123,7 +123,7 @@ export function AppShell({
             )}
             <Link to="/profile" title={`Pilot profile · ACARS ${online ? "online" : "offline"}`} className="readout flex items-center gap-1.5 rounded-sm border border-amber/40 px-2 py-0.5 text-xs text-amber hover:bg-amber/10" activeProps={{ className: "bg-amber/10" }}>
               <span aria-label={online ? "ACARS online" : "ACARS offline"} className={`h-2 w-2 rounded-full ${online ? "animate-pulse bg-primary" : "bg-muted-foreground/50"}`} />
-              {company?.icao_code ?? "PROFILE"}
+              <User className="h-3.5 w-3.5" /><span>Pilot profile</span>
               {dot > 0 && <span aria-label={`${dot} recruitment update${dot === 1 ? "" : "s"}`} className="ml-0.5 rounded-full bg-destructive px-1.5 text-[10px] leading-4 text-destructive-foreground">{dot}</span>}
             </Link>
             <Button variant="ghost" size="sm" onClick={signOut}>

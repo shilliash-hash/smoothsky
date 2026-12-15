@@ -5,18 +5,15 @@ import { companyQuery, fleetQuery, ledgerQuery, operationalBoardQuery } from "@/
 import { economyQuery } from "@/lib/game";
 import { formatCr } from "@/lib/rules";
 import { Button } from "@/components/ui/button";
-import { SmoothCoin } from "@/components/game/SmoothCoin";
+import { AirlinePanel } from "@/components/game/AirlinePanel";
 import { AppShell } from "@/components/game/AppShell";
 import { useMemo, useState } from "react";
-import { PublicDossierButton } from "@/components/game/CompanyDossier";
-import { CompanyReputationBadge } from "@/components/game/ReputationBadge";
 import { fleetOverviewQuery, companyResultsQuery } from "@/lib/fleet";
 import { FleetCarousel } from "@/components/game/FleetCarousel";
 import { CompanyResults } from "@/components/game/CompanyResults";
 import { AircraftDetails } from "@/components/game/AircraftDetails";
 import { basesQuery } from "@/lib/bases";
 import { baseAction } from "@/lib/bases.functions";
-import { healthTone } from "@/lib/bases-rules";
 import { useServerFn } from "@tanstack/react-start";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -75,20 +72,15 @@ function Dashboard() {
       <DashboardAtmosphere />
       <div className="dashboard-heading relative flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">
-          <p className="readout text-xs uppercase text-amber">{c.icao_code} · Operations Center · SmoothSky Network</p>
-          <h1 className="mt-1 break-words text-3xl font-semibold">{c.name}</h1>
+          <p className="readout text-xs uppercase text-amber">SmoothSky Network</p>
+          <h1 className="mt-1 break-words text-3xl font-semibold">Operations Center</h1>
         </div>
-        <div className="flex flex-wrap items-center gap-2"><CompanyReputationBadge companyId={c.id} /><PublicDossierButton icao={c.icao_code} /></div>
       </div>
       <DashboardFlightSync key={c.id} companyId={c.id} />
       <CrisisHeadlines />
 
       <div className="dashboard-kpis relative mt-6 grid gap-4 lg:grid-cols-[1fr_2fr_1fr]">
-        <div className="instrument p-5">
-          <div className="flex items-center gap-2 text-xs uppercase text-muted-foreground"><SmoothCoin className="h-5 w-5 text-xs" /> Balance</div>
-          <p className="readout mt-2 text-3xl text-primary">{formatCr(balance)}</p>
-          {bases.health && <div className="mt-3 space-y-2"><p className={`readout text-xs ${healthTone[bases.health.status]}`}>● {bases.health.status}</p><p className="text-xs text-muted-foreground">{formatCr(bases.health.weekly_obligations)} / week committed</p>{bases.health.debt > 0 && <p className="text-xs text-destructive">Outstanding debt {formatCr(bases.health.debt)}</p>}{bases.health.next_payment_due && <p className="text-xs text-muted-foreground">Next due {new Date(bases.health.next_payment_due).toLocaleDateString("en-US")}</p>}{bases.health.status === "INSOLVENT" && <Button size="sm" variant="destructive" onClick={() => setRestructure(true)}>Restructure company</Button>}</div>}
-        </div>
+        <AirlinePanel company={c} balance={balance} health={bases.health} onRestructure={() => setRestructure(true)} />
         <CompanyResults />
         <HomeBasePanel companyId={c.id} homeBase={hb} bases={bases.bases as never} active={bases.bases.length} />
       </div>

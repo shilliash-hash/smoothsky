@@ -696,3 +696,11 @@
 - [x] Local PostgreSQL 16 (stub): 0167 ×2 replay; owner A sees home + 1 open FBO (closed FBO skipped), voided / yesterday / other-level / other-owner facts not counted, foreign company -> 42501, anon -> 28000, no state -> L1 / 0 %, cap and enabled follow economy_config. `tsc --noEmit` clean; vitest `airport-development` + `dashboard-operations` 17/17.
 - [ ] 0167 on PROD (before the frontend), push the files, open the Dashboard.
 
+## CR-75 — Balanced Dashboard row (Airline card, roll-up chart) + top bar
+- [x] Decisions (Maciek, 2026-12-15; report `audits/dashboard-balance-2026-12-15`): left card = airline name + ICAO as split-flap + "Airline profile & dossier →" button, Balance & liquidity ("Obligations covered ~N weeks", not "Runway"), Airline reputation with component bars (moved from the page heading); lower half of the middle card = weekly roll-up (4 blocks of 7 days ending today) with a Net / Revenue-Costs / Cumulative switch; top bar: "Pilot's Guide" with text, profile chip says "Pilot profile" (it was the airline ICAO, which opens the PILOT profile).
+- [x] Zero requests, zero SQL: everything is derived from `companyResultsQuery` (30 daily rows), `bases.health` and `companyReputationQuery`, all already cached by the Dashboard. "Net" is the operating result (lease deposits and aircraft purchases are assets and never appear in it). Obligations covered = balance / committed per week (leases, FBOs only; the tooltip says so; the bar turns amber under 4 weeks).
+- [x] Frontend: `AirlinePanel.tsx` (new), `CompanyResults.tsx` (roll-up half, flex fills the card height of the Home base card), `dashboard-rollup.ts` (+ test), `dashboard.tsx` (heading "Operations Center", reputation badge and dossier button removed from it, restructure button kept in the Airline card), `AppShell.tsx`.
+- [x] `tsc --noEmit` clean, `vite build` OK, vitest 989/990 (the failing `dynamic-freight-sql` test and the empty `route-saturation-sql` file also fail on `main` before this change), `dashboard-rollup.test.ts` 5/5.
+- [ ] Push the files; check the Dashboard at desktop and < 1024 px (cards stack, heights equalise from `lg`).
+- [ ] Later (optional): pilot callsign in the top-bar chip (needs it in the already loaded profile row); reputation trend arrow (needs `company_reputation_events`).
+
