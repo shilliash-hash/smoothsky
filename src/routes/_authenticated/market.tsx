@@ -176,6 +176,8 @@ function Market() {
                     <dt className="text-muted-foreground">Belly cargo</dt><dd className="text-right">{t.cargo_kg} kg</dd></>}
                 <dt className="text-muted-foreground">Range</dt><dd className="text-right">{t.range_nm} NM</dd>
                 <dt className="text-muted-foreground">Cruise</dt><dd className="text-right">{t.cruise_kts} kt</dd>
+                <dt className="text-muted-foreground">Surface</dt><dd className="text-right" title={t.unpaved_capable ? "Can use paved and unpaved (gravel, grass) runways" : "Paved runways only"}>{t.unpaved_capable ? "Paved + unpaved" : "Paved only"}</dd>
+                <dt className="text-muted-foreground">Min runway</dt><dd className="text-right" title="Shortest runway the airframe may land on or be sent to (missions, dispatch and airport search use the same value). Take-off distance depends on your load and is your responsibility.">{t.minimum_runway_ft.toLocaleString()} ft</dd>
               </dl>
               {mode === "lease" ? <div className="readout mt-4 space-y-1 border-t border-border pt-4 text-sm">
                 <div className="flex justify-between"><span className="text-muted-foreground">Contract total (excl. deposit)</span><span>{formatCr(leaseRate * weeks)}</span></div>

@@ -86,6 +86,7 @@ const MANUAL: ChapterDef[] = [
       { heading: "Things to weigh", points: [
         <>Every airframe slowly loses value with flight hours, so buy what you will actually fly.</>,
         <>Each aircraft tier needs the matching licence, whether you lease, buy new or buy used.</>,
+        <>Every airframe card shows its runway surface (paved only, or paved and unpaved) and its minimum runway before you rent, lease or buy. The same values filter missions, destinations and airport search. The minimum applies to landing and to choosing a destination; the game does not know your load, so it never blocks a take-off for runway length. Whether a heavy aircraft can really depart a short strip is up to you.</>,
         <>The aircraft details show each airframe's logbook since new, plus your own airline's hours, landing grades and last flights on it.</>,
         <>The <L to="/used-market">used market</L> can be a bargain, but check the hours and the maintenance history first.</>,
       ] },

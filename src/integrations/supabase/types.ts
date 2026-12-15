@@ -28,6 +28,9 @@ export type Database = {
           is_freighter: boolean
           manufacturer: string
           minimum_runway_ft: number
+          minimum_runway_is_estimate: boolean
+          minimum_runway_prev_ft: number | null
+          minimum_runway_source: string | null
           model: string
           mtow_kg: number
           pax: number
@@ -52,6 +55,9 @@ export type Database = {
           is_freighter?: boolean
           manufacturer: string
           minimum_runway_ft?: number
+          minimum_runway_is_estimate?: boolean
+          minimum_runway_prev_ft?: number | null
+          minimum_runway_source?: string | null
           model: string
           mtow_kg?: number
           pax: number
@@ -75,6 +81,9 @@ export type Database = {
           is_freighter?: boolean
           manufacturer?: string
           minimum_runway_ft?: number
+          minimum_runway_is_estimate?: boolean
+          minimum_runway_prev_ft?: number | null
+          minimum_runway_source?: string | null
           model?: string
           mtow_kg?: number
           pax?: number

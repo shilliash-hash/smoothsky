@@ -654,3 +654,11 @@
 - [ ] 0163 on PROD (before the frontend), push the files, then `SELECT public.refresh_class_missions();` and check `SELECT aircraft_class, count(*) FROM special_missions WHERE status='OPEN' GROUP BY 1`.
 - [ ] Calibration after ~1 week: `mission_class_open_target`, distance bands and `mission_class_payout_mult` in /admin → Rules; watch completed missions in the ledger against normal routes.
 
+## CR-72 — Airframe runway minimums from published data (player feedback point 2)
+- [x] Decisions (Maciek, 2026-12-15; report `audits/player-feedback-2026-12-14/pkt2-nawierzchnia-pas`): surface stays the primary filter (`unpaved_capable`, CR-61 unchanged); one generous landing minimum per airframe from cited data: GA/STOL = published landing ground roll x 1.5, T4+ = EUROCONTROL APDB landing distance x 1.0, never higher than before; no source = unchanged (9 types, A359 outlier). Take-off is never blocked by runway length (the game does not know the load).
+- [x] Finding: every runway gate reads `aircraft_types.minimum_runway_ft`, so the change is a catalogue update, not 10 function patches. PROD: old GA minimums blocked 20-56 % of 31,720 airports (C172 6,452, C208B 11,410, PC12 13,308).
+- [x] `docs/sql/0164_cr72_airframe_runway_minimums.sql` (manual, replayable, one transaction): columns `minimum_runway_source`, `minimum_runway_is_estimate` (DB only, not shown in the UI), `minimum_runway_prev_ft` (rollback); 69 types updated only where the old value is still present; `mission_runway_ok` skips the length check for departures (anchor `/*CR72:dep*/`); `flight_quote_without_fobs` loses 'Origin runway is too short' (anchor `/*CR72:origin*/`, asserted exactly once).
+- [x] Frontend: market card shows "Surface" and "Min runway" for every airframe (rent, lease, buy), from the cached catalogue, no new request; guide text; `types.ts`.
+- [ ] 0164 on PROD (before the frontend), push the files.
+- [ ] Later: replace approximate GA values with POH/AFM figures one by one (`UPDATE ... minimum_runway_source`, `minimum_runway_is_estimate=false`); water/amphibian airframes need a new catalogue type (not in this CR).
+
