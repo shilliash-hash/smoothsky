@@ -55,3 +55,19 @@ describe("CR-65 migration guards (docs/sql/0155)", () => {
     }
   });
 });
+
+import { myBaseToday, untilUtcMidnight, type MyBasesDev } from "./airport-development";
+describe("CR-74 home base panel helpers", () => {
+  const dev: MyBasesDev = { enabled: true, max_level: 5, cap_pct: 20, day: "2026-12-15", airports: [] };
+  it("shows today's share and segments", () => {
+    const t = myBaseToday(dev, { icao: "ENVA", level: 2, progress_pct: 45, frozen: false, my_today_pct: 8, target_pax: 10000, target_cargo_kg: 500000 }, new Date("2026-12-15T18:00:00Z"));
+    expect(t).toEqual({ used: 8, cap: 20, full: false, segments: 4, roomPct: 12, pax: 1200, kg: 60000 });
+  });
+  it("treats a cached value from yesterday as 0 after 00:00 UTC", () => {
+    expect(myBaseToday(dev, { icao: "ENVA", level: 2, progress_pct: 45, frozen: false, my_today_pct: 20, target_pax: 1, target_cargo_kg: 1 }, new Date("2026-12-16T00:01:00Z")).used).toBe(0);
+  });
+  it("marks the cap as used up", () => {
+    expect(myBaseToday(dev, { icao: "ENGM", level: 1, progress_pct: 12, frozen: false, my_today_pct: 20, target_pax: 1, target_cargo_kg: 1 }, new Date("2026-12-15T10:00:00Z")).full).toBe(true);
+  });
+  it("counts down to 00:00 UTC", () => { expect(untilUtcMidnight(new Date("2026-12-15T18:24:00Z"))).toBe("5 h 36 min"); });
+});

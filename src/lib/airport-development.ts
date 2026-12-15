@@ -216,3 +216,47 @@ export const freezeAirportDev = (icao: string, frozen: boolean, reason: string) 
 export const setAirportDevLevel = (icao: string, level: number, reason: string) =>
   call("admin_airport_dev_set", { p_icao: icao, p_level: level, p_reason: reason });
 export const runAirportDevTick = () => call("admin_airport_dev_tick") as Promise<Record<string, unknown>>;
+
+// ---- CR-74 (docs/sql/0167): Dashboard Home base panel ------------------------------------------------------------------------------
+export type MyBaseDev = { icao: string; level: number; progress_pct: number; frozen: boolean; my_today_pct: number; target_pax: number; target_cargo_kg: number };
+export type MyBasesDev = { enabled: boolean; max_level: number; cap_pct: number; day: string; airports: MyBaseDev[] };
+
+/**
+ * One read for the home base + both Satellite FBOs (<= 3 airports, ~0.4 KB). No polling: the panel refreshes after the player's
+ * own landing (dashboardRefreshKeys) or on its Refresh button. null before 0167 is on PROD: the panel then shows ICAO + T only.
+ */
+export const myBasesDevQuery = (companyId: string) =>
+  queryOptions({
+    queryKey: ["my-bases-dev", companyId],
+    enabled: !!companyId,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("my_bases_development" as never, { p_company: companyId } as never);
+      if (error) {
+        if (missingFn(error)) return null;
+        throw new Error(error.message);
+      }
+      return data as unknown as MyBasesDev;
+    },
+    staleTime: 30 * 60_000,
+    gcTime: 6 * 3_600_000,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+
+/** Today's share of the daily cap. After 00:00 UTC a cached value from yesterday is shown as 0 (no timer, no refetch). */
+export function myBaseToday(d: MyBasesDev, row: MyBaseDev | undefined, now = new Date()) {
+  const same = d.day === now.toISOString().slice(0, 10);
+  const used = same ? Math.max(0, row?.my_today_pct ?? 0) : 0;
+  const roomPct = Math.max(0, Math.round((d.cap_pct - used) * 10) / 10);
+  const pax = Math.floor((roomPct / 100) * (row?.target_pax ?? 0));
+  const kg = Math.floor((roomPct / 100) * (row?.target_cargo_kg ?? 0));
+  return { used, cap: d.cap_pct, full: used >= d.cap_pct, segments: Math.min(10, Math.round((used / Math.max(d.cap_pct, 0.1)) * 10)), roomPct, pax, kg };
+}
+
+/** "5 h 36 min" until the next 00:00 UTC. */
+export function untilUtcMidnight(now = new Date()) {
+  const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+  const m = Math.max(1, Math.ceil((next - now.getTime()) / 60_000));
+  return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+}
