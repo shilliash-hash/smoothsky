@@ -32,8 +32,12 @@ export const Route = createFileRoute("/")({
       { property: "og:site_name", content: "SmoothSky" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
-    links: [{ rel: "canonical", href: "https://smoothsky.net/" }],
-  }),
+    links: [
+  { rel: "canonical", href: "https://smoothsky.net" },
+  { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
+  { rel: "icon", type: "image/png", sizes: "96x96", href: "/favicon.png" },
+],
+   }),
   component: Index,
 });
 
