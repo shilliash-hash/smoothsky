@@ -159,6 +159,7 @@ function Crew() {
             <dt className="font-semibold">Your share {quote["pilot_mode"] !== "PERSONAL" && `(${quote["commission_pct"]}%)`}</dt><dd className={`readout text-right font-semibold ${Number(quote["pilot_share"]) >= 0 ? "text-primary" : "text-destructive"}`}>{formatCr(Number(quote["pilot_share"]))}</dd>
           </dl>}
           {quote?.["pilot_mode"] === "PERSONAL" && <p className="mt-2 text-xs text-muted-foreground">Operating costs are paid from your wallet at dispatch and refunded if you cancel.</p>}
+          {quote && quote["pilot_mode"] !== "PERSONAL" && <p className="mt-2 text-xs text-muted-foreground">Your flights count towards this airline's reputation only when the owner has switched you on. You can hold one airline flight at a time.</p>}
           <Input className="mt-3" maxLength={8} placeholder="Flight number (optional)" value={flightNumber} onChange={e => setFlightNumber(e.target.value.toUpperCase())} />
           <Button className="mt-3 w-full" disabled={busy || !quote || Number(quote["passengers"]) <= 0} onClick={() => run(async () => { await act({ data: { action: "dispatch", aircraft: selected.id, destination, flightNumber: flightNumber || undefined } }); setDestination(""); setFlightNumber(""); setQuote(null); }, "Flight dispatched")}>Dispatch</Button>
         </>}
@@ -175,7 +176,7 @@ function Crew() {
           <div><span className="readout text-primary">{f.flight_number}</span> · {f.registration} · {f.origin_icao} → {f.destination_icao} <span className="text-xs text-muted-foreground">({modeLabel[f.mode]}, {f.passengers} pax)</span>
             {eta && !arrived && <div className="readout text-xs text-muted-foreground">Arrives in {Math.ceil((eta - now) / 1000)} s</div>}</div>
           <div className="flex gap-2">
-            {f.status === "DIVERTED" && <DivertControls flight={f.id} destination={f.destination_icao} state={f.divert_state} />}
+            {f.status === "DIVERTED" && <DivertControls flight={f.id} destination={f.destination_icao} state={f.divert_state} canAbandon={f.mode === "PERSONAL"} />}
             {f.status === "DISPATCHED" && <><Button size="sm" disabled={busy} onClick={() => run(() => act({ data: { action: "start", flight: f.id } }), "Test flight started")}><Play className="h-3.5 w-3.5" /> Fly (test)</Button>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => act({ data: { action: "cancel", flight: f.id } }), "Flight cancelled")}><X className="h-3.5 w-3.5" /> Cancel</Button></>}
             {f.status === "EN_ROUTE" && <Button size="sm" disabled={busy || !arrived} onClick={() => run(() => act({ data: { action: "settle", flight: f.id } }), "Flight completed")}><Check className="h-3.5 w-3.5" /> Complete</Button>}

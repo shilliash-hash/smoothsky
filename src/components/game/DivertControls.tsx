@@ -13,7 +13,8 @@ import type { Quote } from "@/lib/operations";
 import { formatCr } from "@/lib/rules";
 import { ContinuationFuelNotice } from "./ContinuationFuelNotice";
 
-export function DivertControls({ flight, destination, state: raw, polling = true }: { flight: string; destination: string; state: unknown; polling?: boolean }) {
+/** CR-76: only the airline owner may abandon a diverted contract (`canAbandon`); a Roster / Freelance pilot can only continue. */
+export function DivertControls({ flight, destination, state: raw, polling = true, canAbandon = true }: { flight: string; destination: string; state: unknown; polling?: boolean; canAbandon?: boolean }) {
   const state = readDivertState(raw);
   const act = useServerFn(divertAction);
   const qc = useQueryClient();
@@ -49,7 +50,7 @@ export function DivertControls({ flight, destination, state: raw, polling = true
         <p className="mt-1 text-xs text-muted-foreground">Revenue on hold {formatCr(state.contract.revenue)} · Landed legs {formatCr(spent)}</p>
         {state.deadline_at && <p className="readout mt-2 text-xs text-amber">Delivery deadline · {new Date(state.deadline_at).toISOString().slice(0,16).replace("T"," ")} UTC</p>}
       </div>
-      <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={() => setConfirmAbandon(true)}><X className="h-4 w-4" />Abandon contract</Button>
+      {canAbandon ? <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={() => setConfirmAbandon(true)}><X className="h-4 w-4" />Abandon contract</Button> : <p className="max-w-[16rem] text-xs text-muted-foreground">Only the airline owner can abandon this contract. You can continue the leg.</p>}
     </div>
     {quote?.tank && <><ContinuationFuelNotice persistent={quote.tank.persistent} ready={false} /><FuelTankPanel tank={quote.tank} value={target ?? quote.tank.target_fuel_gal} onChange={setTarget} market={quote.fuel_market} {...(quote.weight_budget?.fuel_kg_per_gal ? { kgPerLitre: quote.weight_budget.fuel_kg_per_gal / 3.785411784 } : {})} {...(quote.weight_budget ? { reserveGal: quote.weight_budget.reserve_fuel_gal } : {})} /></>}
     {quote?.weight_budget && <WeightBalancePanel budget={quote.weight_budget} passengers={quote.passengers} cargoKg={quote.cargo_kg ?? 0} canAutoLoad={false} onAutoLoad={() => {}} />}

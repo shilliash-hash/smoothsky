@@ -1,8 +1,8 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Ban, Inbox, Users } from "lucide-react";
+import { Ban, Inbox, ShieldAlert, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { GRADE_META, formatVs, gradeShares } from "@/lib/career";
 import {
@@ -21,9 +22,11 @@ import {
   getCompanyApplications,
   getCompanyPilots,
   liftPilotBan,
+  markPilotAlertsSeen,
+  setPilotInfluence,
 } from "@/lib/pilot.functions";
 import { RECRUITMENT_TEXT_MAX } from "@/lib/recruitment-rules";
-import { butterSmoothPct, type ApplicationRow, type CompanyPilot } from "@/lib/recruitment";
+import { butterSmoothPct, trailTotal, type ApplicationRow, type CompanyPilot, type PilotTrail } from "@/lib/recruitment";
 
 /**
  * CR-58 (docs/sql/0143) owner panel on /profile: pending applications (keyset, 20 per page), the candidate's career card
@@ -33,13 +36,26 @@ const OWNER_STALE = 5 * 60_000;
 const fmtDate = (v: string | null | undefined) =>
   v ? new Date(v).toISOString().slice(0, 10) : "—";
 
-export function PilotApplicationsPanel({ pending }: { pending: number }) {
+/** CR-76: "no cancels" is silent; anything else is a red one-liner so the owner sees it before enabling influence. */
+function TrailNote({ trail }: { trail?: PilotTrail | null | undefined }) {
+  if (!trail || trailTotal(trail) === 0) return null;
+  return (
+    <span className="readout ml-2 inline-flex items-center gap-1 text-xs text-destructive" title="Deliberate cancels, abandoned diverts and invalidated flights across all airlines">
+      <ShieldAlert className="h-3 w-3" />
+      {trail.cancel_airborne} cancelled · {trail.abandon} abandoned · {trail.invalidated} invalid ({trail.days} d)
+    </span>
+  );
+}
+
+export function PilotApplicationsPanel({ pending, alerts = 0 }: { pending: number; alerts?: number }) {
   const qc = useQueryClient();
   const loadApps = useServerFn(getCompanyApplications);
   const loadPilots = useServerFn(getCompanyPilots);
   const decide = useServerFn(decideApplication);
   const dismiss = useServerFn(dismissPilot);
   const lift = useServerFn(liftPilotBan);
+  const setInfluence = useServerFn(setPilotInfluence);
+  const markSeen = useServerFn(markPilotAlertsSeen);
   const [card, setCard] = useState<{ pilotId: string; callsign: string | null } | null>(null);
   const [reply, setReply] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -63,6 +79,11 @@ export function PilotApplicationsPanel({ pending }: { pending: number }) {
     refetchInterval: false,
   });
   const rows = apps.data?.pages.flatMap((p) => p.items) ?? [];
+  // CR-76: opening the panel clears the "influence switched off automatically" dot (one write, only when there is something to clear).
+  useEffect(() => {
+    if (alerts > 0) markSeen().then(() => qc.invalidateQueries({ queryKey: ["company"] })).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alerts]);
 
   const refresh = () =>
     Promise.all([
@@ -142,6 +163,7 @@ export function PilotApplicationsPanel({ pending }: { pending: number }) {
                         dismissed before
                       </span>
                     )}
+                    <TrailNote trail={a.trail} />
                     <div className="readout text-xs text-muted-foreground">
                       {Number(a.hours).toFixed(1)} h · {a.flights} flights ·{" "}
                       {bs === null ? "no ACARS grades" : `${bs}% Butter/Smooth`} · {a.hard} hard ·
@@ -215,19 +237,36 @@ export function PilotApplicationsPanel({ pending }: { pending: number }) {
                   {p.callsign ?? "Pilot"}
                 </button>
                 <span className="readout ml-2 text-xs">{p.mode}</span>
+                <TrailNote trail={p.trail} />
                 <div className="readout text-xs text-muted-foreground">
                   since {fmtDate(p.since)} · {p.flights_with_us} flights with us · {p.hard_with_us}{" "}
                   hard
                 </div>
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy !== null}
-                onClick={() => setFire(p)}
-              >
-                Dismiss
-              </Button>
+              <div className="flex items-center gap-2">
+                <label className="readout flex items-center gap-2 text-xs" title="When on, this pilot's flights raise or lower your airline rating. Applies from the next flight they dispatch. Switches off by itself after a deliberate cancel.">
+                  Counts for reputation
+                  <Switch
+                    checked={p.influence === true}
+                    disabled={busy !== null}
+                    onCheckedChange={(on) =>
+                      act(
+                        `inf-${p.pilot_id}`,
+                        () => setInfluence({ data: { pilotId: p.pilot_id, on } }),
+                        `${p.callsign ?? "Pilot"}: reputation influence ${on ? "on" : "off"}`,
+                      )
+                    }
+                  />
+                </label>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy !== null}
+                  onClick={() => setFire(p)}
+                >
+                  Dismiss
+                </Button>
+              </div>
             </li>
           ))}
         </ul>
@@ -269,8 +308,11 @@ export function PilotApplicationsPanel({ pending }: { pending: number }) {
           </>
         )}
         <p className="mt-3 text-[11px] text-muted-foreground">
-          Dismissal stops new reservations and dispatches at once. Flights already under way finish
-          on their frozen terms.
+          New pilots do not affect your airline rating until you switch them on. Their flights still
+          pay out normally. A pilot is switched off automatically after a deliberate cancel or an
+          abandoned divert, and a pilot can fly only one airline flight at a time. Dismissal stops
+          new reservations and dispatches at once and cancels flights not yet started; flights
+          already under way finish on their frozen terms and no longer move your rating.
         </p>
       </section>
 
@@ -405,6 +447,11 @@ function CareerDialog({
         {q.error && (
           <p role="alert" className="text-sm text-destructive">
             {q.error instanceof Error ? q.error.message : "Career unavailable"}
+          </p>
+        )}
+        {first?.trail && trailTotal(first.trail) > 0 && (
+          <p role="status" className="readout text-xs text-destructive">
+            <TrailNote trail={first.trail} />
           </p>
         )}
         {s && (

@@ -65,7 +65,13 @@ export type ApplicationRow = {
   butter_smooth: number;
   hard: number;
   previously_dismissed: boolean;
+  trail?: PilotTrail;
 };
+/** CR-76: deliberate cancels / abandons / invalidations of a pilot in the last 30 days, across airlines. */
+export type PilotTrail = { days: number; cancel_airborne: number; abandon: number; invalidated: number };
+export const trailTotal = (t?: PilotTrail | null): number =>
+  t ? Number(t.cancel_airborne ?? 0) + Number(t.abandon ?? 0) + Number(t.invalidated ?? 0) : 0;
+
 export type Cursor = { ts: string; id: string } | null;
 export type CompanyApplicationsPage = { items: ApplicationRow[]; next: Cursor };
 
@@ -89,6 +95,7 @@ export type ApplicantCard = {
   home_icao: string | null;
   type_ratings: number[];
   since: string;
+  trail?: PilotTrail | null;
   summary: null | {
     flights: number;
     acars_flights: number;
@@ -102,7 +109,7 @@ export type ApplicantCard = {
   history_with_us:
     | null
     | {
-        event: "JOINED" | "LEFT" | "DISMISSED" | "BAN_LIFTED" | "GRANDFATHERED";
+        event: "JOINED" | "LEFT" | "DISMISSED" | "BAN_LIFTED" | "GRANDFATHERED" | "INFLUENCE_ON" | "INFLUENCE_OFF";
         mode: PilotContractMode | null;
         at: string;
       }[];
@@ -117,6 +124,9 @@ export type CompanyPilot = {
   since: string | null;
   flights_with_us: number;
   hard_with_us: number;
+  /** CR-76: does this pilot's flying count towards the airline's reputation (owner opt-in, default off). */
+  influence?: boolean;
+  trail?: PilotTrail;
 };
 export type CompanyPilots = {
   pilots: CompanyPilot[];
@@ -166,12 +176,18 @@ export function applyState(
   return "can_apply";
 }
 
-/** Total for the red dot next to Profile: pilot decisions not yet seen + applications waiting for the owner. */
+/**
+ * Total for the red dot next to Profile: pilot decisions not yet seen + applications waiting for the owner
+ * + (CR-76) pilots whose reputation influence was switched off automatically after a deliberate cancel.
+ */
 export function recruitmentDot(
   pilotUnseen: number | null | undefined,
   ownerPending: number | null | undefined,
+  pilotAlerts?: number | null,
 ): number {
-  const a = Number(pilotUnseen ?? 0),
-    b = Number(ownerPending ?? 0);
-  return (Number.isFinite(a) ? Math.max(a, 0) : 0) + (Number.isFinite(b) ? Math.max(b, 0) : 0);
+  const n = (v: number | null | undefined) => {
+    const x = Number(v ?? 0);
+    return Number.isFinite(x) ? Math.max(x, 0) : 0;
+  };
+  return n(pilotUnseen) + n(ownerPending) + n(pilotAlerts);
 }

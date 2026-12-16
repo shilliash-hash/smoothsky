@@ -317,3 +317,21 @@ export const getMyPilotCareer = createServerFn({ method: "GET" })
     if (error) throw new Error(error.message);
     return (data ?? null) as import("./career").PilotCareer | null;
   });
+
+/** CR-76 (docs/sql/0168): owner switches a pilot's influence on the airline reputation on/off (default off). */
+export const setPilotInfluence = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ pilotId: uuid, on: z.boolean() }))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.rpc("set_pilot_influence", { p_pilot: data.pilotId, p_on: data.on });
+    if (error) throw new Error(error.message);
+    return true;
+  });
+
+export const markPilotAlertsSeen = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { error } = await context.supabase.rpc("mark_pilot_alerts_seen");
+    if (error) throw new Error(error.message);
+    return true;
+  });

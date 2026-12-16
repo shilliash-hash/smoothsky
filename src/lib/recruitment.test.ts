@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyState, butterSmoothPct, recruitmentDot } from "./recruitment";
+import { applyState, butterSmoothPct, recruitmentDot, trailTotal } from "./recruitment";
 import { hiringSchema, recruitmentTextSchema } from "./recruitment-rules";
 
 describe("CR-58 recruitment helpers", () => {
@@ -31,5 +31,18 @@ describe("CR-58 recruitment helpers", () => {
     );
     expect(hiringSchema.safeParse({ mode: "wide", roster: 40, freelance: 25 }).success).toBe(false);
     expect(recruitmentTextSchema.safeParse("x".repeat(281)).success).toBe(false);
+  });
+});
+
+describe("CR-76 pilot influence helpers", () => {
+  it("adds the automatic-off alerts to the profile dot", () => {
+    expect(recruitmentDot(1, 2, 3)).toBe(6);
+    expect(recruitmentDot(0, 0)).toBe(0);
+    expect(recruitmentDot(null, undefined, -4)).toBe(0);
+  });
+  it("sums deliberate cancels from the pilot trail", () => {
+    expect(trailTotal(undefined)).toBe(0);
+    expect(trailTotal(null)).toBe(0);
+    expect(trailTotal({ days: 30, cancel_airborne: 2, abandon: 1, invalidated: 0 })).toBe(3);
   });
 });

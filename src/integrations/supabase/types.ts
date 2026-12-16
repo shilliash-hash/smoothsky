@@ -352,6 +352,7 @@ export type Database = {
           next_dividend_at: string
           next_flight_sequence: number
           prev_week_rank: number | null
+          pilot_alerts: number
           recruit_pending: number
           roster_commission_pct: number
           stake_offer_pct: number
@@ -377,6 +378,7 @@ export type Database = {
           next_dividend_at?: string
           next_flight_sequence?: number
           prev_week_rank?: number | null
+          pilot_alerts?: number
           recruit_pending?: number
           roster_commission_pct?: number
           stake_offer_pct?: number
@@ -401,6 +403,7 @@ export type Database = {
           next_dividend_at?: string
           next_flight_sequence?: number
           prev_week_rank?: number | null
+          pilot_alerts?: number
           recruit_pending?: number
           roster_commission_pct?: number
           stake_offer_pct?: number
@@ -2097,7 +2100,9 @@ export type Database = {
       }
       leave_freelance: { Args: { p_company: string }; Returns: undefined }
       lift_pilot_ban: { Args: { p_pilot: string }; Returns: undefined }
+      mark_pilot_alerts_seen: { Args: Record<PropertyKey, never>; Returns: undefined }
       mark_recruitment_seen: { Args: Record<PropertyKey, never>; Returns: undefined }
+      set_pilot_influence: { Args: { p_pilot: string; p_on: boolean }; Returns: undefined }
       set_company_recruitment: {
         Args: { p_freelance: number; p_mode: string; p_roster: number }
         Returns: undefined

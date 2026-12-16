@@ -20,7 +20,7 @@ export function AppShell({
   company: suppliedCompany,
 }: {
   children: ReactNode;
-  company?: { icao_code: string; name: string; is_supporter?: boolean; recruit_pending?: number | null } | null;
+  company?: { icao_code: string; name: string; is_supporter?: boolean; recruit_pending?: number | null; pilot_alerts?: number | null } | null;
 }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -34,7 +34,7 @@ export function AppShell({
   useEffect(() => { setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(t); }, []);
   const online = acarsOnline(pilot?.lastSeen, now);
   // CR-58: columns already loaded by these two queries; no extra request and no polling.
-  const dot = recruitmentDot(pilot?.recruitUnseen, (company as { recruit_pending?: number | null } | null | undefined)?.recruit_pending);
+  const dot = recruitmentDot(pilot?.recruitUnseen, company?.recruit_pending, company?.pilot_alerts);
   async function signOut() {
     await qc.cancelQueries();
     qc.clear();

@@ -50,7 +50,7 @@ const MANUAL: ChapterDef[] = [
         <>ACARS checks that your fuel burn, position and landing are physically plausible. Flying honestly is always the fastest way up.</>,
         <>Weather or runway trouble? You can divert, and continue from the alternate later without losing the flight.</>,
         <>Your <K>Pilot career</K> card in <L to="/profile">/profile</L> keeps your block hours, countries, best landing and touchdown grades across every airline you fly for. Touchdown records count ACARS flights only.</>,
-        <>Prefer to fly for others? A pilot-only career lets you apply to an airline (Roster or Freelance) from your <L to="/profile">Profile</L>; once the owner accepts, fly its aircraft in <L to="/crew">Crew ops</L>.</>,
+        <>Prefer to fly for others? A pilot-only career lets you apply to an airline (Roster or Freelance) from your <L to="/profile">Profile</L>; once the owner accepts, fly its aircraft in <L to="/crew">Crew ops</L>. You can hold one airline flight at a time, your flights move the airline's reputation only after the owner switches you on, and only the owner can abandon a diverted contract.</>,
       ] },
       { heading: "Pausing a flight", steps: [
         { title: "Need a break? Press Pause flight", body: <>In the ACARS client press <K>Pause flight</K>. It pauses the simulator and starts a countdown from <K>90:00</K>: that is all the pause time one flight gets, however many times you pause. The web app shows <K>ACARS · PAUSED</K> while it runs. Fuel is frozen at the moment you pause and the client shows it, so you can check it afterwards.</> },

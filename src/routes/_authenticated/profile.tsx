@@ -158,7 +158,7 @@ function Profile() {
       <p className="mt-3 text-xs text-muted-foreground">{HIRING_MODE_META[h.mode].hint}</p>
       <Button className="mt-4" onClick={() => run(() => saveHiring({ data: h }), "Recruitment settings saved")}>Save recruitment</Button>
     </div>}
-    {role === "ENTREPRENEUR" && company && <PilotApplicationsPanel pending={Number((company as { recruit_pending?: number }).recruit_pending ?? 0)} />}
+    {role === "ENTREPRENEUR" && company && <PilotApplicationsPanel pending={Number((company as { recruit_pending?: number }).recruit_pending ?? 0)} alerts={Number((company as { pilot_alerts?: number }).pilot_alerts ?? 0)} />}
 
     {role === "PILOT_ONLY" && c && <PilotRecruitment career={c} hiring={hiring} onChanged={async () => { await Promise.all([refetch(), qc.invalidateQueries({ queryKey: ["hiring"] }), qc.invalidateQueries({ queryKey: ["pilot-ops"] })]); }} />}
 
