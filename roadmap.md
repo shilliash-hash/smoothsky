@@ -641,8 +641,8 @@
 - [x] `docs/sql/0158_cr67b_beta_admin.sql` (manual, replayable; requires 0157 and `is_admin()`): `admin_beta_list` (keyset on created_at, email; counters), `admin_beta_decide` (atomic upsert, `decided_by = auth.uid()`), `admin_beta_mark_invited`; all start with `is_admin()`; no policies on the tables.
 - [x] Frontend: Admin → "Beta access" (`AdminBetaAccess.tsx`, `beta-access.functions.ts`, `beta-access.ts`, `beta-mail.server.ts`): add an address, "Approve & send invite" (Resend, server side, secret `RESEND_API_KEY` on the Worker), Resend invite, Revoke; mounted on open, 50-row keyset pages, staleTime 60 s, no polling. The approval stands even if the e-mail fails.
 - [x] Local PostgreSQL 16: `t67b.py` (0157 + 0158 ×3 replay, permissions, keyset, hook allow/deny); `tsc --noEmit` clean; `beta-mail.test.ts`.
-- [ ] 0158 on PROD (before the frontend), set Worker secret `RESEND_API_KEY` (Resend key with "Sending access"), push the files.
-- [ ] Restore the link in the Supabase "Confirm sign up" template (done by Maciek) — the gate is now the hook, not the template.
+- [x] 0158 on PROD (before the frontend), set Worker secret `RESEND_API_KEY` (Resend key with "Sending access"), push the files.
+- [x] Restore the link in the Supabase "Confirm sign up" template (done by Maciek) — the gate is now the hook, not the template.
 - [ ] Search Console property `smoothsky.net` + sitemap; `UPDATE discord_feed_config SET value='"https://smoothsky.net"' WHERE key='site_url'`.
 - [ ] Later (optional): public "Request access" form (Turnstile + per-IP limit), `og:image`, public `/docs` for SEO, native Supabase Google provider behind the same hook.
 
@@ -670,7 +670,7 @@
 - [x] Frontend: Admin → "Airport T-tool" (`AdminAirportSize.tsx`, `admin-airport-size.ts`): ICAO → Load → T1-T7 → reason → Save. Read only on click, no polling. `scripts/import-airports.py` skips `size_locked` rows.
 - [x] Local PostgreSQL 16 (stub): 0160 ×2 and 0160b ×2 replay, KLGA 3→6 (pool 140→1660), CR-65 target and bar reset, rejects bad size / missing reason / unknown ICAO / non-admin.
 - [x] 0160 and 0160b on PROD, T-tool frontend pushed (CR69 -1- … -4-). SQL files added to `docs/sql/` with CR-69b.
-- [ ] Manual: VNLK (Lukla) to T2 in the T-tool.
+- [x] Manual: VNLK (Lukla) to T2 in the T-tool.
 
 ### CR-69b — T tuned from published passenger traffic (raise only)
 - [x] Data (files in the audit folder `zrodla/`): FAA CY2024 Commercial Service Enplanements ×2 (estimate of two-way traffic), Eurostat `avia_paoa` 2024 passengers carried; 909 airports matched to ICAO through OurAirports. PROD sizes read with Q10/Q11 (read only).
@@ -678,7 +678,7 @@
 - [x] `docs/sql/0165_cr69b_airport_traffic_tuning.sql` (manual, replayable; requires 0160): `airports.traffic_note`; 68 airports raised (26× T7 e.g. KCLT, LEBL, KSEA, KSFO, KEWR, KBOS, EIDW, KLGA; 3× T6 LMML, BIKF, LBSF; 23× T5; 16× T4), `size_locked = true`, logged in `airport_size_log`, CR-65 target recomputed and bar restarted. Skips rows already locked or no longer at the expected T.
 - [x] Frontend: Airport details → Passenger pool tile shows the note (`airport-traffic-note.ts`, read on open, staleTime 24 h, not in the radar projection); Guide → "Fuel and passenger supply" explains T and the 2024 basis. Cargo hubs (separate freighter class) deliberately left for later.
 - [x] Local PostgreSQL 16 (stub): 0165 ×2 replay (second run 0 rows), locked airport skipped, CR-65 bar reset; `tsc` clean apart from the existing `waitFor` test error.
-- [ ] Run 0165 on PROD, push the files, optionally `SELECT public.radar_snapshot_refresh(true);`.
+- [x] Run 0165 on PROD, push the files, optionally `SELECT public.radar_snapshot_refresh(true);`.
 
 
 ## CR-73 — Special missions on the existing flight card (Discord #flights-logbook)
@@ -686,7 +686,7 @@
 - [x] `docs/sql/0166_cr73_flight_card_mission_line.sql` (manual, replayable; requires 0144/0145 and the CR-50/CR-65 tables): helper `discord_feed_mission_line(flight)` (read-only, never throws, not executable by clients) + a one-line patch of `discord_feed_render` (anchor on the `Arrived at` line, marker `/*CR73:mission*/`, stops if the anchor is missing). Line: `★ Special mission · Medevac / AOG parts run / Charter / Relief / Crisis relief · <Local Ops title> · on time · 2h 10m before the deadline` or `delivered late`; relay: `★ Relay freight leg → <final airport>`; Airport Special Ops: `★ Airport Special Ops shipment → <airport> · delivered`. No SC amounts. Switch: `discord_feed_config.flight_mission_line` (default true). The Local Ops title is escaped like every other feed text.
 - [x] Replay note: 0144 and 0145 still hold the full old copy of `discord_feed_render`; after replaying either of them run 0166 once more (idempotent).
 - [x] Local PostgreSQL 16 (stub, migrations to 0155 + 0144/0145/0146/0148): 0166 ×3 + replay of 0145 then 0166 again; `tests_local/t73.sql` — plain flight unchanged, Medevac on time with spare, AOG late, relay leg, Airport Special Ops, markdown/mention neutralised, non-completed mission hidden, switch off, helper not executable by clients, no new outbox kinds. No frontend change, no new queries.
-- [ ] Run 0166 on PROD (SQL Editor), then check the next flight card of a mission in #flights-logbook. Optional later: the same line on AIRLINE_DEBUT / LANDING_RECORD cards, or a "special missions completed" count in the 09Z/21Z digest.
+- [x] Run 0166 on PROD (SQL Editor), then check the next flight card of a mission in #flights-logbook. Optional later: the same line on AIRLINE_DEBUT / LANDING_RECORD cards, or a "special missions completed" count in the 09Z/21Z digest.
 
 ## CR-74 — Dashboard Home base panel (T, level, daily cap, 2 Satellite FBOs)
 - [x] Decisions (Maciek, 2026-12-15; report `audits/home-base-panel-2026-12-15`): full version (airport class T chip, level as split-flap `L2`, development bar, "Your airline today x / 20 %", both Satellite FBO slots with the same data, free slot with "Open a Satellite FBO →"); section name "Satellite FBOs"; a Refresh button on the card instead of opening the radar.
@@ -694,13 +694,13 @@
 - [x] Egress: +1 RPC (~0.4 KB) on the Dashboard, `staleTime` 30 min, no polling, no focus/reconnect refetch; invalidated only with `dashboardRefreshKeys` (own landing); the Refresh button has a 30 s cooldown. T, ICAO and the satellite list come from caches the Dashboard already holds. A cached "today" from yesterday is shown as 0 after 00:00 UTC (no timer).
 - [x] Frontend: `HomeBasePanel.tsx` (new), `dashboard.tsx`, `airport-development.ts` (`myBasesDevQuery`, `myBaseToday`, `untilUtcMidnight`), `dashboard-operations.ts`, `guide.tsx`; works before 0167 (panel shows ICAO + T only) and with `airport_dev_enabled` off (no bars).
 - [x] Local PostgreSQL 16 (stub): 0167 ×2 replay; owner A sees home + 1 open FBO (closed FBO skipped), voided / yesterday / other-level / other-owner facts not counted, foreign company -> 42501, anon -> 28000, no state -> L1 / 0 %, cap and enabled follow economy_config. `tsc --noEmit` clean; vitest `airport-development` + `dashboard-operations` 17/17.
-- [ ] 0167 on PROD (before the frontend), push the files, open the Dashboard.
+- [x] 0167 on PROD (before the frontend), push the files, open the Dashboard.
 
 ## CR-75 — Balanced Dashboard row (Airline card, roll-up chart) + top bar
 - [x] Decisions (Maciek, 2026-12-15; report `audits/dashboard-balance-2026-12-15`): left card = airline name + ICAO as split-flap + "Airline profile & dossier →" button, Balance & liquidity ("Obligations covered ~N weeks", not "Runway"), Airline reputation with component bars (moved from the page heading); lower half of the middle card = weekly roll-up (4 blocks of 7 days ending today) with a Net / Revenue-Costs / Cumulative switch; top bar: "Pilot's Guide" with text, profile chip says "Pilot profile" (it was the airline ICAO, which opens the PILOT profile).
 - [x] Zero requests, zero SQL: everything is derived from `companyResultsQuery` (30 daily rows), `bases.health` and `companyReputationQuery`, all already cached by the Dashboard. "Net" is the operating result (lease deposits and aircraft purchases are assets and never appear in it). Obligations covered = balance / committed per week (leases, FBOs only; the tooltip says so; the bar turns amber under 4 weeks).
 - [x] Frontend: `AirlinePanel.tsx` (new), `CompanyResults.tsx` (roll-up half, flex fills the card height of the Home base card), `dashboard-rollup.ts` (+ test), `dashboard.tsx` (heading "Operations Center", reputation badge and dossier button removed from it, restructure button kept in the Airline card), `AppShell.tsx`.
 - [x] `tsc --noEmit` clean, `vite build` OK, vitest 989/990 (the failing `dynamic-freight-sql` test and the empty `route-saturation-sql` file also fail on `main` before this change), `dashboard-rollup.test.ts` 5/5.
-- [ ] Push the files; check the Dashboard at desktop and < 1024 px (cards stack, heights equalise from `lg`).
-- [ ] Later (optional): pilot callsign in the top-bar chip (needs it in the already loaded profile row); reputation trend arrow (needs `company_reputation_events`).
+- [x] Push the files; check the Dashboard at desktop and < 1024 px (cards stack, heights equalise from `lg`).
+- [x] Later (optional): pilot callsign in the top-bar chip (needs it in the already loaded profile row); reputation trend arrow (needs `company_reputation_events`).
 
