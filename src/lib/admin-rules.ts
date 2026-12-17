@@ -194,6 +194,22 @@ export const airportDevFields: Record<string, { label: string; min: number; max:
   airport_dev_ops_cooldown_step_days: { label: "Special Ops: cooldown shorter per level (days)", min: 0, max: 30, step: 1, integer: true },
   airport_dev_ops_cooldown_min_days: { label: "Special Ops: shortest cooldown (days)", min: 1, max: 60, step: 1, integer: true },
 };
+// CR-45 (docs/sql/0173): ranges for the commercial FBO settings (tier arrays = T1 / T2 / T3).
+export const fboCommercialTierFields: Record<string, { min: number; max: number; integer?: boolean }> = {
+  fbo_commercial_setup: { min: 0, max: 5_000_000 },
+  fbo_commercial_upkeep: { min: 0, max: 500_000 },
+  fbo_commercial_rate: { min: 0, max: 0.5 },
+  fbo_commercial_fuel_rate: { min: 0, max: 0.5 },
+  fbo_commercial_weight: { min: 0, max: 10 },
+  fbo_commercial_weekly_cap: { min: 0, max: 5_000_000 },
+  fbo_commercial_min_airport_level: { min: 1, max: 10, integer: true },
+};
+export const fboCommercialNumberFields: Record<string, { min: number; max: number }> = {
+  fbo_commercial_min_nm: { min: 0, max: 500 },
+  fbo_commercial_hold_hours: { min: 0, max: 168 },
+  fbo_commercial_tier_cooldown_days: { min: 0, max: 60 },
+  fbo_commercial_max_hosts: { min: 1, max: 10 },
+};
 export const isAirportDevKey = (key: string) => key in airportDevFields || key in airportDevSwitches;
 export const crisisImpactKinds = ["VOLCANO", "EARTHQUAKE", "STORM", "WILDFIRE", "FLOOD"] as const;
 const tierTriple = (max: number) => z.array(z.number().finite().min(0).max(max)).length(3);
@@ -270,6 +286,15 @@ export function validateEconomyValue(key: string, value: unknown) {
       .refine((values) => key !== "charter_by_tier" || (values[4] === values[5] && values[5] === values[6]), "Tiers 5–7 must share the same charter surcharge")
       .parse(value);
   }
+  // CR-45 (docs/sql/0173): commercial FBO settings. Arrays hold tier 1, 2, 3; the SQL readers clamp too (shares never above 50 %).
+  if (key === "fbo_commercial_enabled") return z.boolean().parse(value);
+  const fboTier = fboCommercialTierFields[key];
+  if (fboTier) {
+    const item = z.number().finite().min(fboTier.min).max(fboTier.max);
+    return z.array(fboTier.integer ? item.int() : item).length(3).parse(value);
+  }
+  const fboNumber = fboCommercialNumberFields[key];
+  if (fboNumber) return z.number().int().min(fboNumber.min).max(fboNumber.max).parse(value);
   const number = z.number().finite().nonnegative().parse(value);
   if (
     [
