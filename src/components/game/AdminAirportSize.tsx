@@ -5,12 +5,13 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { airportDevAdminKey } from "@/lib/airport-development";
-import { fetchAirportSize, saveAirportSize, type AirportSizeInfo } from "@/lib/admin-airport-size";
+import { barRecountText, fetchAirportSize, recountAirportBar, saveAirportSize, type AirportSizeInfo, type BarRecount } from "@/lib/admin-airport-size";
 
 /**
  * CR-69: Admin → Airport T-tool. Type an ICAO, see the current T and pools, pick the new T, give a reason, save.
  * Mounted only while the tab is open. Nothing is read until "Load"; no polling, no cache.
- * The server resets the CR-65 bar target of that airport (level stays, bar restarts) and locks the size against re-imports.
+ * The server recomputes the CR-65 bar target from the new pools and RECOUNTS the bar from its counted flights (CR-79, level stays),
+ * and locks the size against re-imports. "Preview bar recount" writes nothing; "Recount bar" applies the same recount.
  */
 const SIZES = [1, 2, 3, 4, 5, 6, 7] as const;
 const kg = (v: number) => (v >= 1000 ? `${Math.round(v / 100) / 10} t` : `${v} kg`);
@@ -22,6 +23,8 @@ export function AdminAirportSize() {
   const [next, setNext] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [bar, setBar] = useState<BarRecount | null>(null);
+  const [preview, setPreview] = useState<BarRecount | null>(null);
 
   async function load() {
     const code = icao.trim().toUpperCase();
@@ -29,7 +32,7 @@ export function AdminAirportSize() {
     setBusy(true);
     try {
       const r = await fetchAirportSize(code);
-      setInfo(r); setNext(r.size); setReason("");
+      setInfo(r); setNext(r.size); setReason(""); setBar(null); setPreview(null);
     } catch (e) { setInfo(null); toast.error(e instanceof Error ? e.message : "Read failed"); } finally { setBusy(false); }
   }
 
@@ -39,8 +42,9 @@ export function AdminAirportSize() {
     if (!info || next == null || !canSave) return;
     setBusy(true);
     try {
-      await saveAirportSize(info.icao, next, reason.trim());
+      const res = await saveAirportSize(info.icao, next, reason.trim());
       toast.success(`${info.icao}: T${info.size} → T${next}`);
+      setBar(res.bar ?? null); setPreview(null);
       await qc.invalidateQueries({ queryKey: airportDevAdminKey });
       await qc.invalidateQueries({ queryKey: ["airport-dev"] });
       const r = await fetchAirportSize(info.icao);
@@ -48,9 +52,23 @@ export function AdminAirportSize() {
     } catch (e) { toast.error(e instanceof Error ? e.message : "Save failed"); } finally { setBusy(false); }
   }
 
+  async function recount(apply: boolean) {
+    if (!info || busy) return;
+    setBusy(true);
+    try {
+      const r = await recountAirportBar(info.icao, apply);
+      if (apply) {
+        setBar(r); setPreview(null);
+        toast.success(`${info.icao}: ${barRecountText(r)}`);
+        await qc.invalidateQueries({ queryKey: airportDevAdminKey });
+        await qc.invalidateQueries({ queryKey: ["airport-dev"] });
+      } else setPreview(r);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Recount failed"); } finally { setBusy(false); }
+  }
+
   return <section>
     <h2 className="border-b border-border pb-3 text-xl font-semibold">Airport T-tool</h2>
-    <p className="mt-2 text-sm text-muted-foreground">Fix an airport's T level (1–7). Passenger, cargo and freighter pools follow the new T immediately; the development bar of that airport restarts at its current level. Settled flights, quotes and accepted missions are not changed. The airport is then protected from automatic re-imports.</p>
+    <p className="mt-2 text-sm text-muted-foreground">Fix an airport's T level (1–7). Passenger, cargo and freighter pools follow the new T immediately; the development bar of that airport is recounted from the flights already counted at its current level, measured against the new pools (the level never drops). Settled flights, quotes and accepted missions are not changed. The airport is then protected from automatic re-imports.</p>
     <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); void load(); }}>
       <label className="text-sm">ICAO<Input aria-label="ICAO" className="readout mt-1 w-32 uppercase" maxLength={4} value={icao} onChange={e => setIcao(e.target.value)} placeholder="KLGA" /></label>
       <Button type="submit" variant="outline" disabled={busy || icao.trim().length < 3}>{busy && !info && <Loader2 className="animate-spin" />}Load</Button>
@@ -64,6 +82,16 @@ export function AdminAirportSize() {
       </div>
       <label className="mt-4 block text-sm">Reason (logged)<Input aria-label="Reason" className="mt-2" value={reason} maxLength={300} onChange={e => setReason(e.target.value)} placeholder="e.g. player report: ~30 M passengers a year" /></label>
       <div className="mt-4 flex justify-end"><Button disabled={!canSave} onClick={() => void save()}>{busy && <Loader2 className="animate-spin" />}{changed ? `Save T${info.size} → T${next}` : "Save"}</Button></div>
+      <div className="mt-5 border-t border-border pt-4">
+        <p className="text-sm font-semibold">Development bar</p>
+        <p className="mt-1 text-xs text-muted-foreground">Recount the current level from its counted flights against the current T. Preview writes nothing.</p>
+        {bar && <p className="readout mt-2 text-xs">Saved: {barRecountText(bar)}</p>}
+        {preview && <p className="readout mt-2 text-xs">Preview: {barRecountText(preview)}</p>}
+        <div className="mt-3 flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="outline" disabled={busy} onClick={() => void recount(false)}>Preview bar recount</Button>
+          <Button type="button" disabled={busy || !preview || !!preview.skipped || preview.from_pct === preview.to_pct} onClick={() => void recount(true)}>Recount bar</Button>
+        </div>
+      </div>
     </div>}
   </section>;
 }
