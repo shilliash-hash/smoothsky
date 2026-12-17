@@ -717,7 +717,7 @@
 - [x] Finding (PROD config 2026-12-16, audit `audits/cargo-transit-2026-12-16`): PAX keeps 40–60 % of arrivals in the destination pool (`dissolve_min/max` 0.4/0.6, `transit_cap` 1.5); belly cargo and the freighter terminal had no equivalent (landing added nothing, only the CR-04 feeder credit changed a multiplier) and belly refill was 0.001/h (~42 days).
 - [x] Decisions (Maciek, 2026-12-17): belly keep 30–50 % (not 40–60 %), belly refill 0.005/h, freighter terminal gets a small transit (15–30 %, own ceiling 60 %) so a heavy does not leave a T5/T6 terminal empty; all values `economy_config` sliders.
 - [x] `docs/sql/0169_cr77_cargo_transit.sql` (manual, replayable; requires 0027, 0115; anchor `/*CR77:transit*/` after the PAX pool line in `settle_flight`): `cargo_transit_credit(flight)` (service_role only; deterministic per-flight share from the flight id hash, never raises a pool above the ceiling, never lowers one above it; skips missions, relay/Special Ops, ferry, zero cargo; WEB_MANUAL × `cargo_transit_web_factor`; lock order PAX pool → cargo pool); 8 keys with CHECK `cargo_transit_config_bounds`; `cargo_refill_per_hour` 0.001 → 0.005. Switch off instantly with `cargo_transit_enabled = 0`. Frozen quotes and settled flights untouched.
-- [ ] 0169 on PROD (post-check in the file footer), then push `admin-rules.ts` + `guide.tsx`.
+- [x] 0169 on PROD (post-check in the file footer), then push `admin-rules.ts` + `guide.tsx`.
 - [ ] Follow-up (not in 0169): PIREP-review CLAWBACK (0146) does not take back PAX transit or CR-77 cargo credit; known belly double return in `acars_invalidate` + `release_cancelled_mission` (CR-43 report note) to be verified with `PROD_readonly_Q1.sql` Q3.
 
 
@@ -728,4 +728,4 @@
 - [x] `docs/sql/0171b_cr79_airport_dev_backfill.sql`: recount of every airport that appears in `airport_size_log` (0160b, 0165, T-tool). Dry-run query in the file header (READ ONLY transaction). Second run changes nothing.
 - [x] Frontend: T-tool shows the recount result after Save, plus "Preview bar recount" (writes nothing) and "Recount bar"; read on click only, no polling, no cache. `admin-airport-size.ts`, `AdminAirportSize.tsx`.
 - [x] Local PostgreSQL 16 (stub): 22/22 (dry run writes nothing, KLGA T3 -> T7 recount, cap replay, frozen window, stint cut by ADMIN_SET, voided untouched, max level skipped, backfill + replay 0 changes, replay of 0171, non-admin 42501, grants); `tsc --noEmit` clean.
-- [ ] 0171 on PROD, dry run of 0171b, then 0171b, then push the files.
+- [x] 0171 on PROD, dry run of 0171b, then 0171b, then push the files.
