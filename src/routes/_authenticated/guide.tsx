@@ -71,6 +71,7 @@ const MANUAL: ChapterDef[] = [
       { heading: "When leasing makes sense", points: [
         <>Low barrier to entry: a deposit and weekly rent instead of the full purchase price.</>,
         <>Ideal for trying a new type or region before committing your savings.</>,
+        <>Spot Rental (one flight): the rental fee is <strong>non-refundable</strong>. A cancelled, auto-cancelled or abandoned flight, including after a simulator crash you could not resume within 20 minutes, loses the fee; only the deposit comes back. Rent a big aircraft only for a flight you can finish in one session.</>,
         <>The number of active lease contracts is limited, so leasing alone will not grow a large fleet.</>,
         <>Rent runs whether you fly or not. An idle leased aircraft is a pure cost; return it or terminate early when it stops earning.</>,
         <>Lessors charge an insurance fee on every leased flight. It is shown in your Dispatch quote.</>,

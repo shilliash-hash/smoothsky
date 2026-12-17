@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
-import { Building2, LoaderCircle, MapPin, Radio, ShieldAlert } from 'lucide-react';
+import { Building2, LoaderCircle, MapPin, Radio, ShieldAlert, TriangleAlert } from 'lucide-react';
+import { Checkbox } from '@/components/ui/checkbox';
 import { getSpotDeliveryOptions, type SpotDeliveryOption } from '@/lib/fleet.functions';
 import { InfoHint } from './InfoHint';
 import { Button } from '@/components/ui/button';
@@ -26,6 +27,8 @@ export function AcquisitionConfirmation({ mode, aircraft, rentalMultiplier, depo
   const due = mode === 'rent' ? rental.total : baseDue;
   const deliveryAt = mode === 'rent' && delivery ? delivery.icao : home;
   const shownBlock = block ?? (mode === 'rent' && balance < due ? 'Insufficient funds' : null);
+  const [feeAck, setFeeAck] = useState(false);
+  const needsAck = mode === 'rent' && !feeAck;
   const rows: [string, string][] = [
     ['Delivery airport', deliveryAt], ['Agreement', mode === 'lease' ? `Weekly Lease · ${weeks} weeks` : mode === 'rent' ? 'Spot Rental · 1 flight' : 'Outright Purchase'],
     ...(mode === 'lease' ? [['Weekly rate', `${formatCr(leaseRate)}${leaseTermDiscount(weeks) > 0 ? ` (−${Math.round(leaseTermDiscount(weeks) * 100)}% term discount)` : ''}`], ['Contract total (excl. deposit)', formatCr(leaseRate * weeks)]] as [string, string][] : []),
@@ -39,11 +42,31 @@ export function AcquisitionConfirmation({ mode, aircraft, rentalMultiplier, depo
     <dl className="readout space-y-3 border-y border-border py-4 text-sm">{rows.map(([label, value]) => <div key={label} className="flex justify-between gap-4"><dt className="text-muted-foreground">{label}</dt><dd className="text-right">{value}</dd></div>)}</dl>
     <dl className="readout space-y-2"><div className="flex justify-between gap-4 font-semibold"><dt>{mode === 'rent' ? 'Total due now' : 'Due now'}</dt><dd className="text-primary">{formatCr(due)}</dd></div><div className="flex justify-between gap-4 text-sm"><dt className="text-muted-foreground">Estimated balance after</dt><dd className={balance < due ? 'text-destructive' : 'text-foreground'}>{formatCr(balance - due)}</dd></div></dl>
     {mode === 'lease' ? <p className="readout text-xs text-muted-foreground">Registration assigned automatically · {rule.prefix}{rule.suffix_pattern}</p> : <label className="text-sm">Registration (optional)<Input aria-label="Aircraft registration" disabled={busy} className="mt-2 readout" placeholder={`${rule.prefix}${'A'.repeat(rule.suffix_length)}`} value={registration} onChange={e => onRegistration(e.target.value.toUpperCase())} /><span className="mt-2 block text-xs text-muted-foreground">{rule.prefix}{rule.suffix_pattern} · Leave empty for automatic assignment.</span></label>}
-    <p className="flex gap-2 border-l-2 border-amber bg-amber/10 p-3 text-sm text-amber"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />{mode === 'rent' ? 'Rental and positioning fees are non-refundable. The deposit returns when the aircraft is returned after settlement or pre-start cancellation / Recall; it stays locked during divert and continuation. Fuel burned is billed separately and may exceed the deposit.' : 'This decision is final. Once signed, upfront payments and lease commitments cannot be cancelled for a refund.'}</p>
+    {mode === 'rent'
+      ? <SpotFeeWarning fee={rental.base + rental.positioning} checked={feeAck} disabled={busy} onChange={setFeeAck} />
+      : <p className="flex gap-2 border-l-2 border-amber bg-amber/10 p-3 text-sm text-amber"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />This decision is final. Once signed, upfront payments and lease commitments cannot be cancelled for a refund.</p>}
     {shownBlock && <p role="alert" className="text-sm text-destructive">{shownBlock}</p>}
-    <div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy || shownBlock !== null || (mode === 'rent' && !!onDelivery && (!delivery || !delivery.runway_ok))} onClick={onConfirm}>{busy && <LoaderCircle className="h-4 w-4 animate-spin" />}{busy ? 'Signing…' : 'Confirm & Sign'}</Button></div>
+    <div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy || shownBlock !== null || needsAck || (mode === 'rent' && !!onDelivery && (!delivery || !delivery.runway_ok))} onClick={onConfirm}>{busy && <LoaderCircle className="h-4 w-4 animate-spin" />}{busy ? 'Signing…' : 'Confirm & Sign'}</Button></div>
   </DialogContent></Dialog>;
 }
+// Spot Rental: the rental + positioning fee is charged at signing and never comes back unless the flight is settled.
+// Wording mirrors the server paths: cancel_test_flight / Recall, CR-51 cancel_stale_flights, divert_action('abandon'),
+// apply_flight_maintenance (0090: hard > 600 fpm surcharge, severe > 900 fpm deposit forfeit).
+function SpotFeeWarning({ fee, checked, disabled, onChange }: { fee: number; checked: boolean; disabled: boolean; onChange: (v: boolean) => void }) {
+  return <section role="note" aria-label="Non-refundable rental fee" className="space-y-2 border-2 border-destructive bg-destructive/10 p-3 text-sm">
+    <p className="flex items-start gap-2 font-semibold text-destructive"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" /><span>The rental fee of <span className="underline decoration-2 underline-offset-2">{formatCr(fee)}</span> is <span className="underline decoration-2 underline-offset-2">non-refundable</span>. You lose it if the flight is not completed:</span></p>
+    <ul className="ml-6 list-disc space-y-1 text-foreground">
+      <li>you cancel or Recall the flight, before or after take-off;</li>
+      <li><strong>your simulator or ACARS crashes</strong> and you cannot resume the flight within 20 minutes of the last position (after that it can only be cancelled);</li>
+      <li>the flight is cancelled automatically: never started in time, or no ACARS position for 3 hours (also after landing without sending the PIREP);</li>
+      <li>you abandon the flight at a divert airport.</li>
+    </ul>
+    <p className="text-muted-foreground">The deposit is returned in all of these cases. It is kept only after a severe landing (over 900 fpm); a hard landing (over 600 fpm) adds a 25% surcharge. Fuel burned is billed separately.</p>
+    <p className="font-semibold text-destructive">Rent big aircraft only for a flight you can finish in one session.</p>
+    <label className="flex items-center gap-2 pt-1 font-medium"><Checkbox checked={checked} disabled={disabled} onCheckedChange={v => onChange(v === true)} aria-label="I understand the rental fee is non-refundable" />I understand the rental fee is non-refundable.</label>
+  </section>;
+}
+
 const zoneLabel = (o: SpotDeliveryOption) => o.zone === 'MAIN' ? 'Main Hub' : o.zone === 'SATELLITE' ? 'Satellite FBO' : `+${Math.round(o.fee_pct * 100)}% · ${Math.round(o.distance_nm)} NM from ${o.anchor_icao}`;
 
 function DeliveryPicker({ type, home, value, disabled, onChange }: { type: string; home: string; value: SpotDeliveryOption | null; disabled: boolean; onChange: (v: SpotDeliveryOption) => void }) {
