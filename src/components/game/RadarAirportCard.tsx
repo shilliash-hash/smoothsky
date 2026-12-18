@@ -6,6 +6,8 @@ import { cargoPoolLabel, cargoPoolQuery } from "@/lib/cargo-pool";
 import { airportDevQuery, devProgressLabel, devLevelLabel, devCapRoom } from "@/lib/airport-development";
 import { fuelLabel } from "@/lib/fleet-rules";
 import type { Airport, Operations } from "@/lib/operations";
+import { airportBoomsQuery, boomState, boomText } from "@/lib/airport-booms";
+import { economyQuery } from "@/lib/game";
 import type { RadarMapAirport } from "./RadarMap";
 
 // CR-57: floating airport card on the radar map (replaces the Leaflet popup). It shows the map row at once and fills in
@@ -54,6 +56,11 @@ export function RadarAirportCard({
   const cargo = useQuery(cargoPoolQuery(icao));
   const dev = useQuery(airportDevQuery(icao || null));
   const capRoom = dev.data ? devCapRoom(dev.data) : null;
+  // CR-82: shared Production Boom of this airport (same 10-min cache as the map; no extra request).
+  const booms = useQuery(airportBoomsQuery);
+  const eco = useQuery(economyQuery);
+  const boom = booms.data?.find((b) => b.icao === icao);
+  const boomRate = Number(eco.data?.["freight_boom_rate_bonus"] ?? 0.3) || 0.3;
   if (!icao) return null;
   const size = airport?.size ?? row?.size;
   const loaded = !!airport && passengerCapacity > 0;
@@ -124,6 +131,16 @@ export function RadarAirportCard({
           {dev.data ? devProgressLabel(dev.data) : row?.dev_level ? `${devLevelLabel(row.dev_level)}${row.dev_pct ? ` · ${row.dev_pct} %` : ""}` : "L1"}
         </Cell>
       </dl>
+      {boom && boomState(boom) > 0 && (
+        <p className={`readout mt-2 flex items-start gap-1 text-[10px] ${boomState(boom) === 2 ? "text-amber" : "text-muted-foreground"}`}>
+          <span aria-hidden>{"\u2699\uFE0E"}</span>
+          <span className="min-w-0 flex-1">{boomText(boom, boomRate)}</span>
+          <InfoHint label="Production Boom">
+            <p>A boom starts about 12 hours after matching specialist freight (what this airport imports) has been delivered here. Any airline that departs from this airport during the boom gets a higher bonus ceiling on matching exports.</p>
+            <p>Several airlines can contribute to the same delivery goal. When the boom is running, another delivery extends it.</p>
+          </InfoHint>
+        </p>
+      )}
       {dev.data?.enabled && (
         <div className="mt-2">
           <div className="h-1.5 w-full overflow-hidden bg-muted">

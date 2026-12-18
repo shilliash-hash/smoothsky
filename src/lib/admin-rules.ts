@@ -10,6 +10,11 @@ export const freightMarketFields: Record<string, { label: string; min: number; m
   freight_high_demand_bonus: { label: "Maximum Industry Match Bonus (fraction)", min: 0, max: 0.4, step: 0.01 },
   freight_boom_rate_bonus: { label: "Maximum Production Boom Bonus (fraction)", min: 0, max: 0.5, step: 0.01 },
   freight_boom_duration_hours: { label: "Production Boom Duration (hours)", min: 12, max: 168, step: 1, integer: true },
+  freight_boom_delay_hours: { label: "Production Boom Delay after delivery (hours, 0 = immediate)", min: 0, max: 72, step: 1, integer: true },
+  freight_boom_window_hours: { label: "Production Boom Delivery Window (hours)", min: 1, max: 168, step: 1, integer: true },
+  freight_boom_min_kg_pct: { label: "Production Boom Threshold (share of airport cargo capacity)", min: 0, max: 0.5, step: 0.01 },
+  freight_boom_min_kg_cap: { label: "Production Boom Threshold Cap (kg)", min: 0, max: 5000, step: 10 },
+  freight_boom_min_kg_floor: { label: "Production Boom Threshold Floor (kg)", min: 0, max: 5000, step: 10 },
   freight_max_multiplier: { label: "Maximum Dynamic Bonus Multiplier", min: 1, max: 2, step: 0.05 },
   freight_multiplier_air_mail: { label: "Air Mail Rate Multiplier", min: 0.8, max: 1.5, step: 0.05 },
   freight_multiplier_perishable: { label: "Perishables Rate Multiplier", min: 1, max: 2, step: 0.05 },
@@ -22,7 +27,8 @@ export const freightMarketFields: Record<string, { label: string; min: number; m
 export const isFreightMarketKey = (key: string) => key in freightMarketFields;
 export const freightEconomyDefaults: Record<string, number> = {
   freight_cycle_hours: 12, freight_supply_min_pct: 0.30, freight_supply_max_pct: 0.95,
-  freight_high_demand_bonus: 0.20, freight_boom_rate_bonus: 0.25, freight_boom_duration_hours: 48,
+  freight_high_demand_bonus: 0.20, freight_boom_rate_bonus: 0.30, freight_boom_duration_hours: 48,
+  freight_boom_delay_hours: 12, freight_boom_window_hours: 24, freight_boom_min_kg_pct: 0.05, freight_boom_min_kg_cap: 300, freight_boom_min_kg_floor: 100,
   freight_max_multiplier: 1.50, freight_multiplier_air_mail: 1, freight_multiplier_perishable: 1.25,
   freight_multiplier_mining: 1.35, freight_multiplier_electronics: 1.40, freight_multiplier_aerospace: 1.30,
   freight_multiplier_pharma: 1.50, freight_multiplier_ecommerce: 1.20,

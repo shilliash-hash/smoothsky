@@ -379,3 +379,14 @@
     animation: none;
   }
 }
+
+/* CR-82: Production Boom cog. Active = slow rotation (compositor only), building = dim and still, reduced motion = still. */
+.rt-boom { display: flex; width: 22px; height: 22px; align-items: center; justify-content: center; border-radius: 9999px; cursor: pointer;
+  border: 1.5px solid var(--amber); background: color-mix(in oklch, var(--panel) 85%, transparent); color: var(--amber); font-size: 15px; line-height: 1; }
+.rt-boom > span { display: block; animation: rt-boom-spin 6s linear infinite; will-change: transform; }
+.rt-boom.building { border-style: dashed; opacity: 0.75; color: var(--muted-foreground); border-color: var(--muted-foreground); }
+.rt-boom.building > span { animation: none; }
+.rt-gear { margin-left: 3px; font-size: 11px; line-height: 1; color: var(--amber); }
+.rt-gear.building { color: var(--muted-foreground); }
+@keyframes rt-boom-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rt-boom > span { animation: none; } }

@@ -15,6 +15,8 @@ import {
 } from "@/lib/radar-cells";
 import type { SupplyZone } from "@/lib/supply";
 import type { SpecialOpsMapRow } from "@/lib/airport-development";
+import { boomState, boomText, type AirportBoom, type BoomState } from "@/lib/airport-booms";
+import type { RadarLayerState } from "@/lib/radar-layers";
 
 // CR-57 — readable, cheap radar map:
 //  * every airport is a dot on ONE canvas (no SVG node per airport, no pulsing rings, no circular gauges);
@@ -26,14 +28,16 @@ import type { SpecialOpsMapRow } from "@/lib/airport-development";
 //    redraw loop), a hollow marker at the destination and a dotted great-circle line on the canvas; Leaflet repositions them
 //    on pan/zoom only. Rows come from the 15-min special-ops query; reduced motion = static dot.
 
-export type RadarMapAirport = RadarCellAirport & { mine: boolean; hq: boolean };
+export type RadarMapAirport = RadarCellAirport & { mine: boolean; hq: boolean; boom?: BoomState };
 export type RadarRange = {
   key: string;
   origin: { lat: number; lon: number };
   ferry: number;
   usable: number;
 } | null;
-export type RadarLayers = { tiles: boolean; flights: boolean; zones: boolean; fbo: boolean; ops: boolean };
+/** CR-82: map opens clean (tiles / dots / flights off); see radar-layers.ts. */
+export type RadarLayers = RadarLayerState;
+const GEAR = "\u2699\uFE0E";
 
 const TILE = { w: 132, h: 66 },
   CHIP = { w: 80, h: 20 };
@@ -59,13 +63,13 @@ function tileHtml(a: RadarMapAirport, selected: boolean, dim: boolean, showFbo: 
       ? `<span class="rt-fbo${a.mine ? " own" : ""}">⚑${a.hq ? "HQ" : a.fbo_n > 1 ? a.fbo_n : ""}</span>`
       : "";
   return `<div class="rt-tile${a.mine ? " mine" : ""}${selected ? " sel" : ""}${dim ? " dim" : ""}" role="button" aria-label="${esc(a.icao)} airport">
-<div class="rt-r1"><b>${esc(a.icao)}</b><span class="rt-tier">T${a.size}</span>${(a.dev_level ?? 1) > 1 ? `<span class="rt-dev" title="Airport development level">L${a.dev_level}</span>` : ""}${fbo}</div>
+<div class="rt-r1"><b>${esc(a.icao)}</b><span class="rt-tier">T${a.size}</span>${(a.dev_level ?? 1) > 1 ? `<span class="rt-dev" title="Airport development level">L${a.dev_level}</span>` : ""}${a.boom ? `<span class="rt-gear${a.boom === 1 ? " building" : ""}" title="${a.boom === 1 ? "Production Boom building" : "Production Boom active"}">${GEAR}</span>` : ""}${fbo}</div>
 <div class="rt-name">${esc(a.name)}</div>
 <div class="rt-r3"><span class="rt-lbl">PAX</span>${paxBar(a.pax_pct)}<span class="rt-pct">${a.pax_pct == null ? "—" : `${a.pax_pct}%`}</span></div>
 <div class="rt-r4"><span>↕ ${a.ops_7d}/7d</span><span class="${a.parked ? "" : "rt-zero"}">▣ ${a.parked}</span></div></div>`;
 }
 const chipHtml = (a: RadarMapAirport, dim: boolean) =>
-  `<div class="rt-chip${a.mine ? " mine" : ""}${dim ? " dim" : ""}" role="button" aria-label="${esc(a.icao)} airport"><b>${esc(a.icao)}</b>${paxBar(a.pax_pct, true)}</div>`;
+  `<div class="rt-chip${a.mine ? " mine" : ""}${dim ? " dim" : ""}" role="button" aria-label="${esc(a.icao)} airport"><b>${esc(a.icao)}</b>${a.boom ? `<span class="rt-gear${a.boom === 1 ? " building" : ""}">${GEAR}</span>` : ""}${paxBar(a.pax_pct, true)}</div>`;
 
 function flightLabel(f: LiveRadarFlight) {
   const parts = [f.flight_number ?? f.registration];
@@ -86,6 +90,8 @@ export default function RadarMap({
   layers,
   zones,
   specialOps = [],
+  booms = [],
+  boomRate = 0.3,
   onAirport,
   onFlight,
   onSpecialOp,
@@ -102,6 +108,8 @@ export default function RadarMap({
   layers: RadarLayers;
   zones: SupplyZone[];
   specialOps?: SpecialOpsMapRow[];
+  booms?: AirportBoom[];
+  boomRate?: number;
   onAirport: (icao: string) => void;
   onFlight: (f: LiveRadarFlight) => void;
   onSpecialOp?: (id: string) => void;
@@ -120,6 +128,7 @@ export default function RadarMap({
   const flightLayer = useRef<L.LayerGroup | null>(null);
   const routeLayer = useRef<L.LayerGroup | null>(null);
   const opsLayer = useRef<L.LayerGroup | null>(null);
+  const boomLayer = useRef<L.LayerGroup | null>(null);
   const centered = useRef("");
   const [frame, setFrame] = useState(0);
   const [zoom, setZoom] = useState(5);
@@ -146,6 +155,7 @@ export default function RadarMap({
     rangeLayer.current = L.layerGroup().addTo(m);
     dotLayer.current = L.layerGroup().addTo(m);
     opsLayer.current = L.layerGroup().addTo(m);
+    boomLayer.current = L.layerGroup().addTo(m);
     flightLayer.current = L.layerGroup().addTo(m);
     routeLayer.current = L.layerGroup().addTo(m);
     labelLayer.current = L.layerGroup().addTo(m);
@@ -208,6 +218,7 @@ export default function RadarMap({
     const primary = css("--primary"),
       amber = css("--amber");
     for (const a of airports) {
+      if (!layers.dots && !a.mine) continue; // CR-82: clean map by default; own bases stay visible
       const ok = reachable(a);
       if (rangeOnly && !ok) continue;
       const active = radarImportance(a) > 0;
@@ -228,7 +239,7 @@ export default function RadarMap({
     }
     // reachable() depends on range only
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [airports, range, rangeOnly]);
+  }, [airports, range, rangeOnly, layers.dots]);
 
   // Tiles and chips: recomputed once per pan/zoom or data change.
   useEffect(() => {
@@ -378,6 +389,36 @@ export default function RadarMap({
         .addTo(layer);
     }
   }, [specialOps, layers.ops]);
+
+  // CR-82 Production Boom: a small cog next to the airport (static DOM markers, CSS rotation only while ACTIVE; reduced motion = still).
+  // Data = the shared 10-min airport-booms query; independent of the airport tile/dot layers so a clean map still shows where the traffic is wanted.
+  useEffect(() => {
+    const layer = boomLayer.current;
+    if (!layer) return;
+    layer.clearLayers();
+    if (!layers.boom) return;
+    const now = Date.now();
+    for (const b of booms) {
+      const st = boomState(b, now);
+      if (!st) continue;
+      L.marker([b.lat, b.lon], {
+        icon: L.divIcon({
+          className: "radar-label",
+          html: `<span class="rt-boom${st === 1 ? " building" : ""}" role="button" aria-label="Production Boom at ${esc(b.icao)}"><span>${GEAR}</span></span>`,
+          iconSize: [22, 22],
+          iconAnchor: [-4, 26],
+        }),
+        zIndexOffset: 2200,
+        keyboard: false,
+      })
+        .bindTooltip(`${esc(b.icao)} · ${esc(boomText(b, boomRate, now))}`, { direction: "top", offset: [4, -10] })
+        .on("click", (e) => {
+          L.DomEvent.stopPropagation(e);
+          cb.current.onAirport(b.icao);
+        })
+        .addTo(layer);
+    }
+  }, [booms, boomRate, layers.boom]);
 
   // Flights: markers rebuilt when the (60 s) list changes; positions moved every 5 s.
   useEffect(() => {

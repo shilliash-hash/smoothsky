@@ -21,6 +21,9 @@ import type { RadarLayers, RadarMapAirport, RadarRange } from "@/components/game
 import { RadarAirportCard } from "@/components/game/RadarAirportCard";
 import { SpecialOpsCard } from "@/components/game/SpecialOpsCard";
 import { specialOpsMapQuery } from "@/lib/airport-development";
+import { airportBoomsQuery, boomState } from "@/lib/airport-booms";
+import { loadRadarLayers, radarNeedsCells, RADAR_LAYER_DEFAULTS, saveRadarLayers } from "@/lib/radar-layers";
+import { economyQuery } from "@/lib/game";
 import { projectedPassengers, type Economy } from "@/lib/dispatch-engine";
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { RadarAirportDetails, RadarFlightDetails } from "@/components/game/RadarDetails";
@@ -95,10 +98,26 @@ function Radar() {
     () => (viewport ? radarCells(radarBand(viewport.zoom), viewport.bounds) : []),
     [viewport],
   );
+  // CR-82: the map opens clean; the grid cells (airport rows) are requested only while tiles or dots are switched on.
+  const [layers, setLayers] = useState<RadarLayers>({ ...RADAR_LAYER_DEFAULTS });
+  const [layersLoaded, setLayersLoaded] = useState(false);
+  useEffect(() => {
+    setLayers(loadRadarLayers(window.localStorage));
+    setLayersLoaded(true);
+  }, []);
+  useEffect(() => {
+    if (layersLoaded) saveRadarLayers(window.localStorage, layers);
+  }, [layers, layersLoaded]);
+  const needCells = layersLoaded && radarNeedsCells(layers);
   const cellData = useQueries({
-    queries: cells.map((c) => radarCellQuery(c, tiers)),
+    queries: cells.map((c) => ({ ...radarCellQuery(c, tiers), enabled: needCells })),
     combine: combineCells,
   });
+  // CR-82: shared Production Boom list (10 min cache, never polled) - cog on the map and a badge on the airport tile.
+  const { data: booms = [] } = useQuery({ ...airportBoomsQuery, enabled: layersLoaded && layers.boom });
+  const { data: eco } = useQuery(economyQuery);
+  const boomRate = Number(eco?.["freight_boom_rate_bonus"] ?? 0.3) || 0.3;
+  const boomByIcao = useMemo(() => new Map(booms.map((b) => [b.icao, boomState(b)])), [booms]);
   const { data: supply = null } = useQuery(supplyZonesQuery);
   const [selectedIcao, setSelectedIcao] = useState<string | null>(null);
   const { data: endpoints, isError: contextError } = useQuery(
@@ -129,15 +148,8 @@ function Radar() {
   const [rangeOnly, setRangeOnly] = useState(false);
   const [flight, setFlight] = useState<LiveRadarFlight | null>(null);
   const currentFlight = liveFlights.find((f) => f.id === flight?.id) ?? null;
-  const [layers, setLayers] = useState<RadarLayers>({
-    tiles: true,
-    flights: true,
-    zones: true,
-    fbo: true,
-    ops: true,
-  });
   // CR-65: Airport Special Ops (beacon + dotted route); one 15-min cached read, only while the layer is on.
-  const { data: specialOps = [] } = useQuery({ ...specialOpsMapQuery, enabled: layers.ops });
+  const { data: specialOps = [] } = useQuery({ ...specialOpsMapQuery, enabled: layersLoaded && layers.ops });
   const [opId, setOpId] = useState<string | null>(null);
   const [categories, setCategories] = useState<AirportCategory[]>(["Civilian", "Military"]);
   // Map rows = cell rows + the player's own bases / parked fleet (always shown, even before the next snapshot).
@@ -153,6 +165,7 @@ function Radar() {
       if (!mine && radarImportance(r) === 0 && !radarCategoryMatch(r.cat, categories)) continue;
       rows.set(r.icao, {
         ...r,
+        boom: boomByIcao.get(r.icao) ?? 0,
         parked: Math.max(r.parked, ownParked.get(r.icao) ?? 0),
         mine,
         hq: bases.get(r.icao) === "MAIN",
@@ -173,10 +186,11 @@ function Radar() {
         fbo_n: bases.has(a.icao) ? 1 : 0,
         mine: bases.has(a.icao),
         hq: bases.get(a.icao) === "MAIN",
+        boom: boomByIcao.get(a.icao) ?? 0,
       });
     }
     return [...rows.values()];
-  }, [cellData.rows, ownerData.bases, ownerData.fleet, ownerData.airports, categories]);
+  }, [cellData.rows, ownerData.bases, ownerData.fleet, ownerData.airports, categories, boomByIcao]);
   const onAirport = useCallback((icao: string) => {
     setSelectedIcao((cur) => (cur === icao ? null : icao));
     setFlight(null);
@@ -303,10 +317,12 @@ function Radar() {
   };
   const layerLabels: Record<keyof RadarLayers, string> = {
     tiles: "Airport tiles",
+    dots: "Airport dots",
     flights: "Live flights",
     zones: "Crisis zones",
     fbo: "FBO",
     ops: "Special Ops",
+    boom: "Production Boom",
   };
 
   return (
@@ -438,6 +454,8 @@ function Radar() {
               layers={layers}
               zones={zones}
               specialOps={specialOps}
+              booms={booms}
+              boomRate={boomRate}
               onAirport={onAirport}
               onFlight={onFlight}
               onSpecialOp={onSpecialOp}
