@@ -34,6 +34,8 @@ export type PublicCompanyProfile = {
   leagues_as_of?: string | null;
   /** docs/sql/0154 (CR-64): TOP-3 season trophies, newest first, at most 50, revoked ones excluded. Absent before 0154. */
   season_trophies?: { season: string; season_name: string; league: string; place: number }[];
+  /** docs/sql/0174 (CR-81): alliance name + tag once alliances are open to everyone; null/absent otherwise. */
+  alliance?: { name: string; tag: string } | null;
   /** docs/sql/0154: "Beta Pilot" badge of the CEO. */
   beta_pilot?: boolean;
   /** docs/sql/0133: Airlift badges (participant / Pioneer top 3), newest first, at most 12. Absent before 0133. */

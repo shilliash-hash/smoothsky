@@ -29,6 +29,7 @@ export function CompanyDossier({ icao, open, onOpenChange }: { icao: string | nu
       <DialogHeader>
         <DialogTitle className="flex flex-wrap items-center gap-2"><span className="readout rounded-sm border border-primary px-1.5 text-sm text-primary">{p?.icao_code ?? icao}</span>{p?.name ?? "Airline dossier"}{p?.is_supporter && <SupporterBadge />}</DialogTitle>
         {p && <LeagueBadges badges={p.league_badges} tiers={p.butter_tiers} asOf={p.leagues_as_of} />}
+        {p?.alliance && <p className="readout text-xs uppercase text-muted-foreground">Alliance <span className="text-primary">[{p.alliance.tag}]</span> {p.alliance.name}</p>}
         {p && <SeasonTrophies trophies={p.season_trophies} betaPilot={p.beta_pilot} />}
         {p && <AirliftBadges badges={p.airlift_badges} />}
         {p?.reputation && <PublicReputationPanel reputation={p.reputation} />}

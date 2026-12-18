@@ -14,13 +14,14 @@ import aurora from "@/assets/smoothsky-aurora-logo.png.asset.json";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SupporterBadge } from "./SupporterBadge";
 import { recruitmentDot } from "@/lib/recruitment";
+import { allianceColumns, allianceDot, showAllianceNav } from "@/lib/alliances";
 
 export function AppShell({
   children,
   company: suppliedCompany,
 }: {
   children: ReactNode;
-  company?: { icao_code: string; name: string; is_supporter?: boolean; recruit_pending?: number | null; pilot_alerts?: number | null } | null;
+  company?: { icao_code: string; name: string; is_supporter?: boolean; recruit_pending?: number | null; pilot_alerts?: number | null; alliance_pending?: number | null; alliance_notice?: string | null } | null;
 }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -35,6 +36,10 @@ export function AppShell({
   const online = acarsOnline(pilot?.lastSeen, now);
   // CR-58: columns already loaded by these two queries; no extra request and no polling.
   const dot = recruitmentDot(pilot?.recruitUnseen, company?.recruit_pending, company?.pilot_alerts);
+  // CR-81: the same company row (columns alliance_pending / alliance_notice) — no extra request, no polling.
+  const alliance = allianceColumns(company);
+  const allianceNav = showAllianceNav({ isAdmin, pending: alliance.pending, notice: alliance.notice });
+  const allianceBadge = allianceDot(alliance.pending, alliance.notice);
   async function signOut() {
     await qc.cancelQueries();
     qc.clear();
@@ -89,6 +94,7 @@ export function AppShell({
                 <Link to="/missions" className="text-muted-foreground hover:text-foreground" activeProps={{ className: "text-primary" }}>Missions</Link>
                 <Link to="/logbook" className="text-muted-foreground hover:text-foreground" activeProps={{ className: "text-primary" }}>Logbook</Link>
                 <Link to="/leaderboard" className="text-muted-foreground hover:text-foreground" activeProps={{ className: "text-primary" }}>Leaderboard</Link>
+                {allianceNav && <Link to="/alliances" className="text-muted-foreground hover:text-foreground" activeProps={{ className: "text-primary" }}>Alliances{allianceBadge > 0 && <span aria-label={`${allianceBadge} alliance update(s)`} className="ml-1 inline-block h-2 w-2 rounded-full bg-amber align-middle" />}</Link>}
               </nav>
             )}
             {!company && (

@@ -21,6 +21,7 @@ import { AdminAirportSize } from "@/components/game/AdminAirportSize";
 import { SupplyWaveForecast, CrisisKindsEditor, CrisisImpactEvents } from "@/components/game/SupplyAdminPanel";
 import { AdminPirepReview } from "@/components/game/AdminPirepReview";
 import { AdminLeagueSeasons } from "@/components/game/AdminLeagueSeasons";
+import { AdminAlliances } from "@/components/game/AdminAlliances";
 import { AdminBetaAccess } from "@/components/game/AdminBetaAccess";
 import { recruitmentSettings } from "@/lib/recruitment-rules";
 import { fleetOverviewQuery } from "@/lib/fleet";
@@ -146,6 +147,7 @@ function Admin() {
           <TabsTrigger value="users">Users & companies</TabsTrigger>
           <TabsTrigger value="pireps">PIREPs</TabsTrigger>
           <TabsTrigger value="seasons">Seasons</TabsTrigger>
+          <TabsTrigger value="alliances">Alliances</TabsTrigger>
           <TabsTrigger value="airport-dev">Airport development</TabsTrigger>
           <TabsTrigger value="airport-size">Airport T-tool</TabsTrigger>
           <TabsTrigger value="beta">Beta access</TabsTrigger>
@@ -528,6 +530,10 @@ function Admin() {
         <TabsContent value="seasons" className="mt-6">
           {/* CR-64: mounted only while this tab is open — one read, staleTime 60 s (docs/sql/0154). */}
           <AdminLeagueSeasons />
+        </TabsContent>
+        <TabsContent value="alliances" className="mt-6">
+          {/* CR-81: mounted only while this tab is open — one read, staleTime 60 s, no polling (docs/sql/0174). */}
+          <AdminAlliances />
         </TabsContent>
         <TabsContent value="beta" className="mt-6">
           {/* CR-67b: mounted only while this tab is open — keyset pages, staleTime 60 s, no polling (docs/sql/0158). */}
