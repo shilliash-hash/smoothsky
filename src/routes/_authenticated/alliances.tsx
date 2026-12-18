@@ -4,6 +4,7 @@ import { Handshake, Loader2, Shield, Trophy } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/game/AppShell";
+import { AllianceCrew } from "@/components/game/AllianceCrew";
 import { CompanyDossier } from "@/components/game/CompanyDossier";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -176,6 +177,7 @@ function AllianceView({ id, role, onChanged }: { id: string; role: "LEAD" | "MEM
         <Button disabled={busy || icao.length < 2} onClick={() => act(() => inviteByIcao(icao), "Invitation sent").then(() => setIcao(""))}>Invite</Button></div>
       <p className="mt-2 text-xs text-muted-foreground">An airline with a base at the same airport as one of your members cannot join until it closes or relocates that base.</p>
     </div>}
+    <AllianceCrew />
     <Dialog open={!!confirm} onOpenChange={o => { if (!o) { setConfirm(null); setTyped(""); setReason(""); } }}>
       <DialogContent className="max-w-md">
         <DialogTitle>{confirm?.kind === "leave" ? "Leave the alliance?" : confirm?.kind === "disband" ? "Dissolve the alliance?" : confirm?.kind === "kick" ? `Remove ${confirm.member.name}?` : confirm?.kind === "lead" ? `Hand the lead to ${confirm.member.name}?` : ""}</DialogTitle>

@@ -99,3 +99,28 @@ export function allianceColumns(company: unknown): { pending: number; notice: st
 }
 export const fmtPoints = (v: number | null | undefined) => (v == null ? "—" : Number(v).toLocaleString("en-US", { maximumFractionDigits: 1 }));
 export const roleLabel = (r: "LEAD" | "MEMBER") => (r === "LEAD" ? "Lead" : "Member");
+
+// ---- CR-81b: wymiana załóg (0175) ------------------------------------------------------------------------------------------------
+export type CrewAircraft = {
+  id: string; registration: string; location_icao: string; status: string; company_name: string; company_icao: string;
+  commission_pct: number; model: string; tier: number; pax: number; range_nm: number; rated: boolean; blocker: string | null;
+};
+export type CrewFlight = { id: string; flight_number: string | null; status: string; origin_icao: string; destination_icao: string; commission_pct: number | null; created_at: string };
+export type CrewFleet =
+  | { member: false }
+  | { member: true; my_crew_enabled: boolean; my_commission_pct: number; max_commission_pct: number; aircraft: CrewAircraft[]; flights: CrewFlight[] };
+export const allianceCrewKey = ["alliance-crew"] as const;
+/** Jedna smukła odpowiedź (≤100 samolotów, ≤10 lotów); ładowana dopiero po otwarciu panelu, bez pollingu. */
+export const allianceCrewQuery = (enabled: boolean) => queryOptions({ queryKey: allianceCrewKey, queryFn: () => call<CrewFleet>("alliance_crew_fleet"), enabled, ...LONG });
+export const setAllianceCrew = (enabled: boolean, pct: number) => call("set_alliance_crew", { p_enabled: enabled, p_pct: pct });
+export type CrewQuote = { net?: number; pilot_share: number; commission_pct: number; operating_costs: number; [k: string]: unknown };
+export const crewQuote = (aircraft: string, dest: string) => call<CrewQuote>("alliance_flight_action", { p_action: "quote", p_aircraft: aircraft, p_destination: dest });
+export const crewDispatch = (aircraft: string, dest: string, flightNumber: string) =>
+  call<{ flight_id: string }>("alliance_flight_action", { p_action: "dispatch", p_aircraft: aircraft, p_destination: dest, p_flight_number: flightNumber });
+export const crewFlightAction = (action: "start" | "settle" | "cancel", flight: string) => call("alliance_flight_action", { p_action: action, p_flight: flight });
+/** Walidacja prowizji po stronie UI (serwer i tak egzekwuje zakres z economy_config). */
+export function validateCommission(raw: string, max: number): number | null {
+  const v = Number(raw.replace(",", "."));
+  return Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v * 100) / 100 : null;
+}
+export const crewActive = (s: string) => !["COMPLETED", "CANCELLED", "FAILED"].includes(s);

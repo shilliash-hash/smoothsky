@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allianceColumns, allianceDot, cooldownLabel, fmtPoints, normalizeTag, showAllianceNav, validateAllianceForm } from "./alliances";
+import { allianceColumns, allianceDot, cooldownLabel, crewActive, validateCommission, fmtPoints, normalizeTag, showAllianceNav, validateAllianceForm } from "./alliances";
 
 describe("CR-81 alliance helpers", () => {
   it("normalizes tags to 2-4 upper-case alphanumerics", () => {
@@ -32,4 +32,19 @@ describe("CR-81 alliance helpers", () => {
     expect(allianceColumns(undefined)).toEqual({ pending: 0, notice: null });
   });
   it("formats points", () => { expect(fmtPoints(1234.56)).toBe("1,234.6"); expect(fmtPoints(null)).toBe("—"); });
+});
+
+describe("CR-81b helpers", () => {
+  it("validateCommission respects the server maximum", () => {
+    expect(validateCommission("10", 30)).toBe(10);
+    expect(validateCommission("12,5", 30)).toBe(12.5);
+    expect(validateCommission("31", 30)).toBeNull();
+    expect(validateCommission("-1", 30)).toBeNull();
+    expect(validateCommission("abc", 30)).toBeNull();
+  });
+  it("crewActive is false for finished flights", () => {
+    expect(crewActive("COMPLETED")).toBe(false);
+    expect(crewActive("CANCELLED")).toBe(false);
+    expect(crewActive("EN_ROUTE")).toBe(true);
+  });
 });
