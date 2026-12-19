@@ -769,4 +769,4 @@ CR-84 — Airport names on the mission board
 - [x] - Request (Maciek, 2026-12-19): /missions showed only ICAO codes for origin and destination; show the airport name next to each.
 - [x] - docs/sql/0178_cr84_mission_airport_names.sql (manual, replayable; requires 0163; anchor /*CR84:names*/ in get_mission_board): every board row gets origin_name / destination_name (airports.name by PK) in the same RPC call. No new query from the front, no N+1, about +60 B per row under the existing 10 min cache. Unchanged: missions, frozen payouts, quotes, settled flights, accept/cancel, grants.
 - [x] - Frontend: missions.tsx MissionRoute (ICAO + name, long names cut with an ellipsis, full text on hover) in board rows, the accepted mission, the abandon dialog and the Completed list; Mission type gets two optional fields (missions.ts). Without 0178 the page still shows ICAO only. tsc clean.
-- [ ] - PROD: read-only Q1 (anchor count = 1), then 0178, then push the files.
+- [x] - PROD: read-only Q1 (anchor count = 1), then 0178, then push the files.
