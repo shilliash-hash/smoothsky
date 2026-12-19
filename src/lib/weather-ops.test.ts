@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chartModel, fmtDir, nearestPoint, type WeatherOps } from "./weather-ops";
+import { chartModel, fmtDir, mismatchReason, nearestPoint, type WeatherOps } from "./weather-ops";
 
 const base: WeatherOps = {
   match: "MATCH", level: 2, conditions: ["CROSSWIND", "GUSTS"], airport: "EPWA", station: "EPWA", station_nm: 0,
@@ -32,6 +32,21 @@ describe("CR-85 chart model", () => {
   it("direction format", () => {
     expect(fmtDir(5)).toBe("005°");
     expect(fmtDir(null)).toBe("VRB");
+  });
+});
+
+describe("CR-85c mismatch reason", () => {
+  const mis: WeatherOps = { ...base, match: "MISMATCH", level: 0, conditions: [], metar: { wdir: 100, vfrom: 70, vto: 140, wspd: 12 }, sim_wdir: 165, sim_wspd: 12 };
+  it("names the direction, the limit and the variable sector", () => {
+    expect(mismatchReason(mis)).toBe("Wind direction differs by 65° (limit 30°): METAR 100°, variable 070°–140°, simulator 165°.");
+  });
+  it("names a speed gap first", () => {
+    expect(mismatchReason({ ...mis, sim_wspd: 0, sim_wdir: null })).toContain("more than 10 kt below the METAR (12 kt)");
+    expect(mismatchReason({ ...mis, sim_wspd: 40 })).toContain("far above");
+  });
+  it("only for a plain mismatch", () => {
+    expect(mismatchReason({ ...mis, match: "MATCH" })).toBeNull();
+    expect(mismatchReason({ ...mis, metar: null })).toBeNull();
   });
 });
 

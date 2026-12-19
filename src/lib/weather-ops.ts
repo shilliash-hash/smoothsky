@@ -11,7 +11,7 @@ export type WeatherOps = {
   airport: string;
   station: string | null;
   station_nm: number | null;
-  metar: { raw?: string; obs_at?: string; wdir?: number; wspd?: number; wgst?: number; vis_m?: number; ceil_ft?: number; wx?: string; temp_c?: number } | null;
+  metar: { raw?: string; obs_at?: string; wdir?: number; vfrom?: number; vto?: number; wspd?: number; wgst?: number; vis_m?: number; ceil_ft?: number; wx?: string; temp_c?: number } | null;
   flight_cat: string | null;
   touchdown_at: string | null;
   final_track: number | null;
@@ -23,6 +23,8 @@ export type WeatherOps = {
   drift_err_kt: number | null;
   rep_mult: number;
   punct_exempt: boolean;
+  dir_checked?: boolean | null;       // CR-85c: was the wind direction compared (light wind: not)
+  unverified?: string[];              // CR-85c: conditions in the METAR the simulator could not confirm (not credited)
   punct_tol?: number;                 // CR-85a: block multiplier for punctuality (1 = none), only returned after 0180
   bonus_sc: number;
   bonus_note: string | null;
@@ -110,3 +112,19 @@ export function nearestPoint(m: ChartModel, px: number) {
 }
 
 export const fmtDir = (d: number | null | undefined) => (typeof d === "number" ? `${String(Math.round(d) % 360).padStart(3, "0")}°` : "VRB");
+
+const angDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
+
+/** CR-85c: a concrete, human reason for a "no match" (numbers in the same units the player sees). */
+export function mismatchReason(w: WeatherOps, tolKt = 10, tolDeg = 30): string | null {
+  const m = w.metar;
+  if (w.match !== "MISMATCH" || !m || typeof m.wspd !== "number" || w.sim_wspd === null) return null;
+  const top = Math.max(m.wgst ?? m.wspd, m.wspd * 1.3) + tolKt;
+  if (w.sim_wspd < m.wspd - tolKt) return `Your simulator wind (${w.sim_wspd} kt) was more than ${tolKt} kt below the METAR (${m.wspd} kt).`;
+  if (w.sim_wspd > top) return `Your simulator wind (${w.sim_wspd} kt) was far above the METAR (${m.wspd} kt${m.wgst ? `, gusts ${m.wgst}` : ""}).`;
+  if (typeof m.wdir === "number" && w.sim_wdir !== null) {
+    const sector = typeof m.vfrom === "number" && typeof m.vto === "number" ? `, variable ${fmtDir(m.vfrom)}–${fmtDir(m.vto)}` : "";
+    return `Wind direction differs by ${Math.round(angDiff(w.sim_wdir, m.wdir))}° (limit ${tolDeg}°): METAR ${fmtDir(m.wdir)}${sector}, simulator ${fmtDir(w.sim_wdir)}.`;
+  }
+  return null;
+}

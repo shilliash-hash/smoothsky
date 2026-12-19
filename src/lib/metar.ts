@@ -6,6 +6,8 @@ export type MetarObs = {
   obs_at: string;          // ISO
   raw: string;
   wdir: number | null;     // deg true, null = VRB / calm
+  vfrom?: number | null;   // variable sector (METAR group 070V140), only with a steady mean direction
+  vto?: number | null;
   wspd: number;            // kt
   wgst: number | null;     // kt
   vis_m: number | null;
@@ -50,6 +52,7 @@ export function parseMetar(raw: string): Omit<MetarObs, "station" | "obs_at" | "
   const tokens = body(raw);
   let wdir: number | null = null, wspd: number | null = null, wgst: number | null = null;
   let vis: number | null = null, ceil: number | null = null, temp: number | null = null;
+  let vfrom: number | null = null, vto: number | null = null;
   const wx: string[] = [];
   let windSeen = false;
   for (let i = 0; i < tokens.length; i++) {
@@ -65,7 +68,8 @@ export function parseMetar(raw: string): Omit<MetarObs, "station" | "obs_at" | "
       }
       continue;   // nothing of interest before the wind group (station, time, AUTO, COR)
     }
-    if (/^\d{3}V\d{3}$/.test(t)) continue;
+    const vr = /^(\d{3})V(\d{3})$/.exec(t);
+    if (vr) { vfrom = Number(vr[1]) % 360; vto = Number(vr[2]) % 360; continue; }
     if (t === "CAVOK") { vis = 10000; continue; }
     if (vis === null && /^\d{4}(?:NDV)?$/.test(t)) { vis = Number(t.slice(0, 4)) === 9999 ? 10000 : Number(t.slice(0, 4)); continue; }
     if (vis === null) {
@@ -81,7 +85,7 @@ export function parseMetar(raw: string): Omit<MetarObs, "station" | "obs_at" | "
     if (t.length >= 2 && WX_TOKEN.test(t) && t !== "VC") wx.push(t);
   }
   if (wspd === null) return null;
-  return { wdir, wspd, wgst, vis_m: vis, ceil_ft: ceil, wx: wx.length ? wx.join(" ") : null, temp_c: temp };
+  return { wdir, ...(vfrom !== null && wdir !== null ? { vfrom, vto } : {}), wspd, wgst, vis_m: vis, ceil_ft: ceil, wx: wx.length ? wx.join(" ") : null, temp_c: temp };
 }
 
 export function distanceNm(lat1: number, lon1: number, lat2: number, lon2: number): number {

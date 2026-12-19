@@ -4,8 +4,12 @@ import { metarQueryUrl, parseMetar, pickStationReports } from "./metar";
 describe("CR-85 parseMetar", () => {
   it("wind, gusts, visibility, ceiling, weather, temperature", () => {
     expect(parseMetar("METAR EPWA 191530Z 24018G32KT 210V270 3000 -SN BR BKN008 OVC015 M02/M04 Q1003 TEMPO 0800 +SN")).toEqual({
-      wdir: 240, wspd: 18, wgst: 32, vis_m: 3000, ceil_ft: 800, wx: "-SN BR", temp_c: -2,
+      wdir: 240, vfrom: 210, vto: 270, wspd: 18, wgst: 32, vis_m: 3000, ceil_ft: 800, wx: "-SN BR", temp_c: -2,
     });
+  });
+  it("variable sector of a light wind (the ENKB case)", () => {
+    expect(parseMetar("ENKB 191920Z AUTO 10006KT 070V140 9999 NCD 08/M01 Q0992 RMK WIND 745FT 14014KT")).toMatchObject({ wdir: 100, vfrom: 70, vto: 140, wspd: 6, wgst: null, vis_m: 10000 });
+    expect(parseMetar("ENKB 191920Z AUTO 10006KT 9999 NCD 08/M01 Q0992")).not.toHaveProperty("vfrom");
   });
   it("CAVOK and calm", () => {
     expect(parseMetar("EGLL 191520Z AUTO 00000KT CAVOK 08/03 Q1021 NOSIG")).toMatchObject({ wdir: null, wspd: 0, vis_m: 10000, ceil_ft: null, wx: null });
