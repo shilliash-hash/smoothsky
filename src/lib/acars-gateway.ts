@@ -26,6 +26,13 @@ export const pirepSchema = z.object({
   fuel_used_gal: z.number().min(0).max(100000),
   landing_rate_fpm: z.number().min(-5000).max(1000).optional(),
   flight_time_hours: z.number().min(0).max(30),
+  // CR-85 (ACARS 1.6.0+): approach samples for Real-weather ops. Malformed evidence is dropped, never fails the PIREP.
+  wx: z.object({
+    v: z.number().optional(),
+    sim: z.string().max(12).optional(),
+    touchdown_at: z.number().optional(),
+    samples: z.array(z.array(z.number().nullable()).min(6).max(9)).max(60),
+  }).optional().catch(undefined),
 });
 
 type Rpc = "acars_connect" | "acars_position" | "acars_pirep";
@@ -53,6 +60,13 @@ export async function acarsCall(request: Request, fn: Rpc, schema?: z.ZodTypeAny
       },
     },
   });
+  if (fn === "acars_pirep") {
+    // CR-85: stage METAR + approach samples first (best effort, time-boxed), then send the PIREP without the samples.
+    const { wx, ...rest } = payload as { wx?: import("./weather-ops.server").WeatherEvidence };
+    payload = rest;
+    const { prepareWeatherOps } = await import("./weather-ops.server");
+    await prepareWeatherOps(db as never, key, wx);
+  }
   const args = fn === "acars_connect" ? { p_key: key } : { p_key: key, p: payload as never };
   const { data, error } = await db.rpc(fn, args as never);
   if (error) {

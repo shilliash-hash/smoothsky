@@ -52,6 +52,7 @@ export const eventNoteLabel: Record<string, string> = {
   SHORT: "Short hop: can lower but not raise the rating", DAILY_CAP: "Daily cap of rating-raising flights reached",
   FREELANCER_OFF: "Freelancer flights do not affect the rating", EARLY: "Punctuality not rated (arrived far ahead of plan)",
   DIVERT: "Punctuality not rated after a divert",
+  WEATHER: "Punctuality not rated: landed in real bad weather (METAR match)",
   PILOT_OFF: "Pilot flight: the owner has not enabled this pilot's influence on the rating",
   NOT_MEMBER: "Pilot left or was dismissed after dispatch: not rated",
 };

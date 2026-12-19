@@ -60,6 +60,11 @@ const MANUAL: ChapterDef[] = [
         { title: "What a pause costs", body: <>A pause counts as a delay: punctuality is measured on the wall clock from departure to arrival. Your flight time for fuel-burn and speed checks leaves the pause out, so a long break never makes a flight look suspicious.</> },
         { title: "Fuel and position while paused", body: <>You may add up to 12 gal while paused (some aircraft only take +10 gal steps). More than that, or a different position after unpausing, sends the flight to review. Do not move the aircraft with slew or a teleport while paused.</> },
       ], warning: <><strong>Pause and resume in the same place:</strong> both in ACARS, or both in the simulator. Mixing them can leave the simulator paused. In MSFS, <K>Active Pause</K> is not a pause: the aircraft keeps flying on the map while the screen looks frozen, so ACARS keeps running and nothing is counted.</> },
+      { heading: "Real weather (METAR match)", steps: [
+        { title: "Fly the real weather, if you like", body: <>With ACARS 1.6.0 or newer, the PIREP carries your simulator's wind on the last minutes of the approach. SmoothSky compares it with the real METAR of the airport you landed at (or the nearest station within 20 NM).</> },
+        { title: "MATCH in hard conditions pays", body: <>If your wind matches the METAR (about ±10 kt and ±30°) and the weather was hard (crosswind of 15 kt or more on your final track, gusts, IFR/LIFR, snow or freezing rain, thunderstorm), your landing counts more for the airline rating, a late arrival is not held against you and the airline gets a weather bonus (no bonus after a hard landing or on a flight under review). Big crosswinds can make the Discord record.</> },
+        { title: "Clear skies lose nothing", body: <>No real weather in your simulator, an older ACARS or no METAR nearby: the flight is rated exactly as before. The Flight Debrief draws both wind lines so you can see how close you were.</> },
+      ] },
     ],
     captain: <>Your landing rate is recorded on every ACARS flight. Smooth arrivals keep your airframe healthy, your passengers happy and your name on a leaderboard.</>,
   },

@@ -8,6 +8,8 @@ import { landingMaintenanceNote } from "@/lib/maintenance";
 import { flightDebriefComparison, type DebriefFlight } from "@/lib/flight-debrief";
 import { flightDebriefQuery } from "@/lib/flight-details";
 import { eventKindLabel, eventNoteLabel, flightReputationEventQuery } from "@/lib/reputation";
+import { flightWeatherOpsQuery } from "@/lib/weather-ops";
+import { WeatherOpsPanel } from "./WeatherOpsPanel";
 
 export function FlightDebrief({ flightNumber, route, flightId, ...baseFlight }: DebriefFlight & { flightNumber: string | null; route: string; flightId?: string }) {
   const [open, setOpen] = useState(false);
@@ -16,6 +18,7 @@ export function FlightDebrief({ flightNumber, route, flightId, ...baseFlight }: 
     enabled: open && !!flightId,
   });
   const { data: repEvent } = useQuery({ ...flightReputationEventQuery(flightId ?? ""), enabled: open && !!flightId });
+  const { data: weather } = useQuery({ ...flightWeatherOpsQuery(flightId ?? ""), enabled: open && !!flightId });
   const flight: DebriefFlight = details ? {
     settlement: details.settlement,
     estimate: details.estimate,
@@ -62,6 +65,7 @@ export function FlightDebrief({ flightNumber, route, flightId, ...baseFlight }: 
           <p className="mt-2 text-xs text-muted-foreground">Airframe report (owned/leased): {landingMaintenanceNote(fpm, false)}</p>
           {Math.abs(fpm) > 600 && <p className="mt-1 text-xs text-amber">Spot Rental: {landingMaintenanceNote(fpm, true)}</p>}
         </div>}
+        {weather && <WeatherOpsPanel data={weather} />}
         {repEvent && <div className="border-b border-border pb-3">
           <p className="text-xs uppercase text-muted-foreground">Airline reputation</p>
           <p className="readout mt-2 text-sm">
