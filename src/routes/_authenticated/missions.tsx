@@ -100,7 +100,7 @@ function Missions() {
           <p><span className="text-foreground">Abandon:</span> you can give up an accepted mission any time before its flight is dispatched — no penalty, it simply returns to the shared board.</p>
           <p><span className="text-foreground">Auto-release:</span> if no aircraft is dispatched before the deadline, the contract goes back to the board automatically.</p>
           <p><span className="text-foreground">Category pills:</span> every mission is tied to the aircraft tiers that may fly it (General Aviation T1–T3, Bizjet T4, Regional T5, Medium Range T6, Long Haul T7, Cargo T2–T3 / T4–T5 / T6–T7). The board shows only pills that match the aircraft in your airline fleet, and only an aircraft of that tier can accept and fly the mission.</p>
-          <p><span className="text-foreground">Charters:</span> VIP (up to 20 PAX) and Group charters book the whole aircraft — only the charter party and their baggage fly, no scheduled passengers or freight. The fixed payout is not reduced by corridor saturation.</p>
+          <p><span className="text-foreground">Charters:</span> VIP (up to 20 PAX) and Group charters book the whole aircraft — only the charter party and their baggage fly, no scheduled passengers or freight. The fixed payout is not reduced by corridor saturation. Bizjet - T4 charters also include an aircraft rate per NM, so a jet earns more per flight hour than General Aviation, and about a quarter of them fly to business-aviation hubs such as Le Bourget, Teterboro or Farnborough.</p>
           <p><span className="text-foreground">Late delivery:</span> once the flight is under way the contract stays yours; landing after the deadline pays 50%.</p>
         </InfoHint>
       </h1>
