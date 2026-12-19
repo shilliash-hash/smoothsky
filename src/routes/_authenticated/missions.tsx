@@ -150,7 +150,7 @@ function Missions() {
           <div className="mt-3 divide-y divide-border border-y border-border">
             {mine.filter((m) => m.status === "COMPLETED").map((m) => (
               <div key={m.id} className="flex flex-wrap justify-between gap-3 py-3 text-sm">
-                <span className="readout flex flex-wrap items-center gap-2">{m.category} · {m.origin_icao} → {m.destination_icao}<MissionClassPill value={m.aircraft_class} /></span>
+                <span className="readout flex flex-wrap items-center gap-2">{m.category} · <MissionRoute m={m} /><MissionClassPill value={m.aircraft_class} /></span>
                 <span className={m.delivered_late ? "text-destructive" : "text-primary"}>{formatCr(Number(m.final_payout ?? 0))}{m.delivered_late ? " · late −50%" : ""}</span>
               </div>
             ))}
@@ -171,6 +171,29 @@ function missionTitle(m: Mission) {
   if (m.category === "CHARTER") return charterKind(missionPax(m)) === "VIP" ? "VIP / Executive charter" : "Group / Event charter";
   if (m.category === "RELIEF") return "Relief supplies";
   return m.category === "MEDEVAC" ? "MEDEVAC / Transplant" : "AOG / Industrial freight";
+}
+
+/** CR-84: "EPWA Warsaw Chopin Airport" in plain text (dialogs, titles); ICAO alone when the name is missing. */
+function airportLabel(icao: string, name?: string | null) {
+  return name ? `${icao} ${name}` : icao;
+}
+
+/**
+ * CR-84 (docs/sql/0178): ICAO in the readout font plus the airport name from the same get_mission_board row — no extra
+ * query. Long names are cut with an ellipsis (full text on hover) so a row never grows wider than the board.
+ */
+function MissionRoute({ m }: { m: Pick<Mission, "origin_icao" | "destination_icao" | "origin_name" | "destination_name"> }) {
+  const end = (icao: string, name?: string | null) => (
+    <span className="inline-flex min-w-0 items-baseline gap-1.5" title={airportLabel(icao, name)}>
+      <span>{icao}</span>
+      {name && <span className="max-w-[14rem] truncate font-sans text-[0.85em] font-normal normal-case text-muted-foreground">{name}</span>}
+    </span>
+  );
+  return (
+    <span className="inline-flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+      {end(m.origin_icao, m.origin_name)}<span aria-hidden="true">→</span><span className="sr-only">to</span>{end(m.destination_icao, m.destination_name)}
+    </span>
+  );
 }
 
 type Fit = ReturnType<typeof missionFleetFit> | ReturnType<typeof charterFleetFit>;
@@ -199,7 +222,7 @@ function MissionRow({ mission: m, now, canAccept, fit, fleet, bonus, focused = f
               <span className="font-medium text-foreground">{m.local_title}</span>
             </p>
           )}
-          <p className="readout flex flex-wrap items-center gap-2 text-primary">{missionTitle(m)} · {m.origin_icao} → {m.destination_icao}<MissionClassPill value={m.aircraft_class} /></p>
+          <p className="readout flex flex-wrap items-center gap-2 text-primary">{missionTitle(m)} · <MissionRoute m={m} /><MissionClassPill value={m.aircraft_class} /></p>
           {m.is_local && m.local_story && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{m.local_story}</p>}
           <p className="mt-1 text-xs text-muted-foreground">
             {Math.round(Number(m.distance_nm))} NM · {charter ? `${pax} PAX + ${m.cargo_kg} kg baggage · exclusive cabin` : `${m.cargo_kg} kg`} · deadline {Number(m.deadline_hours)} h after acceptance{m.category === "MEDEVAC" ? " · airport fees 0 SC" : ""} · board expires in {countdown(m.expires_at, now)}
@@ -263,7 +286,7 @@ function ActiveMission({ mission: m, now, companyId }: { mission: Mission; now: 
           <Icon category={m.category} />
           <div>
             <p className="readout flex flex-wrap items-center gap-2 text-xs uppercase text-amber">Accepted mission<MissionClassPill value={m.aircraft_class} /></p>
-            <h2 className="mt-1 text-xl font-semibold">{m.origin_icao} → {m.destination_icao} · {m.cargo_kg} kg</h2>
+            <h2 className="mt-1 flex flex-wrap items-baseline gap-x-2 text-xl font-semibold"><MissionRoute m={m} /><span>· {m.cargo_kg} kg</span></h2>
             <p className="mt-1 text-sm text-muted-foreground">{m.flight_id ? "Flight dispatched — complete it from Dispatch to collect the payout." : "Dispatch an aircraft parked at " + m.origin_icao + "."}</p>
           </div>
         </div>
@@ -301,7 +324,7 @@ function ActiveMission({ mission: m, now, companyId }: { mission: Mission; now: 
             <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle>Abandon this mission?</AlertDialogTitle>
-                <AlertDialogDescription>{m.origin_icao} → {m.destination_icao} goes back to the shared mission board. There is no penalty and you can accept another mission right away.</AlertDialogDescription>
+                <AlertDialogDescription>{airportLabel(m.origin_icao, m.origin_name)} → {airportLabel(m.destination_icao, m.destination_name)} goes back to the shared mission board. There is no penalty and you can accept another mission right away.</AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>Keep mission</AlertDialogCancel>

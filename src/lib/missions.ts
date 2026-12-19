@@ -7,6 +7,9 @@ export type Mission = {
   status: "OPEN" | "ACCEPTED" | "COMPLETED" | string;
   origin_icao: string;
   destination_icao: string;
+  /** CR-84 (docs/sql/0178): airports.name from the same get_mission_board call; absent before 0178 / unknown ICAO. */
+  origin_name?: string | null;
+  destination_name?: string | null;
   distance_nm: number;
   cargo_kg: number;
   passengers: number;
