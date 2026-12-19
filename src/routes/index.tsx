@@ -23,7 +23,7 @@ export const Route = createFileRoute("/")({
   loader: async () => ({ telemetry: await getWorldTelemetry().catch(() => null) }),
   head: () => ({
     meta: [
-      { title: "SmoothSky · Persistent Aviation World" },
+      { title: "SmoothSky · Career & Community Mod - Persistent Aviation World" },
       { name: "description", content: "SmoothSky is a persistent aviation world for MSFS and X-Plane: no grind, real stakes. Every flight pays its way and every decision counts." },
       { property: "og:title", content: "SmoothSky · Persistent Aviation World" },
       { property: "og:description", content: "No grind, real stakes: a shared airline economy, freighters, co-op relay freight, real-world crisis missions and live ACARS across 31,000+ airports." },
