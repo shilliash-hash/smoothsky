@@ -23,6 +23,7 @@ export type WeatherOps = {
   drift_err_kt: number | null;
   rep_mult: number;
   punct_exempt: boolean;
+  punct_tol?: number;                 // CR-85a: block multiplier for punctuality (1 = none), only returned after 0180
   bonus_sc: number;
   bonus_note: string | null;
   is_record: boolean;

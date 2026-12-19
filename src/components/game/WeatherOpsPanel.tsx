@@ -79,7 +79,9 @@ export function WeatherOpsPanel({ data }: { data: WeatherOps }) {
     <p className={`mt-2 text-xs ${effects ? "text-primary" : "text-muted-foreground"}`}>
       {matched ? (effects
         ? <>Weather level {data.level}: landing rating ×{Number(data.rep_mult).toFixed(2)}{data.punct_exempt ? " · a late arrival is not rated" : ""}{data.bonus_sc > 0 ? ` · bonus +${formatCr(data.bonus_sc)}` : data.bonus_note ? ` · ${bonusNoteLabel[data.bonus_note] ?? data.bonus_note}` : ""}{data.is_record ? " · new crosswind record" : ""}</>
-        : "Match, but the weather was easy: nothing to add.")
+        : (data.punct_tol && data.punct_tol > 1
+          ? `Match in real wind: no weather bonus, but a delay of up to ${Math.round((data.punct_tol - 1) * 100)}% of the scheduled block is forgiven.`
+          : "Match, but the weather was easy: nothing to add."))
         : matchLabel[data.match]}
     </p>
   </div>;
