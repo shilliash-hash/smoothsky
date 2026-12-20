@@ -77,13 +77,17 @@ export const deleteAdminAccount = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const target = await supabaseAdmin.auth.admin.getUserById(data.userId);
     if (target.error || !target.data.user) throw new Error("Player account not found. Refresh the list.");
-    const cleanup = await context.supabase.rpc("admin_delete_user_and_company", { p_user_id: data.userId });
+    // CR-86 (docs/sql/0182): anonymise instead of deleting history (settled flights and ledgers stay intact),
+    // then SOFT-delete the sign-in identity. admin_delete_user_and_company (hard delete) is no longer called.
+    const cleanup = await context.supabase.rpc("account_deletion_execute" as never, { p_user_id: data.userId } as never);
     if (cleanup.error) throw new Error(cleanup.error.message);
-    const deleted = await supabaseAdmin.auth.admin.deleteUser(data.userId);
+    const deleted = await supabaseAdmin.auth.admin.deleteUser(data.userId, true);
     if (deleted.error) {
-      console.error("Account identity deletion failed after application cleanup", deleted.error.code);
-      throw new Error("Game data was removed, but the sign-in account could not be deleted. Retry Delete to finish.");
+      console.error("Account identity deletion failed after anonymisation", deleted.error.code);
+      throw new Error("Game data was anonymised, but the sign-in account could not be deleted. Retry Delete to finish.");
     }
+    const marked = await supabaseAdmin.rpc("account_deletion_mark_auth_deleted" as never, { p_user_id: data.userId } as never);
+    if (marked.error) console.error("[cr86] mark_auth_deleted failed", marked.error.message);
     return { deleted: true };
   });
 export const saveAdminData = createServerFn({ method: "POST" })

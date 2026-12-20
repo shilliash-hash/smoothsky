@@ -7,6 +7,7 @@ import { Users, Package, Radio, MapPin, Building2, UserRound, PlaneLanding, Hear
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/game/Logo";
 import { FidsReadout } from "@/components/game/FidsReadout";
+import { LegalFooter } from "@/components/legal/LegalFooter";
 import apron from "@/assets/flight-deck-apron.webp.asset.json";
 
 const DISCORD_URL = "https://discord.gg/Ptepd4dVNF";
@@ -264,6 +265,7 @@ function Index() {
           </div>
         </section>
         <footer className="readout mt-16 flex flex-wrap justify-between gap-3 border-t border-border pt-5 text-xs text-muted-foreground"><span>SmoothSky · Persistent Aviation World</span><span>MSFS 2020 / 2024 · X-Plane 12</span><span>Company · Career · Flight</span></footer>
+        <LegalFooter className="mt-3 border-t-0 pt-0" />
         </div>
       </main>
     </div>

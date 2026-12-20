@@ -15,6 +15,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { SupporterBadge } from "./SupporterBadge";
 import { recruitmentDot } from "@/lib/recruitment";
 import { allianceColumns, allianceDot, showAllianceNav } from "@/lib/alliances";
+import { LegalFooter } from "@/components/legal/LegalFooter";
+import { LegalReacceptDialog } from "@/components/legal/LegalReacceptDialog";
 
 export function AppShell({
   children,
@@ -138,7 +140,12 @@ export function AppShell({
           </div>
         </div>
       </header>
-      <main className="deck-content mx-auto max-w-[1600px] px-4 py-8 sm:px-6 lg:px-8">{children}</main>
+      <main className="deck-content mx-auto max-w-[1600px] px-4 py-8 sm:px-6 lg:px-8">
+        {/* CR-86: re-accept modal + deletion banner; one cached legal_status read (staleTime 1 h, no polling). */}
+        <LegalReacceptDialog />
+        {children}
+        <LegalFooter className="mt-12" />
+      </main>
     </div>
   );
 }

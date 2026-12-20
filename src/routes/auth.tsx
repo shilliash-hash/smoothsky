@@ -9,6 +9,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Logo } from "@/components/game/Logo";
 // Google sign-in is hidden during the closed beta: the /~oauth broker is not served by the Worker (404) and OAuth accounts would bypass the admin approval gate.
 import { accountHome } from "@/lib/account-home";
+import { Checkbox } from "@/components/ui/checkbox";
+import { LegalFooter } from "@/components/legal/LegalFooter";
+import { LEGAL_OPERATOR, signupLegalMetadata } from "@/lib/legal";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
@@ -36,6 +39,7 @@ function AuthPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [agreed, setAgreed] = useState(false);
 
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((_e, session) => {
@@ -57,8 +61,9 @@ function AuthPage() {
   async function signUp(e: React.FormEvent) {
     e.preventDefault();
     if (password.length < 8) { toast.error("Password must be at least 8 characters"); return; }
+    if (!agreed) { toast.error("Please accept the Terms and the Privacy Policy"); return; }
     setBusy(true);
-    const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + "/auth" } });
+    const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + "/auth", data: signupLegalMetadata() } });
     setBusy(false);
     if (error) { toast.error(error.message); return; }
     if (!data.session) setSent(true);
@@ -99,7 +104,13 @@ function AuthPage() {
                       <Label htmlFor={`${mode}-pw`}>Password</Label>
                       <Input id={`${mode}-pw`} type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
                     </div>
-                    <Button type="submit" className="w-full" disabled={busy}>
+                    {mode === "signup" && (
+                      <label className="flex items-start gap-2 text-xs text-muted-foreground">
+                        <Checkbox checked={agreed} onCheckedChange={v => setAgreed(v === true)} className="mt-0.5" aria-label="Accept the Terms and the Privacy Policy" />
+                        <span>I am at least {LEGAL_OPERATOR.minimumAge} and I accept the <Link to="/terms" target="_blank" className="text-primary hover:underline">Terms of Service</Link>. I have read the <Link to="/privacy" target="_blank" className="text-primary hover:underline">Privacy Policy</Link>.</span>
+                      </label>
+                    )}
+                    <Button type="submit" className="w-full" disabled={busy || (mode === "signup" && !agreed)}>
                       {mode === "signin" ? "Sign in" : "Create account"}
                     </Button>
                     {mode === "signin" && (
@@ -112,6 +123,7 @@ function AuthPage() {
           )}
         </div>
         <p className="mt-6 text-center text-xs text-muted-foreground"><Link to="/" className="hover:text-primary">← Back</Link></p>
+        <LegalFooter className="mt-6" />
       </div>
     </div>
   );

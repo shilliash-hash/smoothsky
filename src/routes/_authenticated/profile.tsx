@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { PilotApplicationsPanel } from "@/components/game/PilotApplicationsPanel";
+import { PrivacyPanel } from "@/components/legal/PrivacyPanel";
 import { supabase } from "@/integrations/supabase/client";
 import { companyQuery, economyQuery } from "@/lib/game";
 import { HIRING_MODES, RECRUITMENT_TEXT_MAX, recruitmentSettings, type HiringMode } from "@/lib/recruitment-rules";
@@ -163,6 +164,9 @@ function Profile() {
     {role === "PILOT_ONLY" && c && <PilotRecruitment career={c} hiring={hiring} onChanged={async () => { await Promise.all([refetch(), qc.invalidateQueries({ queryKey: ["hiring"] }), qc.invalidateQueries({ queryKey: ["pilot-ops"] })]); }} />}
 
     <StakesAndHangar role={role} companyOffer={company ? Number(company.stake_offer_pct ?? 0) : null} />
+
+    {/* CR-86: GDPR export + account deletion (docs/sql/0182). Reuses the cached legal_status read. */}
+    <PrivacyPanel />
   </AppShell>;
 }
 

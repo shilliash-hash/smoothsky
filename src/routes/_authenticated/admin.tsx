@@ -23,6 +23,7 @@ import { AdminPirepReview } from "@/components/game/AdminPirepReview";
 import { AdminLeagueSeasons } from "@/components/game/AdminLeagueSeasons";
 import { AdminAlliances } from "@/components/game/AdminAlliances";
 import { AdminBetaAccess } from "@/components/game/AdminBetaAccess";
+import { AdminAccountDeletions } from "@/components/game/AdminAccountDeletions";
 import { recruitmentSettings } from "@/lib/recruitment-rules";
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { saveOperatingRules } from "@/lib/fleet.functions";
@@ -151,6 +152,7 @@ function Admin() {
           <TabsTrigger value="airport-dev">Airport development</TabsTrigger>
           <TabsTrigger value="airport-size">Airport T-tool</TabsTrigger>
           <TabsTrigger value="beta">Beta access</TabsTrigger>
+          <TabsTrigger value="deletions">Account deletions</TabsTrigger>
         </TabsList>
         <TabsContent value="economy" className="mt-6">
           <OperatingRulesEditor />
@@ -538,6 +540,10 @@ function Admin() {
         <TabsContent value="beta" className="mt-6">
           {/* CR-67b: mounted only while this tab is open — keyset pages, staleTime 60 s, no polling (docs/sql/0158). */}
           <AdminBetaAccess />
+        </TabsContent>
+        <TabsContent value="deletions" className="mt-6">
+          {/* CR-86: mounted only while this tab is open — keyset pages, staleTime 60 s, no polling (docs/sql/0182). */}
+          <AdminAccountDeletions />
         </TabsContent>
         <TabsContent value="airport-size" className="mt-6">
           {/* CR-69: mounted only while this tab is open — reads one airport on demand (docs/sql/0160). */}

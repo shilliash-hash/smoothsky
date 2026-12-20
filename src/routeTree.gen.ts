@@ -12,7 +12,11 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as CookiesRouteImport } from './routes/cookies'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SupporterTermsRouteImport } from './routes/supporter-terms'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedAlliancesRouteImport } from './routes/_authenticated/alliances'
 import { Route as AuthenticatedBasesRouteImport } from './routes/_authenticated/bases'
@@ -49,9 +53,29 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CookiesRoute = CookiesRouteImport.update({
+  id: '/cookies',
+  path: '/cookies',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupporterTermsRoute = SupporterTermsRouteImport.update({
+  id: '/supporter-terms',
+  path: '/supporter-terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
@@ -165,7 +189,11 @@ const ApiPublicAirportDiagramIcaoRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/cookies': typeof CookiesRoute
+  '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/supporter-terms': typeof SupporterTermsRoute
+  '/terms': typeof TermsRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/alliances': typeof AuthenticatedAlliancesRoute
   '/bases': typeof AuthenticatedBasesRoute
@@ -191,7 +219,11 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/cookies': typeof CookiesRoute
+  '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/supporter-terms': typeof SupporterTermsRoute
+  '/terms': typeof TermsRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/alliances': typeof AuthenticatedAlliancesRoute
   '/bases': typeof AuthenticatedBasesRoute
@@ -219,7 +251,11 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/cookies': typeof CookiesRoute
+  '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/supporter-terms': typeof SupporterTermsRoute
+  '/terms': typeof TermsRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
   '/_authenticated/alliances': typeof AuthenticatedAlliancesRoute
   '/_authenticated/bases': typeof AuthenticatedBasesRoute
@@ -247,7 +283,11 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
+    | '/cookies'
+    | '/privacy'
     | '/reset-password'
+    | '/supporter-terms'
+    | '/terms'
     | '/admin'
     | '/alliances'
     | '/bases'
@@ -273,7 +313,11 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/cookies'
+    | '/privacy'
     | '/reset-password'
+    | '/supporter-terms'
+    | '/terms'
     | '/admin'
     | '/alliances'
     | '/bases'
@@ -300,7 +344,11 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/cookies'
+    | '/privacy'
     | '/reset-password'
+    | '/supporter-terms'
+    | '/terms'
     | '/_authenticated/admin'
     | '/_authenticated/alliances'
     | '/_authenticated/bases'
@@ -328,7 +376,11 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  CookiesRoute: typeof CookiesRoute
+  PrivacyRoute: typeof PrivacyRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  SupporterTermsRoute: typeof SupporterTermsRoute
+  TermsRoute: typeof TermsRoute
   ApiPublicAcarsActiveRoute: typeof ApiPublicAcarsActiveRoute
   ApiPublicAcarsConnectRoute: typeof ApiPublicAcarsConnectRoute
   ApiPublicAcarsPirepRoute: typeof ApiPublicAcarsPirepRoute
@@ -359,11 +411,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/cookies': {
+      id: '/cookies'
+      path: '/cookies'
+      fullPath: '/cookies'
+      preLoaderRoute: typeof CookiesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reset-password': {
       id: '/reset-password'
       path: '/reset-password'
       fullPath: '/reset-password'
       preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/supporter-terms': {
+      id: '/supporter-terms'
+      path: '/supporter-terms'
+      fullPath: '/supporter-terms'
+      preLoaderRoute: typeof SupporterTermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/admin': {
@@ -561,7 +641,11 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  CookiesRoute: CookiesRoute,
+  PrivacyRoute: PrivacyRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  SupporterTermsRoute: SupporterTermsRoute,
+  TermsRoute: TermsRoute,
   ApiPublicAcarsActiveRoute: ApiPublicAcarsActiveRoute,
   ApiPublicAcarsConnectRoute: ApiPublicAcarsConnectRoute,
   ApiPublicAcarsPirepRoute: ApiPublicAcarsPirepRoute,
