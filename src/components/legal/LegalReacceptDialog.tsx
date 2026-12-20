@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -27,6 +27,8 @@ export function LegalReacceptDialog() {
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const needs = data?.needs ?? [];
+  // On /profile the dialog stays closed so "Privacy & data" (export / delete account) is reachable without accepting.
+  const onProfile = useRouterState({ select: st => st.location.pathname.startsWith("/profile") });
 
   async function submit() {
     if (!checked || busy) return;
@@ -47,7 +49,7 @@ export function LegalReacceptDialog() {
         <Link to="/profile" hash="privacy" className="text-primary hover:underline">Cancel or review</Link>
       </div>
     )}
-    <Dialog open={needs.length > 0}>
+    <Dialog open={needs.length > 0 && !onProfile}>
       <DialogContent className="max-w-lg [&>button]:hidden" onEscapeKeyDown={e => e.preventDefault()} onInteractOutside={e => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>Updated {needs.map(d => NAMES[d].label).join(" and ")}</DialogTitle>
