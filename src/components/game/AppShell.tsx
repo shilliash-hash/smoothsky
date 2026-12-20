@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Logo } from "./Logo";
 import aurora from "@/assets/smoothsky-aurora-logo.png.asset.json";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { SupporterBadge } from "./SupporterBadge";
+import { SupporterBadge, SupportLink } from "./SupporterBadge";
 import { recruitmentDot } from "@/lib/recruitment";
 import { allianceColumns, allianceDot, showAllianceNav } from "@/lib/alliances";
 import { LegalFooter } from "@/components/legal/LegalFooter";
@@ -120,7 +120,8 @@ export function AppShell({
               </TooltipTrigger>
               <TooltipContent>Pilot's Guide</TooltipContent>
             </Tooltip>
-            {company?.is_supporter && <SupporterBadge />}
+            {/* Badge from the already-loaded company row; link shown once that row is known (no flash while loading). */}
+            {company?.is_supporter ? <SupporterBadge /> : company !== undefined && <SupportLink />}
             {isAdmin && (
               <Button asChild variant="ghost" size="sm">
                 <Link to="/admin">

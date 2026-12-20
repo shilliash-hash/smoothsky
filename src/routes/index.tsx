@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { KOFI_URL } from "@/lib/support";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { accountHome } from "@/lib/account-home";
@@ -264,7 +265,7 @@ function Index() {
             <a href={DISCORD_URL} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex items-center gap-1.5 text-sm text-primary hover:text-amber"><DiscordIcon className="h-4 w-4" />Join the Discord ↗</a>
           </div>
         </section>
-        <footer className="readout mt-16 flex flex-wrap justify-between gap-3 border-t border-border pt-5 text-xs text-muted-foreground"><span>SmoothSky · Persistent Aviation World</span><span>MSFS 2020 / 2024 · X-Plane 12</span><span>Company · Career · Flight</span></footer>
+        <footer className="readout mt-16 flex flex-wrap justify-between gap-3 border-t border-border pt-5 text-xs text-muted-foreground"><span>SmoothSky · Persistent Aviation World</span><span>MSFS 2020 / 2024 · X-Plane 12</span><span>Company · Career · Flight</span><a href={KOFI_URL} target="_blank" rel="noopener noreferrer" className="hover:text-amber">Free to fly · Support on Ko-fi ↗</a></footer>
         <LegalFooter className="mt-3 border-t-0 pt-0" />
         </div>
       </main>

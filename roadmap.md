@@ -473,7 +473,7 @@
 
 ## Post-1.0 backlog
 - [ ] CR-45 — Commercial FBO tiers & guest revenue → designed with CR-80 (SC flow guard), see the CR-45 / CR-80 section; waiting for PROD.
-- [ ] Donation link — the disabled placeholder was removed with the rules modal (Pilot's Guide); re-add only when a payment/support destination exists.
+- [x] Donation link (2026-12-20, after CR-86): Ko-fi https://ko-fi.com/smoothsky via `src/lib/support.ts`; top-bar "♥ Support" for players without the badge (`SupportLink`), "Supporting SmoothSky" note in /guide with a link to `/supporter-terms`, landing footer link. Static links only, no SQL. Badge stays manual (Admin → Users & companies); no economic advantage; refunds per `/supporter-terms`. Known gap: pilot-only accounts without a company cannot hold the badge (the link text says airline owners).
 - [ ] Verify and apply repair in the user's isolated 49,000-airport database — current development and production query tools both return the 7,529-airport database without CYYR.
 - [ ] Full historical rental type attribution and realized FBO/MRO/feeder ROI require owner-safe historical identity/savings snapshots; current report retains unidentified entries and labels plan savings rather than inventing results.
 
