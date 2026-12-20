@@ -33,6 +33,8 @@ import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authentic
 import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated/profile'
 import { Route as AuthenticatedRadarRouteImport } from './routes/_authenticated/radar'
 import { Route as AuthenticatedUsedMarketRouteImport } from './routes/_authenticated/used-market'
+import { Route as FSlugRouteImport } from './routes/f.$slug'
+import { Route as OgSlugRouteImport } from './routes/og.$slug'
 import { Route as ApiPublicAcarsActiveRouteImport } from './routes/api/public/acars/active'
 import { Route as ApiPublicAcarsConnectRouteImport } from './routes/api/public/acars/connect'
 import { Route as ApiPublicAcarsPirepRouteImport } from './routes/api/public/acars/pirep'
@@ -159,6 +161,16 @@ const AuthenticatedUsedMarketRoute = AuthenticatedUsedMarketRouteImport.update({
   path: '/used-market',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const FSlugRoute = FSlugRouteImport.update({
+  id: '/f/$slug',
+  path: '/f/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OgSlugRoute = OgSlugRouteImport.update({
+  id: '/og/$slug',
+  path: '/og/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicAcarsActiveRoute = ApiPublicAcarsActiveRouteImport.update({
   id: '/api/public/acars/active',
   path: '/api/public/acars/active',
@@ -210,6 +222,8 @@ export interface FileRoutesByFullPath {
   '/profile': typeof AuthenticatedProfileRoute
   '/radar': typeof AuthenticatedRadarRoute
   '/used-market': typeof AuthenticatedUsedMarketRoute
+  '/f/$slug': typeof FSlugRoute
+  '/og/$slug': typeof OgSlugRoute
   '/api/public/acars/active': typeof ApiPublicAcarsActiveRoute
   '/api/public/acars/connect': typeof ApiPublicAcarsConnectRoute
   '/api/public/acars/pirep': typeof ApiPublicAcarsPirepRoute
@@ -240,6 +254,8 @@ export interface FileRoutesByTo {
   '/profile': typeof AuthenticatedProfileRoute
   '/radar': typeof AuthenticatedRadarRoute
   '/used-market': typeof AuthenticatedUsedMarketRoute
+  '/f/$slug': typeof FSlugRoute
+  '/og/$slug': typeof OgSlugRoute
   '/api/public/acars/active': typeof ApiPublicAcarsActiveRoute
   '/api/public/acars/connect': typeof ApiPublicAcarsConnectRoute
   '/api/public/acars/pirep': typeof ApiPublicAcarsPirepRoute
@@ -272,6 +288,8 @@ export interface FileRoutesById {
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
   '/_authenticated/radar': typeof AuthenticatedRadarRoute
   '/_authenticated/used-market': typeof AuthenticatedUsedMarketRoute
+  '/f/$slug': typeof FSlugRoute
+  '/og/$slug': typeof OgSlugRoute
   '/api/public/acars/active': typeof ApiPublicAcarsActiveRoute
   '/api/public/acars/connect': typeof ApiPublicAcarsConnectRoute
   '/api/public/acars/pirep': typeof ApiPublicAcarsPirepRoute
@@ -304,6 +322,8 @@ export interface FileRouteTypes {
     | '/profile'
     | '/radar'
     | '/used-market'
+    | '/f/$slug'
+    | '/og/$slug'
     | '/api/public/acars/active'
     | '/api/public/acars/connect'
     | '/api/public/acars/pirep'
@@ -334,6 +354,8 @@ export interface FileRouteTypes {
     | '/profile'
     | '/radar'
     | '/used-market'
+    | '/f/$slug'
+    | '/og/$slug'
     | '/api/public/acars/active'
     | '/api/public/acars/connect'
     | '/api/public/acars/pirep'
@@ -365,6 +387,8 @@ export interface FileRouteTypes {
     | '/_authenticated/profile'
     | '/_authenticated/radar'
     | '/_authenticated/used-market'
+    | '/f/$slug'
+    | '/og/$slug'
     | '/api/public/acars/active'
     | '/api/public/acars/connect'
     | '/api/public/acars/pirep'
@@ -381,6 +405,8 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   SupporterTermsRoute: typeof SupporterTermsRoute
   TermsRoute: typeof TermsRoute
+  FSlugRoute: typeof FSlugRoute
+  OgSlugRoute: typeof OgSlugRoute
   ApiPublicAcarsActiveRoute: typeof ApiPublicAcarsActiveRoute
   ApiPublicAcarsConnectRoute: typeof ApiPublicAcarsConnectRoute
   ApiPublicAcarsPirepRoute: typeof ApiPublicAcarsPirepRoute
@@ -558,6 +584,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedUsedMarketRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/f/$slug': {
+      id: '/f/$slug'
+      path: '/f/$slug'
+      fullPath: '/f/$slug'
+      preLoaderRoute: typeof FSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/og/$slug': {
+      id: '/og/$slug'
+      path: '/og/$slug'
+      fullPath: '/og/$slug'
+      preLoaderRoute: typeof OgSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/acars/active': {
       id: '/api/public/acars/active'
       path: '/api/public/acars/active'
@@ -646,6 +686,8 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SupporterTermsRoute: SupporterTermsRoute,
   TermsRoute: TermsRoute,
+  FSlugRoute: FSlugRoute,
+  OgSlugRoute: OgSlugRoute,
   ApiPublicAcarsActiveRoute: ApiPublicAcarsActiveRoute,
   ApiPublicAcarsConnectRoute: ApiPublicAcarsConnectRoute,
   ApiPublicAcarsPirepRoute: ApiPublicAcarsPirepRoute,

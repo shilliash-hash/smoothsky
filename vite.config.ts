@@ -10,6 +10,21 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
 export default defineConfig({
+  vite: {
+    plugins: [
+      {
+        // CR-87: resvg's compiled wasm must reach Nitro untouched. The Vite SSR step leaves the `*.wasm?module` import in the bundle and Nitro's own
+        // unwasm plugin (enabled by default) turns it into a WebAssembly.Module for the Worker. Applies to this one suffix only (not ssr.external).
+        name: "smoothsky-wasm-module-passthrough",
+        enforce: "pre",
+        async resolveId(this: { resolve: (id: string, importer?: string, o?: { skipSelf?: boolean }) => Promise<{ id: string } | null> }, id: string, importer?: string) {
+          if (!/\.wasm\?module$/.test(id)) return null;
+          const file = await this.resolve(id.replace(/\?module$/, ""), importer, { skipSelf: true });
+          return file ? { id: `${file.id}?module`, external: true } : null;
+        },
+      },
+    ],
+  },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this

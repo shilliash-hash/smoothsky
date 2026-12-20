@@ -10,6 +10,7 @@ import { flightDebriefQuery } from "@/lib/flight-details";
 import { eventKindLabel, eventNoteLabel, flightReputationEventQuery } from "@/lib/reputation";
 import { flightWeatherOpsQuery } from "@/lib/weather-ops";
 import { WeatherOpsPanel } from "./WeatherOpsPanel";
+import { ShareFlightCard } from "./ShareFlightCard";
 
 export function FlightDebrief({ flightNumber, route, flightId, ...baseFlight }: DebriefFlight & { flightNumber: string | null; route: string; flightId?: string }) {
   const [open, setOpen] = useState(false);
@@ -116,6 +117,7 @@ export function FlightDebrief({ flightNumber, route, flightId, ...baseFlight }: 
             </dd>}
           </div>
         </dl>
+        {flightId && details?.settlement && <ShareFlightCard flightId={flightId} />}
         </>}
       </DialogContent>
     </Dialog>

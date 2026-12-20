@@ -198,7 +198,7 @@ const MANUAL: ChapterDef[] = [
         <>To keep seasons fair, only a few flights per route and day count, Smooth Landing needs a minimum number of landings, a medal needs a minimum number of flights in that league, and results that come from an exploit can be removed before the trophies are handed out.</>,
         <>Before Live the <K>Beta Season</K> runs without an end date. When it closes, its leaders keep a Beta Season trophy and active beta pilots get a <K>Beta Pilot</K> badge for good.</>,
         <>A top-3 place in any league also shows as a badge on your public company dossier; click an airline on the leaderboard to see its badges and Butter Boss tiers.</>,
-        <>Landing records, new airlines, new bases, hiring airlines, crises and a twice-daily ops digest are posted automatically to the SmoothSky Discord. Only your callsign, airline, aircraft and route are shown, never money; you can hide your callsign on your <L to="/profile">Pilot profile</L>.</>,
+        <>Landing records, new airlines, new bases, hiring airlines, crises and a twice-daily ops digest are posted automatically to the SmoothSky Discord. Only your callsign, airline, aircraft and route are shown, never money; you can hide your callsign on your <L to="/profile">Pilot profile</L>. In a flight's Debrief you can also create a public flight card (a link and an image for Discord or Reddit) from a flight you flew yourself: you choose whether it shows your callsign and the flight details, it never shows money, and you can withdraw it at any time.</>,
       ] },
     ],
     captain: <>Pick one league that fits your flying and aim for it. A focused airline climbs faster than one that tries everything at once.</>,
