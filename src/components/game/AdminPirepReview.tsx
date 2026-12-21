@@ -75,6 +75,7 @@ export function AdminPirepReview() {
       setPending(null);
       setNote("");
       await qc.invalidateQueries({ queryKey: ["admin-pirep-review"] });
+      void qc.invalidateQueries({ queryKey: ["admin-attention"] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Action failed");
     } finally {

@@ -846,3 +846,10 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [ ] PROD: read-only check of the current `site_public_settings` / `admin_set_site_setting` / `admin_beta_list` / hook definitions, then 0185; add the Worker secrets; push the files; test with the switch OFF; then ON.
 - [ ] Cloudflare WAF Rate Limiting rule on `/api/public/beta-request` (belt and braces next to the per-IP limit in SQL).
 - [ ] Later: `?ref=<slug>` from the Flight Card CTA (CR-87b), double opt-in link if foreign addresses show up, SC-linking suggestions from the sign-up gate (CR-80 follow-up), `restructure_company` starting-capital limit (before a Live launch with open inflow), `admin_players` keyset (CR-88).
+
+## CR-91 — Admin inbox (red bubble in the top bar for items waiting on an admin)
+- [x] Request (Maciek, 2026-12-21): an admin should see at a glance that something waits (PIREP review, new account to approve, anything added later) instead of guessing.
+- [x] `docs/sql/0186_cr91_admin_attention.sql` (manual, replayable; requires 0146, 0157, 0182, `is_admin()`): `admin_attention()` — SECURITY DEFINER, STABLE, `is_admin()` first, REVOKE anon; returns `[{key,label,section,count}]` (counts only, no personal data), each count capped at 100 via a partial index / queue index. Sources: `pirep_reviews` OPEN, `beta_access` PENDING, `account_deletions` SCHEDULED and due. New source = one UNION ALL block at `/*CR91:sources*/`; label and admin section come from the server, so no frontend change. Read-only: no ledger, flight, quote or settlement impact. Rollback: DROP FUNCTION (frontend shows nothing).
+- [x] Frontend: `src/lib/admin-attention.ts` (enabled only for admins, staleTime 5 min, no polling / focus refetch); AppShell red bubble next to ADMIN with a tooltip breakdown; Admin group buttons and section tabs show the per-section count; PIREP review, Beta access and Account deletions actions invalidate `["admin-attention"]`. Works before 0186 is run (RPC error = no bubble).
+- [ ] PROD: run 0186 in Supabase, then check the bubble. Later: add sources (e.g. support messages) at `/*CR91:sources*/`.
+

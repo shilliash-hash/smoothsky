@@ -40,6 +40,7 @@ export function AdminAccountDeletions() {
       await execute({ data: { userId: row.user_id, confirmation: "DELETE" } });
       toast.success("Account anonymised and sign-in deleted");
       await qc.invalidateQueries({ queryKey: ["admin-account-deletions"] });
+      void qc.invalidateQueries({ queryKey: ["admin-attention"] });
     } catch (e) { toast.error(e instanceof Error ? e.message : "Action failed"); }
     finally { setBusy(null); }
   }

@@ -66,7 +66,7 @@ export function AdminBetaAccess() {
   const counts = q.data?.pages[0]?.counts ?? undefined;
   const limits = q.data?.pages[0]?.limits ?? undefined;
   useEffect(() => { if (limits) setCaps({ daily_approval_cap: String(limits.daily_approval_cap), pending_cap: String(limits.pending_cap), ip_daily_limit: String(limits.ip_daily_limit) }); }, [limits?.daily_approval_cap, limits?.pending_cap, limits?.ip_daily_limit]); // eslint-disable-line react-hooks/exhaustive-deps
-  const refresh = () => qc.invalidateQueries({ queryKey: ["admin-beta-access"] });
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["admin-attention"] }); return qc.invalidateQueries({ queryKey: ["admin-beta-access"] }); };
   const requestsOn = settings.data?.["beta_requests_enabled"]?.value === true;
   const invitesOn = settings.data?.["beta_admin_invites_enabled"]?.value !== false; // default on until 0185 is run
 

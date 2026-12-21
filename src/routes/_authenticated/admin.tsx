@@ -1,6 +1,6 @@
 import { displayTerminology } from "@/lib/display-terminology";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { Plus, Save, Shield, X, RotateCcw, Trash2, Loader2 } from "lucide-react";
@@ -28,6 +28,7 @@ import { recruitmentSettings } from "@/lib/recruitment-rules";
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { saveOperatingRules } from "@/lib/fleet.functions";
 import { AdminDonations } from "@/components/game/AdminDonations";
+import { adminAttentionQuery, attentionBySection, attentionLabel } from "@/lib/admin-attention";
 import { ADMIN_GROUPS, DEFAULT_SECTION, findSection, groupOfSection, isSectionId, keySection } from "@/lib/admin-sections";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
@@ -84,6 +85,7 @@ function Admin() {
   const { data } = useSuspenseQuery(adminDataQuery);
   const { data: company } = useSuspenseQuery(companyQuery);
   const qc = useQueryClient();
+  const { data: attention } = useQuery(adminAttentionQuery); // CR-91: cached from the top bar (same key), no extra request
   // CR-88: section lives in the URL (?s=airlift) so reload and shared links land in the same place.
   const urlSearch = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -158,6 +160,7 @@ function Admin() {
           <Button key={group.id} size="sm" variant={group.id === activeGroup.id ? "default" : "outline"} aria-pressed={group.id === activeGroup.id}
             onClick={() => goTo(group.sections[0]!.id)}>
             {group.label}
+            {group.sections.reduce((n, sec) => n + attentionBySection(attention, sec.id), 0) > 0 ? <span className="ml-1.5 rounded-full bg-destructive px-1.5 text-[10px] leading-4 text-destructive-foreground">{attentionLabel(group.sections.reduce((n, sec) => n + attentionBySection(attention, sec.id), 0))}</span> : null}
             {group.id === "site-system" && unassignedCount > 0 ? <span className="ml-1.5 text-amber">●</span> : null}
           </Button>
         ))}
@@ -178,7 +181,7 @@ function Admin() {
       <Tabs value={section} onValueChange={goTo} className={needle ? "hidden" : "mt-4"}>
         <TabsList className="h-auto flex-wrap">
           {activeGroup.sections.filter(item => item.id !== "unassigned" || unassignedCount > 0).map(item => (
-            <TabsTrigger key={item.id} value={item.id}>{item.label}{item.generic ? <span className="ml-1.5 text-[10px] text-muted-foreground">{countFor(item.id)}</span> : null}</TabsTrigger>
+            <TabsTrigger key={item.id} value={item.id}>{item.label}{attentionBySection(attention, item.id) > 0 ? <span className="ml-1.5 rounded-full bg-destructive px-1.5 text-[10px] leading-4 text-destructive-foreground">{attentionLabel(attentionBySection(attention, item.id))}</span> : null}{item.generic ? <span className="ml-1.5 text-[10px] text-muted-foreground">{countFor(item.id)}</span> : null}</TabsTrigger>
           ))}
         </TabsList>
         <TabsContent value="economy" className="mt-6">

@@ -6,6 +6,7 @@ import { getPilotProfile } from "@/lib/pilot.functions";
 import { acarsOnline } from "@/lib/acars-status";
 import { Info, LogOut, Shield, User } from "lucide-react";
 import { adminAccessQuery } from "@/lib/admin";
+import { adminAttentionQuery, attentionLabel, attentionTotal } from "@/lib/admin-attention";
 import { companyQuery } from "@/lib/game";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,9 @@ export function AppShell({
   const company = suppliedCompany === undefined ? ownCompany : suppliedCompany;
   // Authorization comes from user_roles, never from company ownership.
   const { data: isAdmin } = useQuery(adminAccessQuery);
+  // CR-91: counts of things waiting for an admin; runs only for admins, staleTime 5 min, no polling.
+  const { data: attention } = useQuery({ ...adminAttentionQuery, enabled: isAdmin === true });
+  const attentionCount = attentionTotal(attention);
   const loadPilot = useServerFn(getPilotProfile);
   const { data: pilot } = useQuery({ queryKey: ["pilot-profile"], queryFn: () => loadPilot(), staleTime: 15 * 60_000, refetchInterval: false });
   const [now, setNow] = useState(0);
@@ -119,6 +123,7 @@ export function AppShell({
                 <Link to="/admin">
                   <Shield className="h-3.5 w-3.5" />
                   <span className="readout text-xs">ADMIN</span>
+                  {attentionCount > 0 && <span aria-label={`${attentionCount} admin item(s) waiting`} title={(attention ?? []).map(i => `${i.count} ${i.label}`).join(" · ")} className="ml-0.5 rounded-full bg-destructive px-1.5 text-[10px] leading-4 text-destructive-foreground">{attentionLabel(attentionCount)}</span>}
                 </Link>
               </Button>
             )}
