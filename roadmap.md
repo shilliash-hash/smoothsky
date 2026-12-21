@@ -870,3 +870,11 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Not touched: rates, rewards, escrow, legs, ledger, quotes, settlements, ACARS.
 - [x] Local PostgreSQL 16 `t94.py` 34/34 (3x replay, thresholds on the PROD catalogue, row parity with `get_coop_board`, filters, keyset, permissions); `tsc` clean, `coop.test.ts`, `vite build` OK.
 - [ ] PROD: run 0189 FIRST, then push the frontend.
+
+## CR-95 — Bizjet hubs: usable admin editor, guaranteed hub offers, Biz hub icon
+- [x] Request (Maciek, 2026-12-21): the "Mission Bizjet Hubs" admin field shows 30 empty "Size N" boxes, no hub mission is ever seen, hubs should have an icon.
+- [x] Findings: `EconomyRow` treated every array as numbers per airport size (30 ICAO codes = 30 blank number fields; the stored list was never changed, the server rejects such a save). Settings stored as an object (all `mission_class_*`) showed one blank number field, and typing a number there replaced the whole object. Switches without their own rule could not be saved. The generator (0177) works, but its 0.3 roll per mission gave about 20 % in a simulation on the real airport map, and nothing marked a hub. The Dispatch route board never uses the hub list. `0177` was missing from the repo and is added.
+- [x] `docs/sql/0190_cr95_bizjet_hub_quota.sql` (manual, replayable; requires 0177, 0178): the roll is replaced by a target, `ceil(open target x mission_bizjet_hub_share)` open Bizjet offers to a hub (6 x 0.3 = 2) whenever a hub is in range (`/*CR95:quota*/`); `get_mission_board` returns `origin_biz_hub` / `destination_biz_hub` (`/*CR95:hubs*/`). Existing offers, frozen payouts, quotes, settlements and the ledger are untouched.
+- [x] Admin: ICAO list editor (codes checked against the airport catalogue), one labelled field per pill for `mission_class_*`, text and raw JSON editors for the rest (`AdminValueEditors.tsx`); `validateSameShape` on the server keeps the kind of value and the exact keys of an object.
+- [x] Biz hub icon (`BizHubIcon.tsx`): /missions, Dashboard board, Dispatch route board with a legend, radar airport card. Dispatch and radar read the already cached economy config: no new query, no polling.
+- [ ] PROD: run 0190, push the frontend; new hub offers appear as the current Bizjet offers expire (up to 24 h).

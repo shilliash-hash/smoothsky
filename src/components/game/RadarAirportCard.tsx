@@ -8,6 +8,8 @@ import { fuelLabel } from "@/lib/fleet-rules";
 import type { Airport, Operations } from "@/lib/operations";
 import { airportBoomsQuery, boomState, boomText } from "@/lib/airport-booms";
 import { economyQuery } from "@/lib/game";
+import { bizHubSet } from "@/lib/biz-hubs";
+import { BizHubIcon } from "@/components/game/BizHubIcon";
 import type { RadarMapAirport } from "./RadarMap";
 
 // CR-57: floating airport card on the radar map (replaces the Leaflet popup). It shows the map row at once and fills in
@@ -96,6 +98,7 @@ export function RadarAirportCard({
             T{size}
           </span>
         ) : null}
+        {bizHubSet(eco.data).has(icao) && <BizHubIcon label />}
       </p>
       <p className="truncate pr-5 text-xs text-muted-foreground">
         {airport

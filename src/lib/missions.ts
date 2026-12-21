@@ -10,6 +10,9 @@ export type Mission = {
   /** CR-84 (docs/sql/0178): airports.name from the same get_mission_board call; absent before 0178 / unknown ICAO. */
   origin_name?: string | null;
   destination_name?: string | null;
+  /** CR-95 (docs/sql/0190): the end is a business-aviation hub (Biz hub icon); absent before 0190. */
+  origin_biz_hub?: boolean;
+  destination_biz_hub?: boolean;
   distance_nm: number;
   cargo_kg: number;
   passengers: number;

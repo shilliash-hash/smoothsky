@@ -4,6 +4,7 @@ import { z } from "zod";
 import { aircraftSchema, assertAircraftMasses, DEFAULT_SHORT_HOP_THRESHOLDS_BY_TIER, freightEconomyDefaults, freightEconomySettings, fuelRuleSchema, isFreightMarketKey, validateEconomyValue, validateFreightSupplyRange } from "./admin-rules";
 import { defaultRecruitment } from "./recruitment-rules";
 import { DEFAULT_SPOT_RENTAL_MULTIPLIER } from "./market-rules";
+import { BIZ_HUBS_KEY } from "./biz-hubs";
 
 const fuelVolatilitySetting = { key: "fuel_price_volatility_pct", value: 0.15, description: "Daily airport fuel price volatility (±fraction). 0 = fixed prices; 0.15 = ±15%. Changes at 00:00 UTC." };
 const dispatchRangeSetting = { key: "dispatch_usable_range_pct", value: 0.75, description: "Dispatch destination discovery range fraction (0.75 = 75%). Planning buffer, not a simulator fuel guarantee." };
@@ -105,7 +106,17 @@ export const saveAdminData = createServerFn({ method: "POST" })
     const access = await db.rpc("is_admin");
     if (access.error || !access.data) throw new Error("Administrator access required");
     if (data.kind === "economy") {
-      const value = validateEconomyValue(data.key, data.value);
+      const stored = await db.from("economy_config").select("value").eq("key", data.key).maybeSingle();
+      if (stored.error) throw new Error(stored.error.message);
+      const value = validateEconomyValue(data.key, data.value, stored.data?.value) as never;
+      if (data.key === BIZ_HUBS_KEY) {
+        const codes = value as string[];
+        const known = await db.from("airports").select("icao").in("icao", codes);
+        if (known.error) throw new Error(known.error.message);
+        const found = new Set(known.data.map(row => row.icao));
+        const missing = codes.filter(code => !found.has(code));
+        if (missing.length) throw new Error(`Not in the airport catalogue: ${missing.join(", ")}`);
+      }
       if (isFreightMarketKey(data.key)) {
         if (data.key === "freight_supply_min_pct" || data.key === "freight_supply_max_pct") {
           const otherKey = data.key === "freight_supply_min_pct" ? "freight_supply_max_pct" : "freight_supply_min_pct";

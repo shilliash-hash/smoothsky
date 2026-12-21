@@ -228,7 +228,37 @@ export const crisisImpactKindsSchema = z.object({
 });
 export type CrisisImpactKinds = z.infer<typeof crisisImpactKindsSchema>;
 export const isSupplyKey = (key: string) => key in supplyFields || key in supplySwitches || key === "crisis_impact_kinds";
-export function validateEconomyValue(key: string, value: unknown) {
+const ICAO_CODE = /^[A-Z0-9]{3,7}$/;
+/**
+ * CR-95: a setting without its own rule keeps the kind of value it already has, so a number can never replace a list, an
+ * object or a switch (the mission generator would silently fall back to defaults). Objects keep their exact keys.
+ */
+export function validateSameShape(key: string, current: unknown, value: unknown): unknown {
+  if (key === "mission_bizjet_hubs")
+    return z.array(z.string().regex(ICAO_CODE, "Use airport codes such as LFPB or KTEB")).max(200).refine(list => new Set(list).size === list.length, "Duplicate airport").parse(value);
+  if (typeof current === "number") return z.number().finite().nonnegative().parse(value);
+  if (typeof current === "boolean") return z.boolean().parse(value);
+  if (typeof current === "string") {
+    const text = z.string().trim().min(1).max(500).parse(value);
+    if (/^\d{4}-\d{2}-\d{2}/.test(current) && !(/^\d{4}-\d{2}-\d{2}/.test(text) && Number.isFinite(Date.parse(text)))) throw new Error("Enter a date such as 2026-12-31");
+    return text;
+  }
+  if (Array.isArray(current)) {
+    const list = z.array(z.unknown()).parse(value);
+    if (current.length > 0 && current.every(item => typeof item === "string")) return list.map(item => z.string().trim().min(1).max(100).parse(item));
+    if (list.length !== current.length) throw new Error(`Exactly ${current.length} values are required`);
+    return list.map((item, index) => validateSameShape(`${key}[${index}]`, current[index], item));
+  }
+  if (current !== null && typeof current === "object") {
+    const next = z.record(z.string(), z.unknown()).parse(value);
+    const keys = Object.keys(current);
+    if (Object.keys(next).length !== keys.length || keys.some(name => !(name in next))) throw new Error("The set of fields cannot change");
+    return Object.fromEntries(keys.map(name => [name, validateSameShape(`${key}.${name}`, (current as Record<string, unknown>)[name], next[name])]));
+  }
+  throw new Error("This setting cannot be edited here");
+}
+/** `current` = the stored value; it decides the allowed kind of value for settings without a dedicated rule below. */
+export function validateEconomyValue(key: string, value: unknown, current?: unknown) {
   if (key in airportDevSwitches) return z.boolean().parse(value);
   const dev = airportDevFields[key];
   if (dev) {
@@ -301,6 +331,8 @@ export function validateEconomyValue(key: string, value: unknown) {
   }
   const fboNumber = fboCommercialNumberFields[key];
   if (fboNumber) return z.number().int().min(fboNumber.min).max(fboNumber.max).parse(value);
+  if (key === "mission_bizjet_hub_share") return z.number().finite().min(0).max(1).parse(value);
+  if (key === "mission_bizjet_hubs" || (current !== undefined && typeof current !== "number")) return validateSameShape(key, current, value);
   const number = z.number().finite().nonnegative().parse(value);
   if (
     [

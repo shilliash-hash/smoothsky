@@ -16,6 +16,7 @@ import { companyQuery } from "@/lib/game";
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { missionsQuery, missionPayout, missionFleetFit, missionFleetFitFor, missionBoardFit, missionBlockReason, missionUnflyable, aircraftFitsMission, missionCargoCapacity, charterFleetFit, charterKind, missionPax, MISSION_CLASSES, MISSION_CLASS_ORDER, type Mission, type MissionClass, type MissionTab } from "@/lib/missions";
 import { MissionClassPill } from "@/components/game/MissionClassPill";
+import { BizHubIcon } from "@/components/game/BizHubIcon";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { acceptMission, cancelMission } from "@/lib/missions.functions";
@@ -100,7 +101,7 @@ function Missions() {
           <p><span className="text-foreground">Abandon:</span> you can give up an accepted mission any time before its flight is dispatched — no penalty, it simply returns to the shared board.</p>
           <p><span className="text-foreground">Auto-release:</span> if no aircraft is dispatched before the deadline, the contract goes back to the board automatically.</p>
           <p><span className="text-foreground">Category pills:</span> every mission is tied to the aircraft tiers that may fly it (General Aviation T1–T3, Bizjet T4, Regional T5, Medium Range T6, Long Haul T7, Cargo T2–T3 / T4–T5 / T6–T7). The board shows only pills that match the aircraft in your airline fleet, and only an aircraft of that tier can accept and fly the mission. Relay Freight has no category pills: its “Lifts from” label names the lowest tier that can lift the load, and any aircraft with enough capacity may fly it.</p>
-          <p><span className="text-foreground">Charters:</span> VIP (up to 20 PAX) and Group charters book the whole aircraft — only the charter party and their baggage fly, no scheduled passengers or freight. The fixed payout is not reduced by corridor saturation. Bizjet - T4 charters also include an aircraft rate per NM, so a jet earns more per flight hour than General Aviation, and about a quarter of them fly to business-aviation hubs such as Le Bourget, Teterboro or Farnborough.</p>
+          <p><span className="text-foreground">Charters:</span> VIP (up to 20 PAX) and Group charters book the whole aircraft — only the charter party and their baggage fly, no scheduled passengers or freight. The fixed payout is not reduced by corridor saturation. Bizjet - T4 charters also include an aircraft rate per NM, so a jet earns more per flight hour than General Aviation, and the board keeps some of them flying to business-aviation hubs such as Le Bourget, Teterboro or Farnborough, marked Biz hub.</p>
           <p><span className="text-foreground">Late delivery:</span> once the flight is under way the contract stays yours; landing after the deadline pays 50%.</p>
         </InfoHint>
       </h1>
@@ -182,16 +183,17 @@ function airportLabel(icao: string, name?: string | null) {
  * CR-84 (docs/sql/0178): ICAO in the readout font plus the airport name from the same get_mission_board row — no extra
  * query. Long names are cut with an ellipsis (full text on hover) so a row never grows wider than the board.
  */
-function MissionRoute({ m }: { m: Pick<Mission, "origin_icao" | "destination_icao" | "origin_name" | "destination_name"> }) {
-  const end = (icao: string, name?: string | null) => (
+function MissionRoute({ m }: { m: Pick<Mission, "origin_icao" | "destination_icao" | "origin_name" | "destination_name" | "origin_biz_hub" | "destination_biz_hub"> }) {
+  const end = (icao: string, name?: string | null, bizHub?: boolean) => (
     <span className="inline-flex min-w-0 items-baseline gap-1.5" title={airportLabel(icao, name)}>
       <span>{icao}</span>
       {name && <span className="max-w-[14rem] truncate font-sans text-[0.85em] font-normal normal-case text-muted-foreground">{name}</span>}
+      {bizHub && <BizHubIcon label />}
     </span>
   );
   return (
     <span className="inline-flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-      {end(m.origin_icao, m.origin_name)}<span aria-hidden="true">→</span><span className="sr-only">to</span>{end(m.destination_icao, m.destination_name)}
+      {end(m.origin_icao, m.origin_name, m.origin_biz_hub)}<span aria-hidden="true">→</span><span className="sr-only">to</span>{end(m.destination_icao, m.destination_name, m.destination_biz_hub)}
     </span>
   );
 }

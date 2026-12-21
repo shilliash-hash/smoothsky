@@ -18,6 +18,8 @@ import { formatCr } from "@/lib/rules";
 import { routeSaturationFields, specialMissionFields, isMaintenanceKey, maintenanceFields, freightMarketFields, isReputationKey, reputationFields, reputationSwitches, isSupplyKey, supplyFields, supplySwitches, isAirportDevKey, airportDevFields, airportDevSwitches, type AircraftEdit } from "@/lib/admin-rules";
 import { AdminAirportDevelopment } from "@/components/game/AdminAirportDevelopment";
 import { AdminAirportSize } from "@/components/game/AdminAirportSize";
+import { CodeListEditor, JsonValueEditor, NumberMapEditor, TextValueEditor } from "@/components/game/AdminValueEditors";
+import { BIZ_HUBS_KEY } from "@/lib/biz-hubs";
 import { SupplyWaveForecast, CrisisKindsEditor, CrisisImpactEvents } from "@/components/game/SupplyAdminPanel";
 import { AdminPirepReview } from "@/components/game/AdminPirepReview";
 import { AdminLeagueSeasons } from "@/components/game/AdminLeagueSeasons";
@@ -643,8 +645,15 @@ function EconomyRow({
 }) {
   const [value, setValue] = useState(JSON.stringify(row.value));
   const saturationField = (row.key in reputationSwitches ? { label: reputationSwitches[row.key]!, min: 0, max: 1, step: 1 } : row.key in supplySwitches ? { label: supplySwitches[row.key]!, min: 0, max: 1, step: 1 } : row.key in airportDevSwitches ? { label: airportDevSwitches[row.key]!, min: 0, max: 1, step: 1 } : undefined) ?? reputationFields[row.key] ?? supplyFields[row.key] ?? airportDevFields[row.key] ?? routeSaturationFields[row.key] ?? specialMissionFields[row.key] ?? maintenanceFields[row.key] ?? freightMarketFields[row.key] ?? (row.key === 'spot_rental_deposit_ratio' ? { label: 'Spot Rental Refundable Deposit (base fee fraction)', min: 0, max: 5, step: 0.01 } : row.key === 'secondary_hub_rental_warmup_hours' ? { label: 'Satellite Rental Warmup (hours)', min: 0, max: 168, step: 1 } : undefined);
-  const isArray = Array.isArray(row.value),
-    isBool = typeof row.value === "boolean";
+  const isBool = typeof row.value === "boolean";
+  // CR-95: lists of codes, objects and texts have their own editors; only arrays of numbers are per-size / per-tier fields.
+  const isArray = Array.isArray(row.value) && row.value.length > 0 && row.value.every(item => typeof item === "number");
+  const isObject = row.value !== null && typeof row.value === "object";
+  const ShapeEditor = isArray || isBool ? null
+    : row.key === BIZ_HUBS_KEY && Array.isArray(row.value) ? CodeListEditor
+    : isObject && !Array.isArray(row.value) && Object.values(row.value as object).every(item => typeof item === "number") ? NumberMapEditor
+    : isObject ? JsonValueEditor
+    : typeof row.value === "string" ? TextValueEditor : null;
   return (
     <form
       className="grid items-center gap-3 py-4 sm:grid-cols-[1fr_260px_90px]"
@@ -669,6 +678,8 @@ function EconomyRow({
           checked={value === "true"}
           onCheckedChange={(v) => setValue(String(v))}
         />
+      ) : ShapeEditor ? (
+        <ShapeEditor id={row.key} value={value} onChange={setValue} />
       ) : isArray ? (
         <div className="grid grid-cols-4 gap-2">
           {(JSON.parse(value) as number[]).slice(0, row.key === "charter_by_tier" ? 5 : undefined).map((item, index) => (

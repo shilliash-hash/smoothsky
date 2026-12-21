@@ -64,6 +64,8 @@ const DISPATCH_GUIDE_STEPS = [
 ] as const;
 import { dispatchMaintenanceBlock, groundedInfo, maintenanceDueConfig } from '@/lib/maintenance';
 import { economyQuery } from '@/lib/game';
+import { bizHubSet } from '@/lib/biz-hubs';
+import { BizHubIcon } from '@/components/game/BizHubIcon';
 import { canDispatchPayload, commercialRangeError, flightModePayload, flightModeRange, normalizeFlightMode, type FlightMode } from '@/lib/flight-mode';
 import { activeFlightDetailsQuery } from '@/lib/flight-details';
 import { vacationQuery } from '@/lib/vacation-query';
@@ -198,8 +200,8 @@ function ActivePilotFlight({ flight }: { flight: DispatchActiveFlight }) {
   </AppShell>;
 }
 
-function RouteSignals({ paxTop, categories, fuel, savings }: { paxTop: boolean; categories: readonly FreightCategory[]; fuel?: FuelSignal; savings?: number | undefined }) {
-  if (!paxTop && categories.length === 0 && !fuel) return null;
+function RouteSignals({ paxTop, categories, fuel, savings, bizHub }: { bizHub: boolean; paxTop: boolean; categories: readonly FreightCategory[]; fuel?: FuelSignal; savings?: number | undefined }) {
+  if (!paxTop && categories.length === 0 && !fuel && !bizHub) return null;
   const fuelLabel = fuel === "no-fuel"
     ? "No fuel service at destination: no fuel available for this aircraft type. Ensure you carry sufficient fuel for your subsequent departure."
     : `Tankering Advantage: fuel is cheaper at origin than at the destination (save ~${(savings ?? 0).toFixed(2)} Ⓢ/gal). Carry extra fuel to avoid expensive refueling on your next leg.`;
@@ -209,6 +211,7 @@ function RouteSignals({ paxTop, categories, fuel, savings }: { paxTop: boolean; 
     {paxTop && <span role="img" aria-label={paxLabel} title={paxLabel} className="inline-flex shrink-0 text-amber"><Diamond className="h-3.5 w-3.5" /></span>}
     {categories.length > 0 && <span role="img" aria-label={freightLabel} title={freightLabel} className="inline-flex shrink-0 text-primary"><Package className="h-3.5 w-3.5" /></span>}
     {fuel && <span role="img" aria-label={fuelLabel} title={fuelLabel} className={`inline-flex shrink-0 ${fuel === "no-fuel" ? "text-amber" : "text-primary"}`}><Droplet className="h-3.5 w-3.5" /></span>}
+    {bizHub && <BizHubIcon />}
   </>;
 }
 
@@ -291,6 +294,7 @@ function Dispatch() {
   const mxStatus = (selected as { maintenance_status?: string | null } | undefined)?.maintenance_status ?? null;
   // CR-54: a check past its grace window grounds the aircraft for payloads (server: enforce_maintenance_dispatch, docs/sql/0138); economy is cached (15 min).
   const { data: economyCfg } = useQuery(economyQuery);
+  const bizHubs = useMemo(() => bizHubSet(economyCfg), [economyCfg]);
   const mxGrounded = selected ? groundedInfo(selected as Parameters<typeof groundedInfo>[0], maintenanceDueConfig(economyCfg)) : null;
   const mxBlock = mxStatus === "MAJOR_DEFECT" && ferry ? null : dispatchMaintenanceBlock(mxStatus, ferry ? null : mxGrounded);
   // CR-43: the PAX All-Cargo seat removal is retired; dedicated freighters fly their catalogue capacity (no bonus).
@@ -462,7 +466,7 @@ function Dispatch() {
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="readout text-primary">{a.icao}</span>
                         <span aria-label={`Airport tier ${a.size}`} className={cn(badgeVariants({ variant: "outline" }), "readout shrink-0 rounded-sm border-border bg-muted px-1.5 py-0 text-[10px] leading-4 text-muted-foreground")}>T{a.size}</span>
-                        <RouteSignals paxTop={paxTopRoute === a.icao} categories={industryMatches.get(a.icao) ?? []} fuel={fuelSignal(fuelRowFor(a.icao))} savings={fuelRowFor(a.icao)?.tankering_savings_per_gal} />
+                        <RouteSignals bizHub={bizHubs.has(a.icao)} paxTop={paxTopRoute === a.icao} categories={industryMatches.get(a.icao) ?? []} fuel={fuelSignal(fuelRowFor(a.icao))} savings={fuelRowFor(a.icao)?.tankering_savings_per_gal} />
                         {a.is_fbo && <span className="readout rounded-sm border border-amber/60 bg-amber/10 px-1 text-[10px] text-amber">COMPANY NETWORK</span>}
                         {a.remote_boost && <span title="Isolated airport: ticket and cargo revenue boosted, frozen in the quote" className="readout rounded-sm border border-primary/60 bg-primary/10 px-1 text-[10px] text-primary">{remoteBoostLabel(a.remote_boost_pct).toUpperCase()}</span>}
                       </span>
@@ -705,6 +709,7 @@ function Dispatch() {
                   <p><span className="text-amber">◆ PAX Top Route</span> marks the strongest zero-cargo passenger estimate when it leads the next route by at least 15%. It stays independent of PAX/cargo sliders and sorting.</p>
                   <p><span className="text-primary">▣ Industry Match</span> means the destination imports an origin export. The filter shows only these routes; specialist cargo can earn a demand-scaled bonus.</p>
                   <p><span className="text-primary">💧 Tankering Advantage</span> — fuel is cheaper at origin than at the destination; carrying extra fuel avoids expensive refueling on your next leg. <span className="text-amber">Amber drop</span> — no fuel service at destination for this aircraft type. Drops appear automatically on route cards.</p>
+                  <p><span className="inline-flex items-center gap-1 text-amber"><BizHubIcon />Biz hub</span> marks a business-aviation hub. Bizjet - T4 charters from Special Missions often fly there; ticket prices on this board do not change.</p>
                   <p><span className="text-primary">Paved only</span> keeps destinations with a paved runway long enough for this aircraft; <span className="text-primary">T2+</span> hides Size 1 airfields. Both filter this hour's board without reloading it.</p>
                   <p><span className="text-primary">Remote +10%</span> marks isolated airports: ticket and cargo revenue include the remote incentive, frozen in your quote at dispatch.</p>
                   <p>Passenger ticket sales remain the core income in Commercial mode. Freight is an optional boost, not a requirement for a profitable route.</p>
@@ -764,7 +769,7 @@ function Dispatch() {
               <p className="readout text-xs uppercase text-amber">Pre-flight estimate</p>
               <h2 className="readout mt-2 flex flex-wrap items-center gap-2 border-y border-border bg-panel py-3 text-2xl text-primary">
                 <span>{origin?.icao ?? "—"} → {destination || "—"}</span>
-                <RouteSignals paxTop={paxTopRoute === destination} categories={selectedMatches} fuel={fuelSignal(selectedFuelRow)} savings={selectedFuelRow?.tankering_savings_per_gal} />
+                <RouteSignals bizHub={bizHubs.has(destination)} paxTop={paxTopRoute === destination} categories={selectedMatches} fuel={fuelSignal(selectedFuelRow)} savings={selectedFuelRow?.tankering_savings_per_gal} />
               </h2>
               {quote && <AirliftDispatchHint origin={origin} destination={selectedDestination} cargoKg={Number(quote.cargo_kg ?? 0)} passengers={Number(quote.passengers ?? 0)}
                 capacityKg={cargoCapacity} seats={Number(selected?.type?.pax ?? 0)} ferry={ferry} acars />}

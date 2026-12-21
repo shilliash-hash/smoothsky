@@ -1,3 +1,4 @@
+import { BizHubIcon } from "@/components/game/BizHubIcon";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -327,7 +328,7 @@ export function CommunityBoard() {
                         <span className="readout block truncate text-[10px] tracking-wide text-[#5c4a14]">{kindLabel(m)}</span>
                         <MissionClassPill value={m.aircraft_class} paper className="mt-1 max-w-full truncate" />
                         <span className="mt-1 line-clamp-2 text-sm font-semibold leading-tight">{noteTitle(m)}</span>
-                        <span className="readout mt-1.5 block truncate text-[11px]">{m.origin_icao} → {m.destination_icao}</span>
+                        <span className="readout mt-1.5 block truncate text-[11px]">{m.origin_icao} → {m.destination_icao}{m.destination_biz_hub && <span className="ml-1 inline-flex align-middle"><BizHubIcon paper /></span>}</span>
                         <span className={`mt-0.5 block truncate text-[11px] font-semibold ${nearTone(fit)}`}>{near(fit)}</span>
                       </button>
                     </PopoverTrigger>
@@ -335,7 +336,7 @@ export function CommunityBoard() {
                       <p className="readout text-[11px] text-[#5c4a14]">{kindLabel(m)} · deadline {Number(m.deadline_hours)} h after acceptance</p>
                       <MissionClassPill value={m.aircraft_class} paper className="mt-1" />
                       <p className="mt-1 text-lg font-semibold leading-tight">{noteTitle(m)}</p>
-                      <p className="readout mt-1 text-xs">{m.origin_icao} → {m.destination_icao} · {Math.round(Number(m.distance_nm))} NM</p>
+                      <p className="readout mt-1 text-xs">{m.origin_icao} → {m.destination_icao}{m.destination_biz_hub && <span className="ml-1 inline-flex align-middle"><BizHubIcon paper /></span>} · {Math.round(Number(m.distance_nm))} NM</p>
                       {m.local_story && <p className="mt-2 text-sm leading-snug">{m.local_story}</p>}
                       <p className="mt-2 text-xs text-[#5f584b]"><span className={`font-semibold ${nearTone(fit)}`}>{near(fit)}</span> · load {load(m)} · payout {formatCr(Number(m.payout))}</p>
                       <Link
