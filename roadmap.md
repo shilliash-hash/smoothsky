@@ -861,3 +861,12 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Frontend: Privacy panel text says the deleted airline and pilot leave all leaderboards.
 - [ ] PROD: run 0187 in Supabase, then the post-check queries; open /leaderboard once.
 - [ ] Later (egress): `getLeaderboard` still pulls the whole airline board in pages of 1000 and filters/sorts on the client — move to keyset TOP N + own row like the specialization leagues.
+
+## CR-94 — Relay Freight "Lifts from TX", filters and dialogs above maps
+- [x] Request (Maciek, 2026-12-21): relay loads do not say which aircraft they are for. Decision: Relay stays its own category (CR-71 P4 stands: no mission pills, no tier limit) and gets an information label instead.
+- [x] `docs/sql/0189_cr94_relay_lift_tier.sql` (manual, replayable; requires 0117, 0126, 0155): `relay_lift_tier(kg)` = lowest active catalogue tier with a type able to lift the load (capacity rule of `reserve_coop_leg`), `coop_cargo_contracts.lift_tier`, BEFORE INSERT trigger (all generators), backfill of active contracts only. `get_relay_board(p_tier, p_fits, cursor…)`: same rows as `get_coop_board` + `lift_tier`, both filters in SQL, keyset, counters in the first page. `reserve_coop_leg` / `flight_quote_coop` unchanged. `get_coop_board` is no longer used by the frontend; a new board column must be added to `get_relay_board`.
+- [x] Frontend: "Lifts from T5" tag on relay rows and the active leg, tier chips, "Fits my fleet" switch, guide + mission rules text. One cached request per filter (staleTime 10 min), no polling.
+- [x] Maps: `.leaflet-container { isolation: isolate }` (all five Leaflet maps) and `isolate` on the RadarMap wrapper (its cards use z-1000), so maps never cover dialogs, menus or tooltips (z-50). The radar-only `z-index: 10000 !important` dialog override is removed.
+- [x] Not touched: rates, rewards, escrow, legs, ledger, quotes, settlements, ACARS.
+- [x] Local PostgreSQL 16 `t94.py` 34/34 (3x replay, thresholds on the PROD catalogue, row parity with `get_coop_board`, filters, keyset, permissions); `tsc` clean, `coop.test.ts`, `vite build` OK.
+- [ ] PROD: run 0189 FIRST, then push the frontend.

@@ -16,13 +16,16 @@ import {
 import { formatCr } from "@/lib/rules";
 import { RelayPreview } from "./RelayPreview";
 import { CrisisBadge } from "./CrisisBadge";
+import { Switch } from "@/components/ui/switch";
 import { missionCargoCapacity } from "@/lib/missions";
 import type { PreviewAircraft } from "@/lib/mission-preview";
 import {
   cargoLabel,
-  coopBoardQuery,
   coopContractQuery,
+  liftLabel,
   myCoopQuery,
+  relayBoardQuery,
+  relayTierChips,
   COOP_KEYS,
   type CoopActiveLeg,
   type CoopBoardRow,
@@ -62,10 +65,14 @@ export function RelayBoard({
   bonus: number;
   hasAirline: boolean;
 }) {
-  const board = useInfiniteQuery(coopBoardQuery);
+  // CR-94: both filters run on the server (keyset pages stay complete); counters arrive with the first page.
+  const [tier, setTier] = useState<number | null>(null);
+  const [fits, setFits] = useState(false);
+  const board = useInfiniteQuery(relayBoardQuery({ tier, fits }));
   const mine = useQuery(myCoopQuery);
   const refresh = useRefreshCoop();
-  const rows = useMemo(() => board.data?.pages.flat() ?? [], [board.data]);
+  const rows = useMemo(() => board.data?.pages.flatMap((p) => p.rows) ?? [], [board.data]);
+  const first = board.data?.pages[0];
   const active = mine.data?.active ?? null;
   const [details, setDetails] = useState<string | null>(null);
   return (
@@ -89,7 +96,54 @@ export function RelayBoard({
           </Button>
         </div>
       </div>
-      {active && <ActiveRelayLeg leg={active} fleet={fleet} bonus={bonus} />}
+      {active && (
+        <ActiveRelayLeg
+          leg={active}
+          liftTier={first?.my_lift_tier ?? null}
+          fleet={fleet}
+          bonus={bonus}
+        />
+      )}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <div
+          className="flex flex-wrap items-center gap-2"
+          role="group"
+          aria-label="Filter by the lowest tier that lifts the load"
+        >
+          <span className="text-xs uppercase text-muted-foreground">Lifts from</span>
+          <Button
+            size="sm"
+            variant={tier === null ? "default" : "outline"}
+            className="h-7 rounded-full px-3 text-xs"
+            aria-pressed={tier === null}
+            onClick={() => setTier(null)}
+          >
+            All ({first?.open ?? 0})
+          </Button>
+          {relayTierChips(first?.counts, tier).map((c) => (
+            <Button
+              key={c.tier}
+              size="sm"
+              variant={tier === c.tier ? "default" : "outline"}
+              className="h-7 rounded-full px-3 text-xs"
+              aria-pressed={tier === c.tier}
+              onClick={() => setTier(c.tier)}
+            >
+              T{c.tier} ({c.n})
+            </Button>
+          ))}
+        </div>
+        {hasAirline && (
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Switch checked={fits} onCheckedChange={setFits} />
+            Fits my fleet
+          </label>
+        )}
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        The lowest aircraft tier that can lift the load. Not every type of that tier can, and any
+        aircraft with enough capacity may fly it.
+      </p>
       <div className="mt-4 divide-y divide-border border-y border-border">
         {board.isLoading && <p className="py-8 text-muted-foreground">Loading relay contracts…</p>}
         {board.error && (
@@ -108,7 +162,11 @@ export function RelayBoard({
           />
         ))}
         {!board.isLoading && rows.length === 0 && (
-          <p className="py-8 text-muted-foreground">No relay contracts on the board right now.</p>
+          <p className="py-8 text-muted-foreground">
+            {tier !== null || fits
+              ? "No relay contracts match this filter."
+              : "No relay contracts on the board right now."}
+          </p>
         )}
       </div>
       {board.hasNextPage && (
@@ -128,6 +186,20 @@ export function RelayBoard({
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/** CR-94: lowest tier able to lift the load. Square like the other relay tags: it informs, unlike the round mission pills. */
+function LiftTag({ tier }: { tier: number | null | undefined }) {
+  const label = liftLabel(tier);
+  if (!label) return null;
+  return (
+    <span
+      className="readout inline-flex shrink-0 items-center whitespace-nowrap border border-primary/60 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-primary"
+      title={`Tier ${tier} is the lowest tier with an aircraft that can lift this load. Any aircraft with enough capacity may fly it.`}
+    >
+      {label}
+    </span>
   );
 }
 
@@ -165,8 +237,11 @@ function RelayRow({
       <div className="flex items-start gap-3">
         <Boxes className="h-5 w-5 text-amber" />
         <div>
-          <p className="readout text-primary">
-            {r.origin_icao} → {r.final_dest_icao} · now at {r.current_icao}
+          <p className="readout flex flex-wrap items-center gap-2 text-primary">
+            <span>
+              {r.origin_icao} → {r.final_dest_icao} · now at {r.current_icao}
+            </span>
+            <LiftTag tier={r.lift_tier} />
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
             {cargoLabel[r.cargo_category] ?? r.cargo_category} · {r.cargo_kg.toLocaleString()} kg
@@ -301,10 +376,12 @@ function RelayRow({
 
 function ActiveRelayLeg({
   leg,
+  liftTier,
   fleet,
   bonus,
 }: {
   leg: CoopActiveLeg;
+  liftTier: number | null;
   fleet: PreviewAircraft[];
   bonus: number;
 }) {
@@ -328,7 +405,10 @@ function ActiveRelayLeg({
   const waiting = leg.status === "RESERVED";
   return (
     <section className="instrument mt-6 p-5">
-      <p className="readout text-xs uppercase text-amber">Your relay leg #{leg.leg_no}</p>
+      <p className="readout flex flex-wrap items-center gap-2 text-xs uppercase text-amber">
+        Your relay leg #{leg.leg_no}
+        <LiftTag tier={liftTier} />
+      </p>
       <h2 className="mt-1 text-xl font-semibold">
         {leg.current_icao} → {leg.planned_to_icao}{" "}
         <span className="text-sm font-normal text-muted-foreground">

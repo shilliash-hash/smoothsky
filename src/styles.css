@@ -270,6 +270,7 @@
 @media (prefers-reduced-motion: reduce) { .flight-board-row { animation: none; } }
 
 .leaflet-container {
+  isolation: isolate; /* CR-94: Leaflet panes use z-index 200-1000; keep them inside the map so dialogs (z-50) open on top */
   background: var(--panel);
   font-family: var(--font-sans);
 }

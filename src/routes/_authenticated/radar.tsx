@@ -327,7 +327,6 @@ function Radar() {
 
   return (
     <AppShell company={d.company}>
-      <style>{`[data-slot="dialog-overlay"], [data-slot="dialog-content"], [role="dialog"] { z-index: 10000 !important; }`}</style>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="readout text-xs uppercase text-amber">Fleet & World · Live operations</p>

@@ -1,5 +1,5 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { getCoopBoard, getCoopContract, getMyCoop } from "./coop.functions";
+import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
+import { getCoopContract, getMyCoop, getRelayBoard } from "./coop.functions";
 
 // CR-32 Relay Freight. No polling: long staleTime, no focus/reconnect refetch.
 // Invalidate only after the player's own reserve / release / dispatch, or with the manual Refresh button.
@@ -37,7 +37,36 @@ export type CoopBoardRow = {
   crisis_tag?: string | null;
   /** CR-65: level of the developed airport that published this Airport Special Ops shipment, null for ordinary relay. */
   special_ops_level?: number | null;
+  /** CR-94 (docs/sql/0189): lowest tier with an aircraft able to lift the load. Information only, never a limit. */
+  lift_tier?: number | null;
 };
+
+/** CR-94: "Lifts from T5" — a relay label of its own; the CR-71 mission pills mean a tier limit, this one does not. */
+export const liftLabel = (tier: number | null | undefined) => (tier ? `Lifts from T${tier}` : null);
+export type RelayFilter = { tier: number | null; fits: boolean };
+
+/** One keyset page of get_relay_board; counters and my_lift_tier come with the first page only. */
+export type RelayBoardPage = {
+  rows: CoopBoardRow[];
+  open?: number;
+  counts?: Record<string, number>;
+  my_lift_tier?: number | null;
+};
+/** Filter chips: tiers present on the board plus the selected one, ascending. */
+export function relayTierChips(
+  counts: Record<string, number> | undefined,
+  selected: number | null,
+) {
+  const tiers = new Set(Object.keys(counts ?? {}).map(Number));
+  if (selected !== null) tiers.add(selected);
+  return [...tiers].sort((a, b) => a - b).map((tier) => ({ tier, n: counts?.[tier] ?? 0 }));
+}
+export const RELAY_PAGE_SIZE = 25;
+export type RelayCursor = { cursorAt: string | null; cursorId: string | null };
+export function nextRelayCursor(last: RelayBoardPage): RelayCursor | undefined {
+  const tail = last.rows.length >= RELAY_PAGE_SIZE ? last.rows[last.rows.length - 1] : undefined;
+  return tail ? { cursorAt: tail.board_at, cursorId: tail.id } : undefined;
+}
 
 export type CoopSector = {
   sector_no: number;
@@ -120,21 +149,18 @@ export type CoopSectorPreview = {
   };
 };
 
-export const coopBoardQuery = infiniteQueryOptions({
-  queryKey: ["coop-board"],
-  queryFn: ({ pageParam }) => getCoopBoard({ data: pageParam }),
-  initialPageParam: { cursorAt: null, cursorId: null } as {
-    cursorAt: string | null;
-    cursorId: string | null;
-  },
-  getNextPageParam: (last) => {
-    const tail = last.length >= 25 ? last[last.length - 1] : undefined;
-    return tail ? { cursorAt: tail.board_at, cursorId: tail.id } : undefined;
-  },
-  staleTime: 10 * 60_000,
-  gcTime: 30 * 60_000,
-  ...NO_REFETCH,
-});
+/** CR-94: filters run in SQL, so every filter has its own cached keyset list (["coop-board"] still invalidates them all). */
+export const relayBoardQuery = ({ tier, fits }: RelayFilter) =>
+  infiniteQueryOptions({
+    queryKey: ["coop-board", tier, fits],
+    queryFn: ({ pageParam }) => getRelayBoard({ data: { ...pageParam, tier, fits } }),
+    initialPageParam: { cursorAt: null, cursorId: null } as RelayCursor,
+    getNextPageParam: nextRelayCursor,
+    placeholderData: keepPreviousData,
+    staleTime: 10 * 60_000,
+    gcTime: 30 * 60_000,
+    ...NO_REFETCH,
+  });
 
 export const coopContractQuery = (id: string) =>
   queryOptions({

@@ -185,7 +185,7 @@ const MANUAL: ChapterDef[] = [
       { heading: "Missions board", points: [
         <><L to="/missions">/missions</L> offers MEDEVAC, AOG cargo, VIP and Group charters, and Relief flights with fixed payouts and deadlines. Every mission carries a category pill (General Aviation T1–T3, Bizjet T4, Regional T5, Medium Range T6, Long Haul T7, Cargo T2–T3 / T4–T5 / T6–T7): you see the pills that match the aircraft in your fleet, and only an aircraft of that tier can accept and fly it. Your aircraft must already be parked at the origin; late delivery cuts the payout.</>,
         <>Relief missions marked <K>LIVE CRISIS</K> follow real-world earthquakes, wildfires, volcanoes and storms.</>,
-        <><K>Relay Freight</K> is cooperative: big shipments are carried leg by leg by several airlines. Each leg is paid for the real progress it makes toward the final destination, not for the miles flown.</>,
+        <><K>Relay Freight</K> is cooperative: big shipments are carried leg by leg by several airlines. Each leg is paid for the real progress it makes toward the final destination, not for the miles flown. <K>Lifts from T5</K> on a shipment means T5 is the lowest tier with an aircraft that can lift it; any aircraft with enough capacity may fly it.</>,
         <>Touchdown quality matters on relays: a hard landing damages the cargo and a severe one destroys it.</>,
       ] },
       { heading: "Departures board", points: [

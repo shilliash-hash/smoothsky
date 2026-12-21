@@ -502,7 +502,8 @@ export default function RadarMap({
   }, [focusedFlight]);
 
   return (
-    <div className="relative">
+    // CR-94: isolate keeps the map cards (z-1000) inside the map, below dialogs, menus and tooltips (z-50)
+    <div className="relative isolate">
       <div
         ref={div}
         aria-label="SmoothSky operational radar map"

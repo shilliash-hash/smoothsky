@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
-import type { CoopBoardRow, CoopContractDetail, CoopMine, CoopSectorPreview } from "./coop";
+import type { CoopContractDetail, CoopMine, CoopSectorPreview, RelayBoardPage } from "./coop";
 
 // CR-32 Relay Freight: every read and write goes through SECURITY DEFINER RPCs (docs/sql/0117).
 // The coop_* tables have no RLS policies for players, so a .from("coop_*") call would return nothing.
@@ -13,25 +13,29 @@ const icao = z
   .max(8)
   .transform((s) => s.toUpperCase());
 
-export const getCoopBoard = createServerFn({ method: "POST" })
+export const getRelayBoard = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({
+      tier: z.number().int().min(1).max(7).nullable().optional(),
+      fits: z.boolean().optional(),
       cursorAt: z.string().nullable().optional(),
       cursorId: z.string().uuid().nullable().optional(),
     }),
   )
   .handler(async ({ data, context }) => {
-    const { data: rows, error } = await context.supabase.rpc(
-      "get_coop_board" as never,
+    const { data: page, error } = await context.supabase.rpc(
+      "get_relay_board" as never,
       {
+        p_tier: data.tier ?? null,
+        p_fits: data.fits ?? false,
         p_cursor_at: data.cursorAt ?? null,
         p_cursor_id: data.cursorId ?? null,
         p_limit: 25,
       } as never,
     );
     if (error) throw new Error(error.message);
-    return (rows ?? []) as unknown as CoopBoardRow[];
+    return page as unknown as RelayBoardPage;
   });
 
 export const getCoopContract = createServerFn({ method: "POST" })
