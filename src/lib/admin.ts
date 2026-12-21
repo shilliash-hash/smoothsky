@@ -8,5 +8,5 @@ export const adminAccessQuery = queryOptions({
 export const adminDataQuery = queryOptions({
   queryKey: ["admin-data"],
   queryFn: () => getAdminData(),
-  staleTime: 0,
+  staleTime: 5 * 60_000, // CR-88: was 0; saves invalidate this key explicitly
 });

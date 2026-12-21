@@ -4,6 +4,7 @@ import { BookOpen, Building2, Compass, Heart, Package, PlaneTakeoff, Radio, Wren
 import { AppShell } from "@/components/game/AppShell";
 import { KOFI_URL } from "@/lib/support";
 import { SupportTermsLink } from "@/components/game/SupporterBadge";
+import { useDonationsEnabled } from "@/lib/site-settings";
 
 /**
  * Pilot's Operations Manual (/guide). Replaces the legacy "SmoothSky rules" modal.
@@ -206,6 +207,7 @@ const MANUAL: ChapterDef[] = [
 ];
 
 function GuidePage() {
+  const donationsEnabled = useDonationsEnabled(); // CR-88
   const { ch } = Route.useSearch();
   const index = Math.max(0, MANUAL.findIndex(c => c.id === ch));
   const active = MANUAL[index]!;
@@ -249,7 +251,11 @@ function GuidePage() {
         </aside>
         <aside className="instrument p-4 text-sm">
           <p className="readout flex items-center gap-2 text-xs uppercase text-amber"><Heart className="h-3.5 w-3.5" />Supporting SmoothSky</p>
-          <p className="mt-1 leading-relaxed text-muted-foreground">SmoothSky is free: no subscription and no paid features. If you enjoy it, you can <a href={KOFI_URL} target="_blank" rel="noopener noreferrer" className="text-primary hover:text-amber">support it on Ko-fi ↗</a>. Support is voluntary. Airline owners get the Supporter badge on their airline and nothing else: no SC, no discounts, no gameplay advantage. Put your airline's ICAO code in the Ko-fi message so the badge lands on the right company (badges are added by hand). See <SupportTermsLink />.</p>
+          {donationsEnabled ? (
+            <p className="mt-1 leading-relaxed text-muted-foreground">SmoothSky is free: no subscription and no paid features. If you enjoy it, you can <a href={KOFI_URL} target="_blank" rel="noopener noreferrer" className="text-primary hover:text-amber">support it on Ko-fi ↗</a>. Support is voluntary. Airline owners get the Supporter badge on their airline and nothing else: no SC, no discounts, no gameplay advantage. Put your airline's ICAO code in the Ko-fi message so the badge lands on the right company (badges are added by hand). See <SupportTermsLink />.</p>
+          ) : (
+            <p className="mt-1 leading-relaxed text-muted-foreground">SmoothSky is free: no subscription and no paid features. Donations are paused at the moment. See <SupportTermsLink /> for the rules that apply to earlier support.</p>
+          )}
         </aside>
         <div className="flex justify-between gap-2 text-sm">
           {prev ? <Link to="/guide" search={{ ch: prev.id }} replace className="text-muted-foreground hover:text-primary">← {prev.code} {prev.label}</Link> : <span />}

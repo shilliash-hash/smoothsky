@@ -473,7 +473,7 @@
 
 ## Post-1.0 backlog
 - [ ] CR-45 — Commercial FBO tiers & guest revenue → designed with CR-80 (SC flow guard), see the CR-45 / CR-80 section; waiting for PROD.
-- [x] Donation link (2026-12-20, after CR-86): Ko-fi https://ko-fi.com/smoothsky via `src/lib/support.ts`; top-bar "♥ Support" for players without the badge (`SupportLink`), "Supporting SmoothSky" note in /guide with a link to `/supporter-terms`, landing footer link. Static links only, no SQL. Badge stays manual (Admin → Users & companies); no economic advantage; refunds per `/supporter-terms`. Known gap: pilot-only accounts without a company cannot hold the badge (the link text says airline owners).
+- [x] Donation link (2026-12-20, after CR-86): Ko-fi https://ko-fi.com/smoothsky via `src/lib/support.ts`; top-bar "♥ Support" for players without the badge (`SupportLink`), "Supporting SmoothSky" note in /guide with a link to `/supporter-terms`, landing footer link. Static links only, no SQL. (CR-88 adds the Admin ON/OFF switch for visibility.) Badge stays manual (Admin → Users & companies); no economic advantage; refunds per `/supporter-terms`. Known gap: pilot-only accounts without a company cannot hold the badge (the link text says airline owners).
 - [ ] Verify and apply repair in the user's isolated 49,000-airport database — current development and production query tools both return the 7,529-airport database without CYYR.
 - [ ] Full historical rental type attribution and realized FBO/MRO/feeder ROI require owner-safe historical identity/savings snapshots; current report retains unidentified entries and labels plan savings rather than inventing results.
 
@@ -821,3 +821,10 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [ ] PROD: Q1 (read-only: anchor `-- (f) access rows` exactly once in `account_deletion_execute`), run 0183, push files, `npm i` / bun install for `@resvg/resvg-wasm`, check the deploy log shows the wasm module, open one real card on Discord. After 2 weeks: cards created, page views from Cloudflare Analytics.
 - [ ] CR-87b (later): "Request access" form with `?ref=<slug>` attribution (CR-67), portrait 1080x1350 variant, card for league records / season trophies, ACARS "share" link after PIREP, store a thinned flown track at settlement to draw the real path.
 
+## CR-88 — Admin: Donations ON/OFF switch and grouped settings panel
+- [x] `docs/sql/0184_cr88_site_settings.sql`: table `site_settings` (RLS on, no grants), key whitelist `donations_enabled`; RPCs `site_public_settings()` (anon + authenticated, whitelist only), `admin_site_settings()` and `admin_set_site_setting(key, boolean)` (both `is_admin()`). Seed `true` = today's behaviour. Manual, replayable. No ledger, quote, settlement or badge impact; existing Supporter badges stay visible when OFF.
+- [x] Ko-fi URL stays in code (`src/lib/support.ts`); the switch only controls visibility of the top-bar "Support" link, the /guide note ("Donations are paused" when OFF) and the landing footer link. Fail-closed: a read error hides the link. `/supporter-terms` stays reachable.
+- [x] Cache: `["site-settings"]` staleTime 10 min, no focus/reconnect refetch, no polling; the landing page seeds it from the route loader. A change reaches open tabs within 10 minutes or on reload.
+- [x] Admin panel regrouped: 8 groups (Economy & markets, Fleet & maintenance, Missions & events, Airports & FBO, Flight ops & ACARS, Reputation & competition, Players & moderation, Site & system), sub-sections, "Find a setting" search, section in the URL (`/admin?s=airlift`). Registry `src/lib/admin-sections.ts` (`keySection`), test `admin-sections.test.ts` pins all 409 PROD keys to a section; unmatched keys show under Site & system → Unassigned.
+- [x] Admin cache: saves invalidate only `["admin-data"]` (was the whole app cache); `adminDataQuery.staleTime` 0 → 5 min.
+- [ ] Later: keyset pagination of `admin_players` (all players are fetched at once).

@@ -27,6 +27,8 @@ import { AdminAccountDeletions } from "@/components/game/AdminAccountDeletions";
 import { recruitmentSettings } from "@/lib/recruitment-rules";
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { saveOperatingRules } from "@/lib/fleet.functions";
+import { AdminDonations } from "@/components/game/AdminDonations";
+import { ADMIN_GROUPS, DEFAULT_SECTION, findSection, groupOfSection, isSectionId, keySection } from "@/lib/admin-sections";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -53,6 +55,7 @@ export const Route = createFileRoute("/_authenticated/admin")({
       { name: "robots", content: "noindex" },
     ],
   }),
+  validateSearch: (search: Record<string, unknown>): { s?: string } => (typeof search["s"] === "string" && isSectionId(search["s"]) ? { s: search["s"] } : {}),
   component: Admin,
 });
 const freshAircraft: AircraftEdit = {
@@ -81,6 +84,18 @@ function Admin() {
   const { data } = useSuspenseQuery(adminDataQuery);
   const { data: company } = useSuspenseQuery(companyQuery);
   const qc = useQueryClient();
+  // CR-88: section lives in the URL (?s=airlift) so reload and shared links land in the same place.
+  const urlSearch = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const section = urlSearch.s ?? DEFAULT_SECTION;
+  const activeGroup = groupOfSection(section);
+  const goTo = (next: string) => { setQuery(""); void navigate({ search: { s: next }, replace: true }); };
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const matches = needle ? data.economy.filter(row => row.key.includes(needle.replaceAll(" ", "_")) || row.description?.toLowerCase().includes(needle)) : [];
+  const rowsFor = (id: string) => data.economy.filter(row => keySection(row.key) === id);
+  const countFor = (id: string) => rowsFor(id).length;
+  const unassignedCount = countFor("unassigned");
   const save = useServerFn(saveAdminData);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<AircraftEdit | null>(null);
@@ -119,7 +134,7 @@ function Admin() {
     setBusy(true);
     try {
       await save(payload);
-      await qc.invalidateQueries();
+      await qc.invalidateQueries({ queryKey: adminDataQuery.queryKey }); // CR-88: only the admin payload, not the whole app cache
       toast.success("Changes saved");
       return true;
     } catch (e) {
@@ -138,21 +153,33 @@ function Admin() {
           <h1 className="text-3xl font-semibold">System control</h1>
         </div>
       </div>
-      <Tabs defaultValue="economy" className="mt-6">
+      <div className="mt-6 flex flex-wrap items-center gap-2">
+        {ADMIN_GROUPS.map(group => (
+          <Button key={group.id} size="sm" variant={group.id === activeGroup.id ? "default" : "outline"} aria-pressed={group.id === activeGroup.id}
+            onClick={() => goTo(group.sections[0]!.id)}>
+            {group.label}
+            {group.id === "site-system" && unassignedCount > 0 ? <span className="ml-1.5 text-amber">●</span> : null}
+          </Button>
+        ))}
+        <Input value={query} onChange={e => setQuery(e.target.value)} placeholder="Find a setting…" aria-label="Find a setting" className="ml-auto w-full sm:w-64" />
+      </div>
+      {needle ? (
+        <section className="mt-6" aria-label="Setting search results">
+          <h2 className="border-b border-border pb-3 text-xl font-semibold">Search results · {matches.length}</h2>
+          {matches.length === 0 ? <p className="mt-4 text-sm text-muted-foreground">No setting matches “{query}”.</p> : <div className="divide-y divide-border">
+            {matches.slice(0, 40).map(row => <div key={`${row.key}:${JSON.stringify(row.value)}`}>
+              <p className="readout mt-3 text-[10px] uppercase text-muted-foreground">{groupOfSection(keySection(row.key)).label} › {findSection(keySection(row.key))?.label} · {row.key}</p>
+              <EconomyRow row={row} busy={busy} onSave={value => persist({ data: { kind: "economy", key: row.key, value } })} />
+            </div>)}
+          </div>}
+          {matches.length > 40 ? <p className="mt-3 text-xs text-muted-foreground">Showing the first 40. Narrow the search.</p> : null}
+        </section>
+      ) : null}
+      <Tabs value={section} onValueChange={goTo} className={needle ? "hidden" : "mt-4"}>
         <TabsList className="h-auto flex-wrap">
-          <TabsTrigger value="economy">Economy</TabsTrigger>
-          <TabsTrigger value="fleet">Fleet & leasing</TabsTrigger>
-          <TabsTrigger value="maintenance">Maintenance &amp; MRO</TabsTrigger>
-          <TabsTrigger value="reputation">Reputation</TabsTrigger>
-          <TabsTrigger value="supply">Demand wave</TabsTrigger>
-          <TabsTrigger value="users">Users & companies</TabsTrigger>
-          <TabsTrigger value="pireps">PIREPs</TabsTrigger>
-          <TabsTrigger value="seasons">Seasons</TabsTrigger>
-          <TabsTrigger value="alliances">Alliances</TabsTrigger>
-          <TabsTrigger value="airport-dev">Airport development</TabsTrigger>
-          <TabsTrigger value="airport-size">Airport T-tool</TabsTrigger>
-          <TabsTrigger value="beta">Beta access</TabsTrigger>
-          <TabsTrigger value="deletions">Account deletions</TabsTrigger>
+          {activeGroup.sections.filter(item => item.id !== "unassigned" || unassignedCount > 0).map(item => (
+            <TabsTrigger key={item.id} value={item.id}>{item.label}{item.generic ? <span className="ml-1.5 text-[10px] text-muted-foreground">{countFor(item.id)}</span> : null}</TabsTrigger>
+          ))}
         </TabsList>
         <TabsContent value="economy" className="mt-6">
           <OperatingRulesEditor />
@@ -176,7 +203,7 @@ function Admin() {
             />)}
           </div>
           <div className="divide-y divide-border">
-            {data.economy.filter(row => !routeSaturationFields[row.key] && !freightMarketFields[row.key] && !isMaintenanceKey(row.key) && !isReputationKey(row.key) && !isSupplyKey(row.key) && !isAirportDevKey(row.key)).map((row) => (
+            {rowsFor("economy").filter(row => !routeSaturationFields[row.key] && !freightMarketFields[row.key]).map((row) => (
               row.key === "recruitment_commissions" ? <RecruitmentEditor key={JSON.stringify(row.value)} value={row.value} busy={busy} onSave={value => persist({ data: { kind: "economy", key: row.key, value } })} /> : <EconomyRow
                 key={`${row.key}:${JSON.stringify(row.value)}`}
                 row={row}
@@ -218,21 +245,21 @@ function Admin() {
           <h2 className="border-b border-border pb-3 text-xl font-semibold">Airline reputation (CR-55)</h2>
           <p className="mt-2 text-sm text-muted-foreground">Ratings start at 50 and move after each finished flight. Changes apply to new quotes and new flights only; dispatched quotes and settled flights are never recalculated. Web/manual flights never raise a rating.</p>
           <div className="divide-y divide-border">
-            {data.economy.filter(row => isReputationKey(row.key)).sort((a, b) => Number(b.key in reputationSwitches) - Number(a.key in reputationSwitches)).map(row => <EconomyRow
+            {rowsFor("reputation").sort((a, b) => Number(b.key in reputationSwitches) - Number(a.key in reputationSwitches)).map(row => <EconomyRow
               key={`${row.key}:${JSON.stringify(row.value)}`}
               row={row}
               busy={busy}
               onSave={value => persist({ data: { kind: "economy", key: row.key, value } })}
             />)}
           </div>
-          {!data.economy.some(row => isReputationKey(row.key)) && <p className="mt-4 text-sm text-amber">Reputation settings appear after migration 0139 is deployed.</p>}
+          {countFor("reputation") === 0 && <p className="mt-4 text-sm text-amber">Reputation settings appear after migration 0139 is deployed.</p>}
         </TabsContent>
         <TabsContent value="supply" className="mt-6">
           <h2 className="border-b border-border pb-3 text-xl font-semibold">Global demand wave &amp; crisis zones (CR-56)</h2>
           <p className="mt-2 text-sm text-muted-foreground">Multiplies the load factor of new quotes (passengers via local demand, cargo via the corridor factor; freighters included). Airport pools, refill and burnout are unchanged. Airlift zone flights and missions are never penalised. Quotes freeze at dispatch.</p>
           <SupplyWaveForecast rules={Object.fromEntries(data.economy.map(row => [row.key, row.value]))} />
           <div className="divide-y divide-border">
-            {data.economy.filter(row => row.key in supplyFields || row.key in supplySwitches).sort((a, b) => Number(b.key in supplySwitches) - Number(a.key in supplySwitches)).map(row => <EconomyRow
+            {rowsFor("supply").filter(row => row.key !== "crisis_impact_kinds").sort((a, b) => Number(b.key in supplySwitches) - Number(a.key in supplySwitches)).map(row => <EconomyRow
               key={`${row.key}:${JSON.stringify(row.value)}`}
               row={row}
               busy={busy}
@@ -251,7 +278,7 @@ function Admin() {
           <h2 className="border-b border-border pb-3 text-xl font-semibold">Maintenance, reliability &amp; Spot Rental landings</h2>
           <p className="mt-2 text-sm text-muted-foreground">Tier arrays list T1–T7 costs. Check intervals drive overdue wear; the FBO Maintenance Bay raises airport level by one and discounts own fleet.</p>
           <div className="divide-y divide-border">
-            {data.economy.filter(row => isMaintenanceKey(row.key)).map(row => <EconomyRow
+            {rowsFor("maintenance").map(row => <EconomyRow
               key={`${row.key}:${JSON.stringify(row.value)}`}
               row={row}
               busy={busy}
@@ -553,7 +580,7 @@ function Admin() {
           <h2 className="border-b border-border pb-3 text-xl font-semibold">Airport development &amp; Special Ops (CR-65)</h2>
           <p className="mt-2 text-sm text-muted-foreground">Passengers and cargo moved to and from an airport fill its development bar (share of its passenger pool + share of its cargo pool). A level does not change demand or pools; it unlocks Airport Special Ops, public Maintenance Bay L2 and a larger fuel farm. Settled flights and published ops are never recalculated; target and reward changes apply to new levels and new ops only.</p>
           <div className="divide-y divide-border">
-            {data.economy.filter(row => isAirportDevKey(row.key)).sort((a, b) => Number(b.key in airportDevSwitches) - Number(a.key in airportDevSwitches)).map(row => <EconomyRow
+            {rowsFor("airport-dev").sort((a, b) => Number(b.key in airportDevSwitches) - Number(a.key in airportDevSwitches)).map(row => <EconomyRow
               key={`${row.key}:${JSON.stringify(row.value)}`}
               row={row}
               busy={busy}
@@ -562,6 +589,26 @@ function Admin() {
           </div>
           {data.economy.some(row => isAirportDevKey(row.key)) ? <AdminAirportDevelopment /> : <p className="mt-4 text-sm text-amber">Airport development settings appear after migration 0155 is deployed.</p>}
         </TabsContent>
+        <TabsContent value="donations" className="mt-6">
+          {/* CR-88: mounted only while this tab is open — one read, staleTime 60 s, no polling (docs/sql/0184). */}
+          <AdminDonations />
+        </TabsContent>
+        {ADMIN_GROUPS.flatMap(group => group.sections).filter(item => item.generic).map(item => (
+          <TabsContent key={item.id} value={item.id} className="mt-6">
+            <h2 className="border-b border-border pb-3 text-xl font-semibold">{item.label}</h2>
+            {item.blurb ? <p className="mt-2 text-sm text-muted-foreground">{item.blurb}</p> : null}
+            {item.id === "unassigned" && countFor(item.id) > 0 ? <p className="mt-2 text-sm text-amber">These keys are not in any section yet. They are still editable here.</p> : null}
+            <div className="divide-y divide-border">
+              {rowsFor(item.id).map(row => <EconomyRow
+                key={`${row.key}:${JSON.stringify(row.value)}`}
+                row={row}
+                busy={busy}
+                onSave={value => persist({ data: { kind: "economy", key: row.key, value } })}
+              />)}
+            </div>
+            {countFor(item.id) === 0 ? <p className="mt-4 text-sm text-muted-foreground">No settings in this section on this database yet (the migration may not be deployed).</p> : null}
+          </TabsContent>
+        ))}
       </Tabs>
     </AppShell>
   );
