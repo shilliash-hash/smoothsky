@@ -55,7 +55,7 @@ export function PrivacyPanel() {
         <div>
           <p className="text-sm font-medium text-destructive">Delete my account</p>
           {!deletion && <>
-            <p className="mt-1 text-xs text-muted-foreground">After a 7-day grace period your sign-in, e-mail, callsign and messages are removed and your airline becomes an anonymous “Closed airline”. Settled flights and ledgers stay without your identity so other players’ results stay correct. Smooth Coins are not refunded. Finish or cancel active flights first.</p>
+            <p className="mt-1 text-xs text-muted-foreground">After a 7-day grace period your sign-in, e-mail, callsign and messages are removed and your airline becomes an anonymous “Closed airline” and both you and it disappear from all leaderboards. Settled flights and ledgers stay without your identity so other players’ results stay correct. Smooth Coins are not refunded. Finish or cancel active flights first.</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <Input aria-label="Type DELETE to confirm" placeholder="Type DELETE" value={confirm} onChange={e => setConfirm(e.target.value)} className="w-40" />
               <Button variant="destructive" size="sm" disabled={confirm !== "DELETE" || busy !== null}
