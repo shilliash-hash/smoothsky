@@ -10,7 +10,6 @@ import { companyQuery } from "@/lib/game";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Logo } from "./Logo";
-import aurora from "@/assets/smoothsky-aurora-logo.png.asset.json";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SupporterBadge, SupportLink } from "./SupporterBadge";
 import { recruitmentDot } from "@/lib/recruitment";
@@ -50,15 +49,8 @@ export function AppShell({
   }
   return (
     <div className="deck-surface relative min-h-screen">
-      <img
-        src="/smoothsky-aurora-logo.png"
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none fixed right-[calc(50%+800px+0.75rem)] top-0 z-20 hidden w-[calc((100vw-1600px)/2-2rem)] max-w-[260px] opacity-75 min-[1840px]:block"
-        style={{ maskImage: "radial-gradient(circle, black 45%, transparent 72%)", WebkitMaskImage: "radial-gradient(circle, black 45%, transparent 72%)" }}
-      />
       <header className="relative z-10 border-b border-border bg-card">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-[1600px] min-[2200px]:max-w-[1920px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center gap-3 sm:gap-6">
             <Logo />
             {company && (
@@ -141,7 +133,7 @@ export function AppShell({
           </div>
         </div>
       </header>
-      <main className="deck-content mx-auto max-w-[1600px] px-4 py-8 sm:px-6 lg:px-8">
+      <main className="deck-content mx-auto max-w-[1600px] min-[2200px]:max-w-[1920px] px-4 py-8 sm:px-6 lg:px-8">
         {/* CR-86: re-accept modal + deletion banner; one cached legal_status read (staleTime 1 h, no polling). */}
         <LegalReacceptDialog />
         {children}

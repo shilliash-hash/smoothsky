@@ -828,3 +828,8 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Admin panel regrouped: 8 groups (Economy & markets, Fleet & maintenance, Missions & events, Airports & FBO, Flight ops & ACARS, Reputation & competition, Players & moderation, Site & system), sub-sections, "Find a setting" search, section in the URL (`/admin?s=airlift`). Registry `src/lib/admin-sections.ts` (`keySection`), test `admin-sections.test.ts` pins all 409 PROD keys to a section; unmatched keys show under Site & system → Unassigned.
 - [x] Admin cache: saves invalidate only `["admin-data"]` (was the whole app cache); `adminDataQuery.staleTime` 0 → 5 min.
 - [ ] Later: keyset pagination of `admin_players` (all players are fetched at once).
+
+## CR-89 — Header logo and wide-screen layout
+- [x] Removed the floating raster poster (`public/smoothsky-aurora-logo.png`, 1.8 MB, shown only ≥1840 px but downloaded by everyone) from `AppShell.tsx`; asset files deleted.
+- [x] New route-trace mark as inline SVG (`LogoMark` in `Logo.tsx`, theme tokens, no network request) next to the unchanged wordmark; used by AppShell, landing, auth, reset-password and legal pages. New `public/favicon.svg` (+ refreshed `favicon.png`, `favicon.ico`), linked in `__root.tsx`.
+- [x] Content width stays 1600 px; header and main widen to 1920 px only from 2200 px window width (`min-[2200px]:max-w-[1920px]`). Frontend only: no SQL, no new queries.
