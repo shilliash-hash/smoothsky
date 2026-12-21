@@ -1,6 +1,6 @@
 // Radar layers: the map opens CLEAN (no airport tiles, no airport dots, no live flights); the pilot switches on what they
 // want and the choice is remembered in this browser. With tiles and dots both off the grid cells are not even requested.
-export type RadarLayerKeys = "tiles" | "dots" | "flights" | "zones" | "fbo" | "ops" | "boom";
+export type RadarLayerKeys = "tiles" | "dots" | "flights" | "zones" | "fbo" | "ops" | "boom" | "hub";
 export type RadarLayerState = Record<RadarLayerKeys, boolean>;
 
 export const RADAR_LAYERS_KEY = "smoothsky.radar.layers.v1";
@@ -12,6 +12,7 @@ export const RADAR_LAYER_DEFAULTS: RadarLayerState = {
   fbo: true,
   ops: true,
   boom: true,
+  hub: true,
 };
 
 export function loadRadarLayers(storage: Pick<Storage, "getItem"> | undefined): RadarLayerState {

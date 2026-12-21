@@ -175,6 +175,8 @@ export const supplyFields: Record<string, { label: string; min: number; max: num
 export const airportDevSwitches: Record<string, string> = {
   airport_dev_enabled: "Airport development (counting, levels, Special Ops)",
   airport_dev_decay_enabled: "Development decay without traffic",
+  hub_dev_bonus_enabled: "Hub bonus on flight revenue (CR-96)",
+  hub_conn_enabled: "Daily Hub Connections (CR-96)",
 };
 export const airportDevFields: Record<string, { label: string; min: number; max: number; step: number; integer?: boolean }> = {
   airport_dev_max_level: { label: "Highest airport level", min: 2, max: 10, step: 1, integer: true },
@@ -199,6 +201,22 @@ export const airportDevFields: Record<string, { label: string; min: number; max:
   airport_dev_ops_cooldown_base_days: { label: "Special Ops: cooldown at the lowest eligible level (days)", min: 0, max: 60, step: 1, integer: true },
   airport_dev_ops_cooldown_step_days: { label: "Special Ops: cooldown shorter per level (days)", min: 0, max: 30, step: 1, integer: true },
   airport_dev_ops_cooldown_min_days: { label: "Special Ops: shortest cooldown (days)", min: 1, max: 60, step: 1, integer: true },
+  // CR-96 (docs/sql/0191): ranges mirror SQL hub_dev_config_ok().
+  special_ops_bulk_sc_per_t_nm: { label: "Special Ops: base rate above the relay load limit (SC per tonne per NM)", min: 0, max: 20, step: 0.1 },
+  hub_dev_bonus_pct_per_level: { label: "Hub bonus per level above L1 (0.01 = 1 %)", min: 0, max: 0.05, step: 0.005 },
+  hub_dev_active_flights: { label: "Hub bonus: flights at the hub needed in the active window", min: 1, max: 50, step: 1, integer: true },
+  hub_dev_active_days: { label: "Hub activity window (days)", min: 1, max: 90, step: 1, integer: true },
+  hub_conn_min_level: { label: "Hub Connection: lowest airport level", min: 2, max: 10, step: 1, integer: true },
+  hub_conn_base_pct: { label: "Hub Connection: premium at L2 (0.25 = 25 % of revenue)", min: 0, max: 1, step: 0.01 },
+  hub_conn_step_pct: { label: "Hub Connection: extra premium per level above L2", min: 0, max: 0.25, step: 0.01 },
+  hub_conn_max_per_day: { label: "Hub Connection: new connections per day, world-wide", min: 0, max: 60, step: 1, integer: true },
+  hub_conn_priority_hours: { label: "Hub Connection: hours reserved for airlines that developed the hub", min: 0, max: 24, step: 1, integer: true },
+  hub_conn_reserve_hours: { label: "Hub Connection: hours to dispatch the first flight", min: 1, max: 48, step: 1, integer: true },
+  hub_conn_deadline_hours: { label: "Hub Connection: hours to reach the destination", min: 6, max: 168, step: 1, integer: true },
+  hub_conn_late_factor: { label: "Hub Connection: premium share paid when late", min: 0, max: 1, step: 0.05 },
+  hub_conn_max_sectors: { label: "Hub Connection: most flights (3 = two stopovers)", min: 1, max: 5, step: 1, integer: true },
+  hub_conn_min_hours: { label: "Hub Connection: shortest route (cruise hours)", min: 0.5, max: 12, step: 0.5 },
+  hub_conn_max_hours: { label: "Hub Connection: longest route (cruise hours)", min: 1, max: 16, step: 0.5 },
 };
 // CR-45 (docs/sql/0173): ranges for the commercial FBO settings (tier arrays = T1 / T2 / T3).
 export const fboCommercialTierFields: Record<string, { min: number; max: number; integer?: boolean }> = {

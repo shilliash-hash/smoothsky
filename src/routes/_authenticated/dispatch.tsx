@@ -37,6 +37,7 @@ import { FlightBriefing } from '@/components/game/FlightBriefing';
 import { FuelTankPanel } from "@/components/game/FuelTankPanel";
 import { WeightBalancePanel } from "@/components/game/WeightBalancePanel";
 import { AirliftDispatchHint } from "@/components/game/AirliftDispatchHint";
+import { HubFlightHint } from "@/components/game/HubFlightHint";
 import { InfoHint } from "@/components/game/InfoHint";
 import { QuoteSupplyBadge, SupplyZoneWarning } from "@/components/game/SupplyNotice";
 import { CorridorSaturationBadge } from "@/components/game/CorridorSaturationBadge";
@@ -773,6 +774,8 @@ function Dispatch() {
               </h2>
               {quote && <AirliftDispatchHint origin={origin} destination={selectedDestination} cargoKg={Number(quote.cargo_kg ?? 0)} passengers={Number(quote.passengers ?? 0)}
                 capacityKg={cargoCapacity} seats={Number(selected?.type?.pax ?? 0)} ferry={ferry} acars />}
+              {quote && <HubFlightHint aircraftId={aircraft} origin={origin} destination={selectedDestination} distance={Number(quote.distance_nm)}
+                revenue={ferry ? 0 : Number(quote.revenue ?? 0)} ferry={ferry} />}
               {quoteError && (
                 <p role="alert" className="mt-4 text-destructive">
                   {quoteError}

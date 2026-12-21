@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { FidsReadout } from "@/components/game/FidsReadout";
 import { InfoHint } from "@/components/game/InfoHint";
 import { devLevelLabel, myBaseToday, myBasesDevQuery, type MyBaseDev, type MyBasesDev } from "@/lib/airport-development";
+import { hubBonusLine, hubConnectionsQuery } from "@/lib/hub-connections";
 
 // CR-74: Dashboard Home base. T and ICAO come from caches the Dashboard already holds (company.home_base, basesQuery);
 // level, development bar and the airline's daily cap come from ONE read (my_bases_development, <= 3 airports).
@@ -39,6 +40,8 @@ function Bars({ dev, row, compact }: { dev: MyBasesDev; row: MyBaseDev | undefin
 
 export function HomeBasePanel({ companyId, homeBase, bases, active }: { companyId: string; homeBase: HomeBase | null | undefined; bases: Base[]; active: number }) {
   const q = useQuery(myBasesDevQuery(companyId));
+  const hubs = useQuery(hubConnectionsQuery).data; // CR-96: shared 10-min cache
+  const bonusLine = (icao: string) => { const line = hubBonusLine(hubs, icao); return line ? <p className="readout mt-1.5 text-[11px] text-primary">{line}</p> : null; };
   const [last, setLast] = useState(0);
   const [, tick] = useState(0);
   useEffect(() => { if (!last) return; const t = setTimeout(() => tick((n) => n + 1), COOLDOWN_MS + 50); return () => clearTimeout(t); }, [last]);
@@ -77,7 +80,7 @@ export function HomeBasePanel({ companyId, homeBase, bases, active }: { companyI
       </div>
       <p className="text-sm text-muted-foreground">{homeBase?.name}, {homeBase?.city} · {homeBase?.lat.toFixed(3)}, {homeBase?.lon.toFixed(3)}</p>
       <p className="mt-2 text-xs text-success">{main?.base_type ? `● ${main.base_type} FBO active` : "Home airport · No FBO installed"}</p>
-      {dev?.enabled && hbRow && <div className="mt-3"><Bars dev={dev} row={hbRow} /></div>}
+      {dev?.enabled && hbRow && <div className="mt-3"><Bars dev={dev} row={hbRow} />{bonusLine(hb)}</div>}
       <Button asChild variant="outline" size="sm" className="mt-3"><Link to="/bases">Manage bases · {active} active</Link></Button>
 
       <div className="mt-4 flex items-center gap-2 text-[10px] uppercase tracking-widest text-muted-foreground"><span className="flex-1 border-t border-border" />Satellite FBOs · {sats.length} / 2<span className="flex-1 border-t border-border" /></div>
@@ -92,7 +95,7 @@ export function HomeBasePanel({ companyId, homeBase, bases, active }: { companyI
             <div className="min-w-0">
               <p className="hidden text-[11px] text-muted-foreground sm:block"><b className="font-medium text-foreground">{s.airport?.name ?? s.airport_icao}</b>{s.airport?.size ? <> · <span className="readout text-amber">T{s.airport.size}</span></> : null}{dev?.enabled && row ? <> · <span className="readout text-primary">{devLevelLabel(row.level)}</span></> : null}{s.decommission_requested_at ? <span className="ml-1.5 rounded bg-destructive/25 px-1 text-[9px] text-destructive">closing</span> : null}</p>
               {s.decommission_requested_at ? <p className="text-[10px] text-destructive sm:hidden">closing</p> : null}
-              {dev?.enabled && row && <Bars dev={dev} row={row} />}
+              {dev?.enabled && row && <><Bars dev={dev} row={row} />{bonusLine(s.airport_icao)}</>}
             </div>
           </div>
         );

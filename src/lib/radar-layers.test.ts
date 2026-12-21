@@ -13,6 +13,7 @@ describe("CR-82 radar layers", () => {
     expect(l.dots).toBe(false);
     expect(l.flights).toBe(false);
     expect(l.boom).toBe(true);
+    expect(l.hub).toBe(true);
     expect(radarNeedsCells(l)).toBe(false);
   });
   it("remembers the pilot's choice", () => {

@@ -6,6 +6,8 @@ import { cargoPoolLabel, cargoPoolQuery } from "@/lib/cargo-pool";
 import { airportDevQuery, devProgressLabel, devLevelLabel, devCapRoom } from "@/lib/airport-development";
 import { fuelLabel } from "@/lib/fleet-rules";
 import type { Airport, Operations } from "@/lib/operations";
+import { hubConnectionsQuery, pctLabel } from "@/lib/hub-connections";
+import { HubConnectionIcon } from "@/components/game/HubConnectionIcon";
 import { airportBoomsQuery, boomState, boomText } from "@/lib/airport-booms";
 import { economyQuery } from "@/lib/game";
 import { bizHubSet } from "@/lib/biz-hubs";
@@ -60,6 +62,8 @@ export function RadarAirportCard({
   const capRoom = dev.data ? devCapRoom(dev.data) : null;
   // CR-82: shared Production Boom of this airport (same 10-min cache as the map; no extra request).
   const booms = useQuery(airportBoomsQuery);
+  // CR-96: shared Hub Connections cache, no extra request.
+  const hubConnection = useQuery(hubConnectionsQuery).data?.connections.find((c) => c.hub_icao === icao && c.status !== "COMPLETED");
   const eco = useQuery(economyQuery);
   const boom = booms.data?.find((b) => b.icao === icao);
   const boomRate = Number(eco.data?.["freight_boom_rate_bonus"] ?? 0.3) || 0.3;
@@ -142,6 +146,12 @@ export function RadarAirportCard({
             <p>A boom starts about 12 hours after matching specialist freight (what this airport imports) has been delivered here. Any airline that departs from this airport during the boom gets a higher bonus ceiling on matching exports.</p>
             <p>Several airlines can contribute to the same delivery goal. When the boom is running, another delivery extends it.</p>
           </InfoHint>
+        </p>
+      )}
+      {hubConnection && (
+        <p className="readout mt-2 flex items-center gap-1 text-[10px] text-primary">
+          <HubConnectionIcon className="h-3.5 w-3.5" />
+          <span className="min-w-0 flex-1">{hubConnection.mine ? "Your Hub Connection" : "Hub Connection"} to {hubConnection.dest_icao} · {pctLabel(hubConnection.pct)} · <Link to="/missions" className="underline-offset-2 hover:underline">Details →</Link></span>
         </p>
       )}
       {dev.data?.enabled && (

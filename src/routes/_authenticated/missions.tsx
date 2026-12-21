@@ -27,6 +27,7 @@ import { RelayBoard } from "@/components/game/RelayBoard";
 import { CrisisBadge } from "@/components/game/CrisisBadge";
 import { AirliftPanel } from "@/components/game/AirliftPanel";
 import { crisisTagOf } from "@/lib/crisis";
+import { HubConnections } from "@/components/game/HubConnections";
 
 export const Route = createFileRoute("/_authenticated/missions")({
   // CR-50: the Dashboard community board deep-links one offer (?mission=<uuid>); it is highlighted and opened in place.
@@ -109,6 +110,7 @@ function Missions() {
         Each mission carries a category pill (for example Regional - T5 or Cargo - T2-T3): only aircraft of those tiers can fly it, and you see the pills that match your fleet. Loads and distances are sized for the pill, so a Long Haul charter needs a widebody and a General Aviation one fits a light aircraft. MEDEVAC flights have airport fees waived. Charters need enough seats for the whole party plus baggage space. Relief flights (marked LIVE CRISIS) bring supplies to airports near real-world earthquakes, wildfires, volcanoes and storms. To accept, an aircraft must already be parked at the origin; the clock starts when you accept and late delivery halves the payout.
       </p>
       {active.map((m) => <ActiveMission key={m.id} mission={m} now={now} companyId={company?.id ?? null} />)}
+      <HubConnections fleet={airlineFleet} hasAirline={!!company} now={now} />
       <section className="mt-8">
         <h2 className="text-lg font-semibold">Mission board · {open.length} open</h2>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">

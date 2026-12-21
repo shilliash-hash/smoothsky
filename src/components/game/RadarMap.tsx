@@ -15,6 +15,8 @@ import {
 } from "@/lib/radar-cells";
 import type { SupplyZone } from "@/lib/supply";
 import type { SpecialOpsMapRow } from "@/lib/airport-development";
+import { pctLabel, type HubConnection } from "@/lib/hub-connections";
+import { HUB_CONNECTION_SVG } from "@/components/game/HubConnectionIcon";
 import { boomState, boomText, type AirportBoom, type BoomState } from "@/lib/airport-booms";
 import type { RadarLayerState } from "@/lib/radar-layers";
 
@@ -91,6 +93,7 @@ export default function RadarMap({
   zones,
   specialOps = [],
   booms = [],
+  hubConnections,
   boomRate = 0.3,
   onAirport,
   onFlight,
@@ -109,6 +112,7 @@ export default function RadarMap({
   zones: SupplyZone[];
   specialOps?: SpecialOpsMapRow[];
   booms?: AirportBoom[];
+  hubConnections?: HubConnection[] | undefined;
   boomRate?: number;
   onAirport: (icao: string) => void;
   onFlight: (f: LiveRadarFlight) => void;
@@ -129,6 +133,7 @@ export default function RadarMap({
   const routeLayer = useRef<L.LayerGroup | null>(null);
   const opsLayer = useRef<L.LayerGroup | null>(null);
   const boomLayer = useRef<L.LayerGroup | null>(null);
+  const hubLayer = useRef<L.LayerGroup | null>(null);
   const centered = useRef("");
   const [frame, setFrame] = useState(0);
   const [zoom, setZoom] = useState(5);
@@ -156,6 +161,7 @@ export default function RadarMap({
     dotLayer.current = L.layerGroup().addTo(m);
     opsLayer.current = L.layerGroup().addTo(m);
     boomLayer.current = L.layerGroup().addTo(m);
+    hubLayer.current = L.layerGroup().addTo(m);
     flightLayer.current = L.layerGroup().addTo(m);
     routeLayer.current = L.layerGroup().addTo(m);
     labelLayer.current = L.layerGroup().addTo(m);
@@ -419,6 +425,40 @@ export default function RadarMap({
         .addTo(layer);
     }
   }, [booms, boomRate, layers.boom]);
+
+  // CR-96 Hub Connections: a static badge at the hub (left of the airport, so it never covers the boom cog); the player's own route is drawn as an arc.
+  useEffect(() => {
+    const layer = hubLayer.current;
+    if (!layer || !canvas.current) return;
+    layer.clearLayers();
+    if (!layers.hub || !hubConnections) return;
+    for (const c of hubConnections) {
+      if (c.status === "COMPLETED") continue;
+      const text = `${c.mine ? "Your Hub Connection" : "Hub Connection"} · ${c.hub_icao} → ${c.dest_icao} · ${pctLabel(c.pct)}`;
+      if (c.mine)
+        L.geoJSON(routeArc({ lat: c.hub_lat, lon: c.hub_lon }, { lat: c.dest_lat, lon: c.dest_lon }), {
+          style: { color: css("--primary"), weight: 1.6, opacity: 0.8, dashArray: "6 6", lineCap: "round" },
+          renderer: canvas.current,
+          interactive: false,
+        } as L.GeoJSONOptions).addTo(layer);
+      L.marker([c.hub_lat, c.hub_lon], {
+        icon: L.divIcon({
+          className: "radar-label",
+          html: `<span class="rt-hubconn${c.mine ? " mine" : ""}" role="button" aria-label="${esc(text)}">${HUB_CONNECTION_SVG}</span>`,
+          iconSize: [22, 22],
+          iconAnchor: [26, 26],
+        }),
+        zIndexOffset: 2100,
+        keyboard: false,
+      })
+        .bindTooltip(esc(text), { direction: "top", offset: [-14, -26] })
+        .on("click", (e) => {
+          L.DomEvent.stopPropagation(e);
+          cb.current.onAirport(c.hub_icao);
+        })
+        .addTo(layer);
+    }
+  }, [hubConnections, layers.hub]);
 
   // Flights: markers rebuilt when the (60 s) list changes; positions moved every 5 s.
   useEffect(() => {

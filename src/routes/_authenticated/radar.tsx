@@ -21,6 +21,7 @@ import type { RadarLayers, RadarMapAirport, RadarRange } from "@/components/game
 import { RadarAirportCard } from "@/components/game/RadarAirportCard";
 import { SpecialOpsCard } from "@/components/game/SpecialOpsCard";
 import { specialOpsMapQuery } from "@/lib/airport-development";
+import { hubConnectionsQuery } from "@/lib/hub-connections";
 import { airportBoomsQuery, boomState } from "@/lib/airport-booms";
 import { loadRadarLayers, radarNeedsCells, RADAR_LAYER_DEFAULTS, saveRadarLayers } from "@/lib/radar-layers";
 import { economyQuery } from "@/lib/game";
@@ -150,6 +151,8 @@ function Radar() {
   const currentFlight = liveFlights.find((f) => f.id === flight?.id) ?? null;
   // CR-65: Airport Special Ops (beacon + dotted route); one 15-min cached read, only while the layer is on.
   const { data: specialOps = [] } = useQuery({ ...specialOpsMapQuery, enabled: layersLoaded && layers.ops });
+  // CR-96: the same 10-min cache as /missions and Dispatch.
+  const { data: hubBoard } = useQuery({ ...hubConnectionsQuery, enabled: layersLoaded && layers.hub });
   const [opId, setOpId] = useState<string | null>(null);
   const [categories, setCategories] = useState<AirportCategory[]>(["Civilian", "Military"]);
   // Map rows = cell rows + the player's own bases / parked fleet (always shown, even before the next snapshot).
@@ -323,6 +326,7 @@ function Radar() {
     fbo: "FBO",
     ops: "Special Ops",
     boom: "Production Boom",
+    hub: "Hub Connections",
   };
 
   return (
@@ -455,6 +459,7 @@ function Radar() {
               specialOps={specialOps}
               booms={booms}
               boomRate={boomRate}
+              hubConnections={hubBoard?.connections}
               onAirport={onAirport}
               onFlight={onFlight}
               onSpecialOp={onSpecialOp}

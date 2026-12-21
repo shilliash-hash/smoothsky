@@ -93,6 +93,10 @@ export function buildFinancialReport(input: { period: Period; now: string; ledge
     } else if (e.entry_type === 'FBO_GUEST_REVENUE') {
       // CR-54: share of guest checks in this company's public Maintenance Bay (reference = the guest's aircraft, so it stays unattributed overhead).
       const value = e.company_delta; revenue += value; common.revenue += value; if (point) point.revenue += value; mix.set('FBO guest MRO', (mix.get('FBO guest MRO') ?? 0) + value);
+    } else if (e.entry_type === 'HUB_DEV_BONUS') {
+      // CR-96: hub bonus / Hub Connection premium (reference = the flight); a PIREP review reversal arrives as a negative value.
+      const value = e.company_delta; revenue += value; r.revenue += value; if (route) route.revenue += value; if (point) point.revenue += value;
+      mix.set('Hub bonus', (mix.get('Hub bonus') ?? 0) + value);
     } else if (e.entry_type === 'TICKET_REVENUE' || e.entry_type === 'PASSENGER_TIP') {
       const value = e.company_delta; revenue += value; r.revenue += value; if (route) route.revenue += value; if (point) point.revenue += value;
       if (e.entry_type === 'PASSENGER_TIP') mix.set('Landing tips', (mix.get('Landing tips') ?? 0) + value);

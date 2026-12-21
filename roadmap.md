@@ -878,3 +878,14 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Admin: ICAO list editor (codes checked against the airport catalogue), one labelled field per pill for `mission_class_*`, text and raw JSON editors for the rest (`AdminValueEditors.tsx`); `validateSameShape` on the server keeps the kind of value and the exact keys of an object.
 - [x] Biz hub icon (`BizHubIcon.tsx`): /missions, Dashboard board, Dispatch route board with a legend, radar airport card. Dispatch and radar read the already cached economy config: no new query, no polling.
 - [ ] PROD: run 0190, push the frontend; new hub offers appear as the current Bizjet offers expire (up to 24 h).
+
+## CR-96 — Hub Connections, hub bonus, Special Ops rate for heavy loads
+- [x] Request (Maciek, 2026-12-21): developing a hub pays too little. Wanted: +1 % earnings per level, and a daily mission from the developed hub to a hub in another country (contributors first or first come, first served; stopovers allowed for short-range aircraft), with its own section and icon.
+- [x] `docs/sql/0191_cr96_hub_connections.sql` (manual, replayable; requires 0117, 0126, 0146, 0151, 0155): `hub_connections`, `hub_dev_bonuses` (server-only). Terms are frozen in `flights.estimate.hub_dev` by a BEFORE INSERT trigger; the money is a separate `HUB_DEV_BONUS` ledger entry after settlement, so quotes, `settle_flight` and fares are unchanged.
+- [x] Hub bonus: +1 % of flight revenue per level above L1 at the airline's own open FBO, needs 3 counted flights there in 30 days, once per flight, ACARS only, not for missions, relay or ferry.
+- [x] Hub Connection: one route per active L2+ hub per UTC day (cron 03:20 UTC), destination in another country. The player assigns an aircraft parked at the hub and flies NORMAL flights (own PAX / cargo mix from the normal pools), up to 2 stopovers. Premium 25 / 30 / 35 / 40 % (L2–L5) paid on final arrival; replaces the hub bonus. First 12 h for airlines that recently developed the hub. One per player per UTC day, 48 h, late = 50 %, over 24 h late = nothing.
+- [x] Exploit guards: detours are scaled by great-circle progress, each stopover must cover 20 % of the remaining distance, only the assigned aircraft counts, a PIREP clawback also takes the bonus back, one claim per account per day.
+- [x] Special Ops: loads above `coop_cargo_kg_max` use `special_ops_bulk_sc_per_t_nm` (2.5) with the CR-43 curve instead of 13 SC/t/NM. New ops only; published ops keep their reward.
+- [x] Frontend: section on /missions, own icon, radar badge + layer switch, airport card, Dispatch hint, Home base line, admin fields, guide. One cached read (`get_hub_connections`, staleTime 10 min), no polling.
+- [x] Local PostgreSQL 16 `t96.py` 70/70 with real dispatch and settlement.
+- [ ] PROD: run 0191 FIRST, then push the frontend.

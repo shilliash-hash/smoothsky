@@ -389,5 +389,9 @@
 .rt-boom.building > span { animation: none; }
 .rt-gear { margin-left: 3px; font-size: 11px; line-height: 1; color: var(--amber); }
 .rt-gear.building { color: var(--muted-foreground); }
+/* CR-96: Hub Connection badge (static), left of the airport. */
+.rt-hubconn { display: flex; width: 22px; height: 22px; align-items: center; justify-content: center; border-radius: 9999px; cursor: pointer;
+  border: 1.5px solid var(--primary); background: color-mix(in oklch, var(--panel) 85%, transparent); color: var(--primary); }
+.rt-hubconn.mine { background: var(--primary); color: var(--primary-foreground); }
 @keyframes rt-boom-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .rt-boom > span { animation: none; } }

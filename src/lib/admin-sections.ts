@@ -70,7 +70,7 @@ export const findSection = (id: string) => ADMIN_GROUPS.flatMap(g => g.sections)
 const RULES: Array<[section: string, pattern: RegExp]> = [
   ["supply", /^(supply_|crisis_impact_)/],
   ["reputation", /^reputation_/],
-  ["airport-dev", /^airport_dev_/],
+  ["airport-dev", /^(airport_dev_|hub_dev_|hub_conn_|special_ops_)/],
   ["player-rules", /^(sc_flow_|vacation_days_per_year$)/],
   ["snapshots", /^(leaderboard|radar)_snapshot_/],
   ["websim", /^(web_simulation_enabled|simulation_time_scale)$/],
