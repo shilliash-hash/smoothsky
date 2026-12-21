@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
  * The document TEXT lives in src/components/legal/content.tsx; the DB stores only versions and acceptances.
  * Publishing a new version: INSERT into public.legal_versions AND bump LEGAL_VERSIONS here in the same deploy.
  */
-export const LEGAL_VERSIONS = { terms: "2026-12-18", privacy: "2026-12-18" } as const;
+export const LEGAL_VERSIONS = { terms: "2026-12-18", privacy: "2026-12-21" } as const;
 export type LegalDoc = keyof typeof LEGAL_VERSIONS;
 
 // Controller identity and contact details (Privacy Policy art. 13 GDPR). Update here if they change.

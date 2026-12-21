@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import type { BetaListPage } from "./beta-access";
+import { BETA_APPROVE_NEXT_MAX, type BetaListPage, type BetaSignals } from "./beta-access";
 
 // CR-67b (docs/sql/0158). Every RPC starts with is_admin() in SQL; the middleware only supplies the caller's JWT.
 const email = z.string().trim().toLowerCase().max(254).regex(/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/, "Invalid e-mail address");
@@ -58,4 +58,44 @@ export const revokeBetaAccess = createServerFn({ method: "POST" })
     const { error } = await context.supabase.rpc("admin_beta_decide" as never, { p_email: data.email, p_status: "REJECTED", p_note: null } as never);
     if (error) throw new Error(error.message);
     return { revoked: true as const };
+  });
+
+// CR-90 (docs/sql/0185). Signals are loaded on click, never on the list.
+export const getBetaSignals = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ email }))
+  .handler(async ({ context, data }) => {
+    const { data: r, error } = await context.supabase.rpc("admin_beta_signals" as never, { p_email: data.email } as never);
+    if (error) throw new Error(error.message);
+    return r as unknown as BetaSignals;
+  });
+
+/** Approve the next N clean PENDING requests (oldest first, within the daily cap) and e-mail them one by one. Approvals stand even if a mail fails. */
+export const approveNextBeta = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ n: z.number().int().min(1).max(BETA_APPROVE_NEXT_MAX) }))
+  .handler(async ({ context, data }) => {
+    const { data: r, error } = await context.supabase.rpc("admin_beta_approve_next" as never, { p_n: data.n } as never);
+    if (error) throw new Error(error.message);
+    const res = r as unknown as { emails: string[]; approved_today: number; daily_approval_cap: number };
+    const { sendBetaInvite } = await import("./beta-mail.server");
+    const sent: string[] = []; const failed: { email: string; reason: string }[] = [];
+    for (const addr of res.emails) {
+      const mail = await sendBetaInvite(addr);
+      if (mail.sent) sent.push(addr); else failed.push({ email: addr, reason: mail.reason });
+    }
+    if (sent.length) {
+      const marked = await context.supabase.rpc("admin_beta_mark_invited_many" as never, { p_emails: sent } as never);
+      if (marked.error) console.error("[beta] mark_invited_many failed", marked.error.message);
+    }
+    return { approved: res.emails.length, sent: sent.length, failed, approvedToday: res.approved_today, cap: res.daily_approval_cap };
+  });
+
+export const setBetaLimit = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ key: z.enum(["pending_cap", "ip_daily_limit", "daily_approval_cap"]), value: z.number().int().min(0).max(100000) }))
+  .handler(async ({ context, data }) => {
+    const { error } = await context.supabase.rpc("admin_beta_setting_set" as never, { p_key: data.key, p_value: data.value } as never);
+    if (error) throw new Error(error.message);
+    return { saved: true as const };
   });

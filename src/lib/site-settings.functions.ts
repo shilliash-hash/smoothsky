@@ -4,12 +4,12 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
 
-export type PublicSiteSettings = { donations_enabled: boolean };
+export type PublicSiteSettings = { donations_enabled: boolean; beta_requests_enabled: boolean };
 export type AdminSiteSetting = { value: boolean; updated_at: string; updated_by: string | null };
 
-/** Public, whitelist-only (docs/sql/0184 site_public_settings). Fail-closed: any problem = donations hidden. */
+/** Public, whitelist-only (docs/sql/0184 + 0185 site_public_settings). Fail-closed: any problem = donations hidden and beta requests off. */
 export const getPublicSiteSettings = createServerFn({ method: "GET" }).handler(async (): Promise<PublicSiteSettings> => {
-  const closed = { donations_enabled: false };
+  const closed: PublicSiteSettings = { donations_enabled: false, beta_requests_enabled: false };
   const url = process.env["SUPABASE_URL"];
   const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
   if (!url || !key) return closed;
@@ -26,7 +26,8 @@ export const getPublicSiteSettings = createServerFn({ method: "GET" }).handler(a
   });
   const { data, error } = await db.rpc("site_public_settings" as never);
   if (error || !data) return closed;
-  return { donations_enabled: (data as { donations_enabled?: unknown }).donations_enabled === true };
+  const d = data as { donations_enabled?: unknown; beta_requests_enabled?: unknown };
+  return { donations_enabled: d.donations_enabled === true, beta_requests_enabled: d.beta_requests_enabled === true };
 });
 
 export const getAdminSiteSettings = createServerFn({ method: "GET" })
@@ -39,7 +40,7 @@ export const getAdminSiteSettings = createServerFn({ method: "GET" })
 
 export const setSiteSetting = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ key: z.literal("donations_enabled"), value: z.boolean() }))
+  .inputValidator(z.object({ key: z.enum(["donations_enabled", "beta_requests_enabled", "beta_admin_invites_enabled"]), value: z.boolean() }))
   .handler(async ({ data, context }) => {
     const { error } = await context.supabase.rpc("admin_set_site_setting" as never, { p_key: data.key, p_value: data.value } as never);
     if (error) throw new Error(error.message);

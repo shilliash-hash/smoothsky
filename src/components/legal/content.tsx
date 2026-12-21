@@ -93,7 +93,7 @@ export function PrivacyContent() {
       ["Game profile: career, callsign, type ratings, home base, SimBrief username, airline name and ICAO code, fleet, flights, finances (ledgers), stakes, recruitment messages", "Run the game you signed up for", "(b) contract"],
       ["ACARS data: simulator position, altitude, speed, fuel, landing rate, simulator name, timestamps; ACARS client IP address in server logs", "Track and settle flights, detect impossible or manipulated data", "(b) contract; (f) fair play"],
       ["Public game data: airline name/ICAO, callsign, rankings, aggregated airport activity; callsign in Discord feed posts", "Leaderboards, radar, airline dossier, community feed", "(b) contract; (f) community — you can opt out of the Discord feed in your profile"],
-      ["Beta access list: e-mail, admin note, decision dates", "Invite players to the closed beta", "(f) managing access; (b) steps before a contract"],
+      ["Beta access list: e-mail, admin note, decision dates; for a request made on the website also the simulator, how you heard of us, an optional message, a keyed hash of your IP address (not the address itself) and the result of the bot check", "Handle requests for the closed beta, limit abuse and multiple requests, invite players", "(f) managing access and preventing abuse; (b) steps before a contract"],
       ["Anti-abuse records: links between accounts flagged by SC-flow checks, and after deletion a keyed hash of your e-mail for 12 months", "Prevent multi-accounting and laundering of game currency", "(f) fair and secure game"],
       ["Consent log: which version of the Terms and this policy you accepted, and when", "Prove acceptance", "(c) accountability; (f) defence of claims"],
       ["Support via Ko-fi: name or nickname, e-mail, amount, date and the message you send (e.g. your ICAO code)", "Grant the Supporter badge, handle refunds, keep accounting records", "(b) contract; (c) tax and accounting law"],
@@ -106,7 +106,7 @@ export function PrivacyContent() {
     <P>Service providers that process data on our behalf under data-processing agreements:</P>
     <L items={[
       "Supabase Inc. — database, authentication and backups (data region: EU West, Ireland).",
-      "Cloudflare, Inc. — hosting of the web application and ACARS endpoints, DNS, network security.",
+      "Cloudflare, Inc. — hosting of the web application and ACARS endpoints, DNS, network security, and the Turnstile bot check on the beta request form (it sees your IP address and browser data).",
       "Resend (Plus Five Five, Inc.) — delivery of transactional e-mails.",
       "Google LLC — web fonts loaded from Google servers (your IP address is visible to Google).",
     ]} />
@@ -120,7 +120,7 @@ export function PrivacyContent() {
       "Backups: overwritten in the provider’s regular cycle; deleted data may remain in a backup for a limited time and is not restored into the live game.",
       "Keyed e-mail hash after deletion: 12 months. Consent log: for as long as claims are possible (pseudonymised after deletion).",
       "Ko-fi support and accounting records: as long as tax law requires (in Poland usually 5 years from the end of the year).",
-      "Beta access list entries: until your account is deleted or the beta ends, whichever is first.",
+      "Beta access list entries: until your account is deleted or the beta ends, whichever is first. Requests from the website that are rejected or never answered: deleted after 180 days; the IP hash of any request: deleted after 30 days.",
     ]} />
     <H>7. Your rights</H>
     <P>You have the right to access your data and receive a copy, to rectify it, to erasure, to restrict processing, to data portability, and to object to processing based on legitimate interests (art. 6(1)(f)). Where processing is based on consent you can withdraw it at any time.</P>
@@ -164,6 +164,7 @@ export function CookiesContent() {
     <H>Third parties</H>
     <L items={[
       "Web fonts are loaded from Google’s servers, which see your IP address.",
+      "The beta request page loads the Cloudflare Turnstile bot check from Cloudflare’s servers, which may set a technical cookie or token to tell people from bots.",
       "Links to Ko-fi, Discord and SimBrief take you to sites with their own cookie policies.",
     ]} />
     <P>If we ever add analytics or other non-essential cookies, we will ask for your consent first.</P>

@@ -1,5 +1,5 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { getAdminSiteSettings, getPublicSiteSettings } from "./site-settings.functions";
+import { getAdminSiteSettings, getPublicSiteSettings, type PublicSiteSettings } from "./site-settings.functions";
 
 /**
  * CR-88 (docs/sql/0184): site settings outside the game rules. Today only the Donations switch.
@@ -22,8 +22,15 @@ export const adminSiteSettingsQuery = queryOptions({
   refetchOnWindowFocus: false,
 });
 
-/** Fail-closed: while loading or on any error the donation link stays hidden. */
-export function useDonationsEnabled(initial?: boolean | null): boolean {
-  const { data } = useQuery({ ...siteSettingsQuery, ...(initial == null ? {} : { initialData: { donations_enabled: initial } }) });
-  return data?.donations_enabled === true;
+/**
+ * Fail-closed: while loading or on any error the donation link stays hidden and the beta request form counts as OFF (CR-90).
+ * `initial` (landing page loader) seeds the cache, so the first paint needs no extra request.
+ */
+export function usePublicSiteSettings(initial?: PublicSiteSettings | null) {
+  const { data, isPending } = useQuery({ ...siteSettingsQuery, ...(initial ? { initialData: initial } : {}) });
+  return { donations: data?.donations_enabled === true, betaRequests: data?.beta_requests_enabled === true, loaded: !isPending };
+}
+
+export function useDonationsEnabled(): boolean {
+  return usePublicSiteSettings().donations;
 }

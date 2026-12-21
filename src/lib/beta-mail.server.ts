@@ -7,10 +7,11 @@ export type MailResult = { sent: true } | { sent: false; reason: string };
 
 export function betaInviteContent(email: string) {
   const subject = "Your SmoothSky beta access is approved";
+  const link = `${SITE}/auth?email=${encodeURIComponent(email)}`; // CR-90: pre-fills the sign-up form
   const text = [
     "Good news: your access to the SmoothSky closed beta is approved.",
     "",
-    `1. Open ${SITE}/auth and choose "Create account".`,
+    `1. Open ${link} and choose "Create account".`,
     `2. Use exactly this e-mail address: ${email}`,
     "3. Confirm your address with the link we e-mail you, then sign in.",
     "",
@@ -23,7 +24,7 @@ export function betaInviteContent(email: string) {
   const html = `<h2>Welcome to the SmoothSky closed beta</h2>
 <p>Your access has been approved.</p>
 <ol>
-<li>Open <a href="${SITE}/auth">${SITE}/auth</a> and choose <b>Create account</b>.</li>
+<li>Open <a href="${esc(link)}">${SITE}/auth</a> and choose <b>Create account</b>.</li>
 <li>Use exactly this e-mail address: <b>${esc(email)}</b></li>
 <li>Confirm your address with the link we e-mail you, then sign in.</li>
 </ol>

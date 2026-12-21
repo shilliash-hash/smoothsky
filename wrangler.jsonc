@@ -21,6 +21,7 @@
     "SUPABASE_URL": "https://pqofzefcjtqwrkgoggcg.supabase.co",
     "VITE_SUPABASE_URL": "https://pqofzefcjtqwrkgoggcg.supabase.co",
     "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_jphNS-PzkHcMK_9AivL1gw_F5CqPloi",
-    "VITE_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_jphNS-PzkHcMK_9AivL1gw_F5CqPloi"
+    "VITE_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_jphNS-PzkHcMK_9AivL1gw_F5CqPloi",
+    "VITE_TURNSTILE_SITE_KEY": "0x4AAAAAAG6q_s-xOxAHXtJj"
   }
 }

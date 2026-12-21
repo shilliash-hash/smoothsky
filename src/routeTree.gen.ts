@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as CookiesRouteImport } from './routes/cookies'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as RequestAccessRouteImport } from './routes/request-access'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SupporterTermsRouteImport } from './routes/supporter-terms'
 import { Route as TermsRouteImport } from './routes/terms'
@@ -35,6 +36,7 @@ import { Route as AuthenticatedRadarRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedUsedMarketRouteImport } from './routes/_authenticated/used-market'
 import { Route as FSlugRouteImport } from './routes/f.$slug'
 import { Route as OgSlugRouteImport } from './routes/og.$slug'
+import { Route as ApiPublicBetaRequestRouteImport } from './routes/api/public/beta-request'
 import { Route as ApiPublicAcarsActiveRouteImport } from './routes/api/public/acars/active'
 import { Route as ApiPublicAcarsConnectRouteImport } from './routes/api/public/acars/connect'
 import { Route as ApiPublicAcarsPirepRouteImport } from './routes/api/public/acars/pirep'
@@ -63,6 +65,11 @@ const CookiesRoute = CookiesRouteImport.update({
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RequestAccessRoute = RequestAccessRouteImport.update({
+  id: '/request-access',
+  path: '/request-access',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
@@ -171,6 +178,11 @@ const OgSlugRoute = OgSlugRouteImport.update({
   path: '/og/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicBetaRequestRoute = ApiPublicBetaRequestRouteImport.update({
+  id: '/api/public/beta-request',
+  path: '/api/public/beta-request',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicAcarsActiveRoute = ApiPublicAcarsActiveRouteImport.update({
   id: '/api/public/acars/active',
   path: '/api/public/acars/active',
@@ -203,6 +215,7 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/cookies': typeof CookiesRoute
   '/privacy': typeof PrivacyRoute
+  '/request-access': typeof RequestAccessRoute
   '/reset-password': typeof ResetPasswordRoute
   '/supporter-terms': typeof SupporterTermsRoute
   '/terms': typeof TermsRoute
@@ -224,6 +237,7 @@ export interface FileRoutesByFullPath {
   '/used-market': typeof AuthenticatedUsedMarketRoute
   '/f/$slug': typeof FSlugRoute
   '/og/$slug': typeof OgSlugRoute
+  '/api/public/beta-request': typeof ApiPublicBetaRequestRoute
   '/api/public/acars/active': typeof ApiPublicAcarsActiveRoute
   '/api/public/acars/connect': typeof ApiPublicAcarsConnectRoute
   '/api/public/acars/pirep': typeof ApiPublicAcarsPirepRoute
@@ -235,6 +249,7 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/cookies': typeof CookiesRoute
   '/privacy': typeof PrivacyRoute
+  '/request-access': typeof RequestAccessRoute
   '/reset-password': typeof ResetPasswordRoute
   '/supporter-terms': typeof SupporterTermsRoute
   '/terms': typeof TermsRoute
@@ -256,6 +271,7 @@ export interface FileRoutesByTo {
   '/used-market': typeof AuthenticatedUsedMarketRoute
   '/f/$slug': typeof FSlugRoute
   '/og/$slug': typeof OgSlugRoute
+  '/api/public/beta-request': typeof ApiPublicBetaRequestRoute
   '/api/public/acars/active': typeof ApiPublicAcarsActiveRoute
   '/api/public/acars/connect': typeof ApiPublicAcarsConnectRoute
   '/api/public/acars/pirep': typeof ApiPublicAcarsPirepRoute
@@ -269,6 +285,7 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/cookies': typeof CookiesRoute
   '/privacy': typeof PrivacyRoute
+  '/request-access': typeof RequestAccessRoute
   '/reset-password': typeof ResetPasswordRoute
   '/supporter-terms': typeof SupporterTermsRoute
   '/terms': typeof TermsRoute
@@ -290,6 +307,7 @@ export interface FileRoutesById {
   '/_authenticated/used-market': typeof AuthenticatedUsedMarketRoute
   '/f/$slug': typeof FSlugRoute
   '/og/$slug': typeof OgSlugRoute
+  '/api/public/beta-request': typeof ApiPublicBetaRequestRoute
   '/api/public/acars/active': typeof ApiPublicAcarsActiveRoute
   '/api/public/acars/connect': typeof ApiPublicAcarsConnectRoute
   '/api/public/acars/pirep': typeof ApiPublicAcarsPirepRoute
@@ -303,6 +321,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/cookies'
     | '/privacy'
+    | '/request-access'
     | '/reset-password'
     | '/supporter-terms'
     | '/terms'
@@ -324,6 +343,7 @@ export interface FileRouteTypes {
     | '/used-market'
     | '/f/$slug'
     | '/og/$slug'
+    | '/api/public/beta-request'
     | '/api/public/acars/active'
     | '/api/public/acars/connect'
     | '/api/public/acars/pirep'
@@ -335,6 +355,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/cookies'
     | '/privacy'
+    | '/request-access'
     | '/reset-password'
     | '/supporter-terms'
     | '/terms'
@@ -356,6 +377,7 @@ export interface FileRouteTypes {
     | '/used-market'
     | '/f/$slug'
     | '/og/$slug'
+    | '/api/public/beta-request'
     | '/api/public/acars/active'
     | '/api/public/acars/connect'
     | '/api/public/acars/pirep'
@@ -368,6 +390,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/cookies'
     | '/privacy'
+    | '/request-access'
     | '/reset-password'
     | '/supporter-terms'
     | '/terms'
@@ -389,6 +412,7 @@ export interface FileRouteTypes {
     | '/_authenticated/used-market'
     | '/f/$slug'
     | '/og/$slug'
+    | '/api/public/beta-request'
     | '/api/public/acars/active'
     | '/api/public/acars/connect'
     | '/api/public/acars/pirep'
@@ -402,11 +426,13 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   CookiesRoute: typeof CookiesRoute
   PrivacyRoute: typeof PrivacyRoute
+  RequestAccessRoute: typeof RequestAccessRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SupporterTermsRoute: typeof SupporterTermsRoute
   TermsRoute: typeof TermsRoute
   FSlugRoute: typeof FSlugRoute
   OgSlugRoute: typeof OgSlugRoute
+  ApiPublicBetaRequestRoute: typeof ApiPublicBetaRequestRoute
   ApiPublicAcarsActiveRoute: typeof ApiPublicAcarsActiveRoute
   ApiPublicAcarsConnectRoute: typeof ApiPublicAcarsConnectRoute
   ApiPublicAcarsPirepRoute: typeof ApiPublicAcarsPirepRoute
@@ -449,6 +475,13 @@ declare module '@tanstack/react-router' {
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/request-access': {
+      id: '/request-access'
+      path: '/request-access'
+      fullPath: '/request-access'
+      preLoaderRoute: typeof RequestAccessRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reset-password': {
@@ -598,6 +631,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OgSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/beta-request': {
+      id: '/api/public/beta-request'
+      path: '/api/public/beta-request'
+      fullPath: '/api/public/beta-request'
+      preLoaderRoute: typeof ApiPublicBetaRequestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/acars/active': {
       id: '/api/public/acars/active'
       path: '/api/public/acars/active'
@@ -683,11 +723,13 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   CookiesRoute: CookiesRoute,
   PrivacyRoute: PrivacyRoute,
+  RequestAccessRoute: RequestAccessRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SupporterTermsRoute: SupporterTermsRoute,
   TermsRoute: TermsRoute,
   FSlugRoute: FSlugRoute,
   OgSlugRoute: OgSlugRoute,
+  ApiPublicBetaRequestRoute: ApiPublicBetaRequestRoute,
   ApiPublicAcarsActiveRoute: ApiPublicAcarsActiveRoute,
   ApiPublicAcarsConnectRoute: ApiPublicAcarsConnectRoute,
   ApiPublicAcarsPirepRoute: ApiPublicAcarsPirepRoute,

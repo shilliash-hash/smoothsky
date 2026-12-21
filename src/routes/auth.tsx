@@ -12,9 +12,12 @@ import { accountHome } from "@/lib/account-home";
 import { Checkbox } from "@/components/ui/checkbox";
 import { LegalFooter } from "@/components/legal/LegalFooter";
 import { LEGAL_OPERATOR, signupLegalMetadata } from "@/lib/legal";
+import { usePublicSiteSettings } from "@/lib/site-settings";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
+  // CR-90: the invitation e-mail links to /auth?email=<approved address>
+  validateSearch: (s: Record<string, unknown>): { email?: string } => { const e = s["email"]; return typeof e === "string" && e.length <= 254 && /^[^@\s]+@[^@\s]+$/.test(e) ? { email: e } : {}; },
   beforeLoad: async () => {
     const { data } = await supabase.auth.getSession();
     if (data.session) throw redirect({ to: await accountHome(data.session.user.id) });
@@ -35,7 +38,9 @@ export const Route = createFileRoute("/auth")({
 
 function AuthPage() {
   const navigate = useNavigate();
-  const [email, setEmail] = useState("");
+  const { email: invitedEmail } = Route.useSearch();
+  const { betaRequests } = usePublicSiteSettings();
+  const [email, setEmail] = useState(invitedEmail ?? "");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -88,7 +93,7 @@ function AuthPage() {
               <p className="text-sm text-muted-foreground">We sent a confirmation link to <span className="text-foreground">{email}</span>. Follow the link to confirm your account and sign in.</p>
             </div>
           ) : (
-            <Tabs defaultValue="signin">
+            <Tabs defaultValue={invitedEmail ? "signup" : "signin"}>
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="signin">Sign in</TabsTrigger>
                 <TabsTrigger value="signup">Create account</TabsTrigger>
@@ -115,6 +120,9 @@ function AuthPage() {
                     </Button>
                     {mode === "signin" && (
                       <Button type="button" variant="link" onClick={forgot} className="w-full text-xs text-muted-foreground hover:text-primary">Forgot your password?</Button>
+                    )}
+                    {mode === "signup" && betaRequests && (
+                      <p className="text-center text-xs text-muted-foreground">SmoothSky is in closed beta. <Link to="/request-access" className="text-primary hover:underline">Request access</Link> first, then sign up with the approved address.</p>
                     )}
                   </form>
                 </TabsContent>

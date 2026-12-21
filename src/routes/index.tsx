@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { accountHome } from "@/lib/account-home";
 import { getWorldTelemetry } from "@/lib/world.functions";
 import { getPublicSiteSettings } from "@/lib/site-settings.functions";
-import { useDonationsEnabled } from "@/lib/site-settings";
+import { usePublicSiteSettings } from "@/lib/site-settings";
 import { Users, Package, Radio, MapPin, Building2, UserRound, PlaneLanding, HeartPulse, ChartNetwork, Wrench, Plane, Route as RouteIcon, Siren, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/game/Logo";
@@ -26,7 +26,7 @@ function DiscordIcon({ className }: { className?: string }) {
 export const Route = createFileRoute("/")({
   loader: async () => {
     const [telemetry, site] = await Promise.all([getWorldTelemetry().catch(() => null), getPublicSiteSettings().catch(() => null)]);
-    return { telemetry, donations: site?.donations_enabled === true };
+    return { telemetry, site };
   },
   head: () => ({
     meta: [
@@ -107,8 +107,8 @@ function LineList({ items }: { items: Line[] }) {
 }
 
 function Index() {
-  const { telemetry, donations } = Route.useLoaderData();
-  const donationsEnabled = useDonationsEnabled(donations); // CR-88: seeded from the loader, no extra request on first paint
+  const { telemetry, site } = Route.useLoaderData();
+  const { donations: donationsEnabled, betaRequests } = usePublicSiteSettings(site); // CR-88 / CR-90: seeded from the loader, no extra request on first paint
   const [entryError, setEntryError] = useState(false);
   const [home, setHome] = useState<"/dashboard" | "/profile" | "/onboarding" | null>(null);
   useEffect(() => {
@@ -168,6 +168,7 @@ function Index() {
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button asChild size="lg"><Link to={home ?? "/auth"}>Enter Flight Deck</Link></Button>
+            {betaRequests && !home && <Button asChild size="lg" variant="outline"><Link to="/request-access">Request beta access</Link></Button>}
             <Button asChild size="lg" variant="outline"><a href="#no-grind">Why SmoothSky is different</a></Button>
           </div>
           </div>
