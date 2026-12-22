@@ -930,3 +930,9 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Frontend: Commodity warehouses on /bases (stock, factory deal, destinations, ship dialog with exact price), admin section Economy → Commodity warehouse, guide chapter 05. `my_warehouses` staleTime 10 min, destinations read when the window opens, no polling (manual refresh).
 - [x] Local PostgreSQL 16 on the PROD function texts: `t101.py` 62/62 + `t101b.py` 48/48; tsc clean, vitest 1111/1111. UI not run in a browser.
 - [x] PROD: run 0196 FIRST, then push the frontend, then switch on `warehouse_enabled`. Weekly warehouse upkeep (canvas) not included.
+
+## CR-104 — "How to start" film on the landing page and in the Pilot's Guide
+- [x] Request (Maciek, 2026-12-22): a short film that shows a new pilot the way to the first settled flight. English, plus a version with Polish subtitles (95 s, 1080p, no sound). Remotion source: project files, `film-jak-zaczac/`.
+- [x] Hosting: public R2 bucket `smoothsky-media`, folder `onboarding`, custom domain `media.smoothsky.net`. Files are cached by name: the current cut is `-v2`, a new cut is a new `-v3` file plus `VERSION` in `src/lib/how-to-start-video.ts`.
+- [x] Frontend: `HowToStartVideo.tsx` on `/` (First flight section) and in guide chapter 01. Only the poster loads with the page, the film after Play. No Supabase reads, no Worker route, no polling.
+- [ ] PROD: upload both files and connect the domain FIRST, then push the frontend.

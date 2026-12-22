@@ -10,6 +10,7 @@ import { Users, Package, Radio, MapPin, Building2, UserRound, PlaneLanding, Hear
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/game/Logo";
 import { FidsReadout } from "@/components/game/FidsReadout";
+import { HowToStartVideo } from "@/components/game/HowToStartVideo";
 import { LegalFooter } from "@/components/legal/LegalFooter";
 import apron from "@/assets/flight-deck-apron.webp.asset.json";
 
@@ -248,6 +249,7 @@ function Index() {
         <section id="first-flight" className="mt-20 scroll-mt-8">
           <p className="readout text-xs uppercase text-amber">Checklist</p>
           <h2 className="mt-2 text-3xl font-semibold md:text-4xl">From sign-up to first PIREP</h2>
+          <HowToStartVideo className="mt-8 max-w-4xl" />
           <ol className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             {steps.map((s, i) => (
               <li key={s.title} className="instrument flex flex-col gap-2.5 p-5">
