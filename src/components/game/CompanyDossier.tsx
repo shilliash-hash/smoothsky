@@ -10,6 +10,7 @@ import { dossierBases } from "@/lib/leaderboard-rules";
 import { SupporterBadge } from "./SupporterBadge";
 import { PublicReputationPanel } from "./ReputationBadge";
 import { isSpecializationLeague, LEAGUE_META } from "@/lib/specialization-leagues";
+import { publicRoutesQuery } from "@/lib/route-pledges";
 
 const NetworkMiniMap = lazy(() => import("./NetworkMiniMap"));
 const mapFallback = <div className="aspect-square w-full animate-pulse border border-border bg-panel" />;
@@ -52,6 +53,7 @@ export function CompanyDossier({ icao, open, onOpenChange }: { icao: string | nu
                 {satellites.length === 0 && <p className="text-xs text-muted-foreground">No satellite FBOs.</p>}
               </div>
             </section>
+            <ScheduledNetwork icao={p.icao_code} open={open} />
             <section><h3 className="readout mb-2 text-xs uppercase text-amber">Fleet</h3>
               <div className="max-h-64 space-y-1 overflow-y-auto">
                 {p.fleet.map(a => <div key={a.registration} className="flex items-center justify-between gap-2 border-b border-border py-1 text-sm">
@@ -123,4 +125,21 @@ function LeagueBadges({ badges, tiers, asOf }: { badges: { league: string; rank:
     {known.map(b => { const m = LEAGUE_META[b.league as keyof typeof LEAGUE_META]; return <li key={b.league} className="readout rounded-sm border border-amber/40 bg-amber/10 px-1.5 py-0.5 text-[11px] text-amber">{MEDAL[b.rank]} {m.icon} {m.title}</li>; })}
     {(tiers ?? []).map(t => <li key={`t${t}`} className="readout rounded-sm border border-amber/40 bg-amber/10 px-1.5 py-0.5 text-[11px] text-amber">🧈 Butter Boss T{t}</li>)}
   </ul>;
+}
+
+/** CR-100: public scheduled routes (number, pair, streak). One small read when the dossier opens; hidden when there are none. */
+function ScheduledNetwork({ icao, open }: { icao: string; open: boolean }) {
+  const { data: routes = [] } = useQuery(publicRoutesQuery(icao, open && !!icao));
+  if (routes.length === 0) return null;
+  return <section><h3 className="readout mb-2 text-xs uppercase text-amber">Scheduled network</h3>
+    <div className="space-y-1">
+      {routes.map(r => <div key={r.flight_number} className="flex flex-wrap items-center gap-2 border-b border-border py-1 text-sm">
+        <span className="readout rounded border border-border px-1.5 text-xs text-amber">{r.flight_number}</span>
+        <span className="readout">{r.hub_icao} ⇄ {r.other_icao}</span>
+        <span className={`readout ml-auto rounded-full px-2 py-0.5 text-[11px] ${!r.started ? "bg-secondary text-muted-foreground" : r.frozen ? "bg-radar-range/15 text-radar-range" : r.streak > 0 ? "bg-primary/15 text-primary" : "bg-secondary text-foreground"}`}>
+          {!r.started ? "Starts Monday" : r.frozen ? "Paused this week" : r.streak > 0 ? `Reliable · ${r.streak} ${r.streak === 1 ? "week" : "weeks"}` : "New route"}</span>
+      </div>)}
+    </div>
+    <p className="mt-1 text-[11px] text-muted-foreground">Routes this airline promised to fly every week. Weekly targets are private.</p>
+  </section>;
 }

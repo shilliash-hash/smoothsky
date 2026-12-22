@@ -10,6 +10,7 @@ import { readDivertState } from "@/lib/divert";
 import { FlightBriefing } from "./FlightBriefing";
 import { RecallFlightButton } from "./RecallFlightButton";
 import { DeparturesBoardDialog } from "./DeparturesBoardDialog";
+import { routeForPair, routePledgesQuery } from "@/lib/route-pledges";
 import { boardFlightNumber, boardStatuses as statuses, boardTone as tone, boardUtcTime as utcTime, liveRadarBoardRow, type BoardView, type DepartureBoardRow } from "@/lib/departures-board";
 
 const WIDGET_ROWS = 2;
@@ -24,6 +25,8 @@ export function OperationalFlightsBoard({ companyId }: { companyId: string }) {
   const { data, error, isPending, refetch, dataUpdatedAt } = useQuery(operationalBoardQuery(companyId));
   const [view, setView] = useState<BoardView>("active");
   const [boardOpen, setBoardOpen] = useState(false);
+  // CR-100: tag own flights flown on a scheduled route pair (same cached read as /bases; no extra polling).
+  const { data: pledges } = useQuery(routePledgesQuery);
   // Dashboard widget is stationary: the Global view loads once when selected and only polls (60 s) while Expand is open.
   // The company board keeps its existing active-flight check (operationalBoardQuery), which drives the arrival sync.
   const global = useQuery({ ...liveRadarQuery, enabled: view === "global", refetchInterval: boardOpen ? 60_000 : false });
@@ -38,10 +41,12 @@ export function OperationalFlightsBoard({ companyId }: { companyId: string }) {
   const shownGlobal = (global.data ?? []).slice(0, WIDGET_ROWS);
   const hidden = Math.max(0, (isGlobal ? global.data?.length ?? 0 : flights.length) - WIDGET_ROWS);
   const expand = () => { setBoardOpen(true); refresh(); };
-  const boardRows = useMemo<DepartureBoardRow[]>(() => isGlobal
+  const boardRows = useMemo<DepartureBoardRow[]>(() => {
+    const routeTag = (o: string, d: string) => (routeForPair(pledges, o, d) ? " · ROUTE" : "");
+    return isGlobal
     ? (global.data ?? []).map(f => liveRadarBoardRow(f))
-    : (data?.[view] ?? []).map(f => ({ id: f.id, time: utcTime(f.completed_at ?? f.created_at), flight: boardFlightNumber(f.flight_number), origin: f.origin_icao, destination: f.destination_icao, aircraft: f.aircraft?.registration ?? "—", detail: `${pilots[f.pilot_mode ?? "OWNER"] ?? f.pilot_mode} · ${f.passengers} PAX`, status: statuses[f.status] ?? f.status, tone: tone(f.status) })),
-  [isGlobal, global.data, data, view]);
+    : (data?.[view] ?? []).map(f => ({ id: f.id, time: utcTime(f.completed_at ?? f.created_at), flight: boardFlightNumber(f.flight_number), origin: f.origin_icao, destination: f.destination_icao, aircraft: f.aircraft?.registration ?? "—", detail: `${pilots[f.pilot_mode ?? "OWNER"] ?? f.pilot_mode} · ${f.passengers} PAX${routeTag(f.origin_icao, f.destination_icao)}`, status: statuses[f.status] ?? f.status, tone: tone(f.status) }));
+  }, [isGlobal, global.data, data, view, pledges]);
   return <section className="min-w-0" aria-label="Operational flights">
     <h2 className="flex items-center gap-2 text-lg font-semibold"><PlaneTakeoff className="h-4 w-4 text-amber" />Operational flights</h2>
     <DeparturesBoardDialog open={boardOpen} onOpenChange={setBoardOpen} view={view} onViewChange={setView} rows={boardRows} activeCount={data?.active.length} globalCount={global.data?.length} pending={boardPending} updatedAt={isGlobal ? global.dataUpdatedAt : dataUpdatedAt} />

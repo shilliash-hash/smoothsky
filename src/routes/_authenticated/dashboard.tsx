@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { OperationalFlightsBoard } from "@/components/game/OperationalFlightsBoard";
 import { HomeBasePanel } from "@/components/game/HomeBasePanel";
+import { ScheduledRoutesCard } from "@/components/game/ScheduledRoutesCard";
 import { DashboardAtmosphere } from "@/components/game/DashboardAtmosphere";
 import { DashboardFlightSync } from "@/components/game/DashboardFlightSync";
 import { CrisisHeadlines } from "@/components/game/CrisisHeadlines";
@@ -94,6 +95,7 @@ function Dashboard() {
         {!freelancer && <HomeBasePanel companyId={c.id} homeBase={hb} bases={bases.bases as never} active={bases.bases.length} />}
       </div>
       </section>
+      {!freelancer && <ScheduledRoutesCard />}
 
       {/* CR-50 UI: notice board (2/3) beside Operational flights (1/3); Fleet (1/3) beside Transaction history (2/3). */}
       <div className="mt-6 grid items-stretch gap-8 lg:grid-cols-3">

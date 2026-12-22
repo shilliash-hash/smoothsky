@@ -42,6 +42,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
     { id: "reputation", label: "Airline reputation" },
     { id: "seasons", label: "League seasons" },
     { id: "league-rules", label: "Season rules", generic: true, blurb: "Season length, trophies and Beta Pilot badge thresholds." },
+    { id: "scheduled-routes", label: "Scheduled routes", generic: true, blurb: "Weekly PAX pledges on a route (CR-100): switch, slots per FBO, bonus, reputation stake and caps." },
     { id: "alliances", label: "Alliances" },
     { id: "alliance-rules", label: "Alliance rules", generic: true, blurb: "Alliance size, invitations, cooldowns, crew flights and Cup scoring (CR-81)." },
     { id: "share", label: "Flight share card", generic: true, blurb: "Public flight card limits (CR-87)." },
@@ -69,6 +70,7 @@ export const findSection = (id: string) => ADMIN_GROUPS.flatMap(g => g.sections)
 
 // Order matters: first match wins.
 const RULES: Array<[section: string, pattern: RegExp]> = [
+  ["scheduled-routes", /^route_pledges?_/],
   ["supply", /^(supply_|crisis_impact_)/],
   ["reputation", /^reputation_/],
   ["airport-dev", /^(airport_dev_|hub_dev_|hub_conn_|special_ops_)/],
