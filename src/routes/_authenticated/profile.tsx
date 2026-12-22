@@ -9,6 +9,8 @@ import { AppShell } from "@/components/game/AppShell";
 import { AcarsConnection } from "@/components/game/AcarsConnection";
 import { FreelancerCard } from "@/components/game/FreelancerCard";
 import { freelancerQuery, isFreelancer } from "@/lib/freelancer";
+import { OwnerPrivateHangar, PrivateAircraftCard } from "@/components/game/PrivateHangar";
+import { privateHangarQuery } from "@/lib/private-hangar";
 import { PilotCareerCard } from "@/components/game/PilotCareerCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -183,6 +185,8 @@ function StakesAndHangar({ role, companyOffer }: { role: string | null; companyO
   const stake = useServerFn(stakeAction);
   const buyPlane = useServerFn(buyPersonalAircraft);
   const { data: ops, refetch } = useQuery({ queryKey: ["pilot-ops"], queryFn: () => loadOps(), staleTime: 5 * 60_000, refetchInterval: false });
+  const { data: hangar } = useQuery(privateHangarQuery); // CR-99
+  const ownerHangar = hangar?.enabled && hangar.owner ? hangar : null;
   const { data: market = [], refetch: refetchMarket } = useQuery({ queryKey: ["stake-market"], queryFn: () => loadMarket(), staleTime: 5 * 60_000, refetchInterval: false });
   const [pct, setPct] = useState<Record<string, number>>({});
   const [offer, setOffer] = useState(companyOffer ?? 0);
@@ -212,18 +216,21 @@ function StakesAndHangar({ role, companyOffer }: { role: string | null; companyO
         </li>; })}</ul>
       </>}
       <p className="mt-4 text-xs uppercase text-muted-foreground">Stakes on offer</p>
+      {ownerHangar && <p className="mt-2 text-xs text-muted-foreground">Airline owners cannot buy stakes: the private account pays only for a private aircraft.</p>}
       {market.length === 0 && <p className="mt-2 text-sm text-muted-foreground">No airline is offering stakes right now.</p>}
       <ul className="mt-2 divide-y divide-border">{market.map(m => { const avail = Number(m.offered_pct) - Number(m.sold_pct); const want = pct[m.company_id] ?? 1; const price = want * Number(m.price_per_pct); return <li key={m.company_id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
         <div><span className="font-semibold">{m.name}</span> <span className="readout text-primary">{m.icao_code}</span>
           <div className="text-xs text-muted-foreground">Net worth {formatCr(Number(m.net_worth))} · {avail}% available · {formatCr(Number(m.price_per_pct))} per 1%</div></div>
-        {avail > 0 && <div className="flex items-center gap-2"><Input className="w-20" type="number" min={0.5} max={avail} step={0.5} value={want} onChange={e => setPct({ ...pct, [m.company_id]: Number(e.target.value) })} />
+        {avail > 0 && !ownerHangar && <div className="flex items-center gap-2"><Input className="w-20" type="number" min={0.5} max={avail} step={0.5} value={want} onChange={e => setPct({ ...pct, [m.company_id]: Number(e.target.value) })} />
           <Button size="sm" disabled={want <= 0 || want > avail || price > balance} onClick={() => run(() => stake({ data: { action: "buy", companyId: m.company_id, pct: want } }), `Bought ${want}% of ${m.name}`)}>{formatCr(price)}</Button></div>}
       </li>; })}</ul>
       <p className="mt-2 text-xs text-muted-foreground">Bought stakes cannot be sold back for 7 days.</p>
     </div>
     <div className="instrument p-5">
       <p className="flex items-center gap-2 text-xs uppercase text-muted-foreground"><Warehouse className="h-4 w-4" /> Personal hangar</p>
-      {role !== "PILOT_ONLY" && !ops?.has_personal ? <p className="mt-3 text-sm text-muted-foreground">Available to Pilot Only careers. Airline owners buy aircraft in the Aircraft market.</p>
+      {ownerHangar ? <OwnerPrivateHangar hangar={ownerHangar} ops={ops} />
+      : hangar?.enabled && hangar.aircraft ? <PrivateAircraftCard aircraft={hangar.aircraft} wallet={Number(hangar.wallet)} />
+      : role !== "PILOT_ONLY" && !ops?.has_personal ? <p className="mt-3 text-sm text-muted-foreground">Available to Pilot Only careers. Airline owners buy aircraft in the Aircraft market.</p>
       : ops?.has_personal ? <p className="mt-3 text-sm">You own a personal aircraft. Fly it from <Link to="/crew" className="text-primary underline">Crew ops</Link> — you pay all costs and keep all revenue.</p>
       : <>
         <p className="mt-2 text-sm">Buy one Tier 1–3 aircraft and fly it on your own account: 100% of costs and 100% of profit go to your wallet.</p>

@@ -50,7 +50,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
     { id: "users", label: "Users & companies" },
     { id: "player-rules", label: "Anti-abuse & limits", generic: true, blurb: "SC-flow guard between players and company vacation pool." },
     { id: "beta", label: "Beta access" },
-    { id: "freelancer", label: "Freelancer career", generic: true, blurb: "Opens the freelancer start and sets its capital, limits, conversion goal, freeze and fresh start (CR-97)." },
+    { id: "freelancer", label: "Freelancer & private aircraft", generic: true, blurb: "Opens the freelancer start and sets its capital, limits, conversion goal, freeze and fresh start (CR-97). Private aircraft for airline owners (CR-99)." },
     { id: "deletions", label: "Account deletions" },
   ] },
   { id: "site-system", label: "Site & system", sections: [
@@ -72,7 +72,7 @@ const RULES: Array<[section: string, pattern: RegExp]> = [
   ["supply", /^(supply_|crisis_impact_)/],
   ["reputation", /^reputation_/],
   ["airport-dev", /^(airport_dev_|hub_dev_|hub_conn_|special_ops_)/],
-  ["freelancer", /^freelancer_/],
+  ["freelancer", /^(freelancer_|owner_private_)/],
   ["player-rules", /^(sc_flow_|vacation_days_per_year$)/],
   ["snapshots", /^(leaderboard|radar)_snapshot_/],
   ["websim", /^(web_simulation_enabled|simulation_time_scale)$/],

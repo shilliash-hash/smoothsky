@@ -547,7 +547,7 @@ function Admin() {
             <DialogContent>
               <DialogTitle>{playerAction?.kind === "reset" ? "Reset company?" : "Permanently delete player?"}</DialogTitle>
               <DialogDescription>
-                {playerAction?.kind === "reset" ? <>Reset {playerAction.player.company_name} ({playerAction.player.icao_code}) to {formatCr(startingCapital)}. All company aircraft, leases, FBOs, stakes, flights and financial history will be permanently removed. The company name, ICAO code, home base and player account remain.</> : <>Permanently delete {playerAction?.player.username} ({playerAction?.player.email}), their companies, personal hangar, pilot records and sign-in account. This cannot be undone.</>}
+                {playerAction?.kind === "reset" ? <>Reset {playerAction.player.company_name} ({playerAction.player.icao_code}) to {formatCr(startingCapital)}. All company aircraft, leases, FBOs, stakes, flights and financial history will be permanently removed. When private aircraft for owners are on, the private aircraft and private account are lost too. The company name, ICAO code, home base and player account remain.</> : <>Permanently delete {playerAction?.player.username} ({playerAction?.player.email}), their companies, personal hangar, pilot records and sign-in account. This cannot be undone.</>}
               </DialogDescription>
               <label className="text-sm">Type {playerAction?.kind === "reset" ? "RESET" : "DELETE"} to confirm<Input aria-label="Player action confirmation" autoComplete="off" value={playerConfirmation} disabled={busy} onChange={e => setPlayerConfirmation(e.target.value)} className="mt-2" /></label>
               <div className="flex justify-end gap-3">

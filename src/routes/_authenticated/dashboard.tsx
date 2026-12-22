@@ -28,6 +28,7 @@ import { CommunityBoard } from "@/components/game/CommunityBoard";
 import { MaintenanceStrip, MaintenanceTag } from "@/components/game/MaintenanceTag";
 import { dueLabel, maintenanceDue, maintenanceDueConfig } from "@/lib/maintenance";
 import { FreelancerCard } from "@/components/game/FreelancerCard";
+import { forfeitNotice, privateHangarQuery } from "@/lib/private-hangar";
 import { isFreelancer } from "@/lib/freelancer";
 import { TransactionHistoryPanel } from "@/components/game/TransactionHistoryPanel";
 
@@ -48,6 +49,9 @@ function Dashboard() {
   const qc = useQueryClient();
   const [restructure, setRestructure] = useState(false);
   const [confirmation, setConfirmation] = useState("");
+  // CR-99: read once when the dialog opens, so the warning shows the current amount.
+  const privateHangar = useQuery({ ...privateHangarQuery, enabled: restructure, staleTime: 0 });
+  const forfeit = forfeitNotice(privateHangar.data, formatCr);
   const [recovering, setRecovering] = useState(false);
   const { data: overview } = useSuspenseQuery(fleetOverviewQuery);
   const [selected, setSelected] = useState<string | null>(null);
@@ -117,7 +121,7 @@ function Dashboard() {
       </div>
 
       {selected && (() => { const f = overview.fleet.find(f => f.id === selected); return f ? <AircraftDetails aircraft={f.id} registration={f.registration} baseRate={Number(f.type?.weekly_rate ?? f.weekly_rate)} renewalDiscount={Number(overview.rules.renewal_discount)} onClose={() => setSelected(null)} /> : null; })()}
-      <Dialog open={restructure} onOpenChange={open => { if (!recovering) setRestructure(open); }}><DialogContent><DialogTitle>Controlled company restructuring</DialogTitle><DialogDescription>All aircraft will be returned or liquidated at their recorded purchase value. All FBOs will close without refunds. Cash will restart at the current starting-capital setting; company identity and transaction history remain. Finish or cancel active flights first.</DialogDescription><label className="text-sm">Type RESTRUCTURE to confirm<Input aria-label="Restructuring confirmation" value={confirmation} onChange={e => setConfirmation(e.target.value)} className="mt-2" /></label><div className="flex justify-end gap-3"><Button variant="outline" disabled={recovering} onClick={() => setRestructure(false)}>Cancel</Button><Button variant="destructive" disabled={recovering || confirmation !== "RESTRUCTURE"} onClick={async () => { setRecovering(true); try { await recover({ data: { action: "restructure", confirmation: "RESTRUCTURE" } }); setRestructure(false); setConfirmation(""); await qc.invalidateQueries(); toast.success("Company restructured — history retained"); } catch (e) { toast.error(e instanceof Error ? displayTerminology(e.message) : "Restructuring failed"); } finally { setRecovering(false); } }}>Confirm restructuring</Button></div></DialogContent></Dialog>
+      <Dialog open={restructure} onOpenChange={open => { if (!recovering) setRestructure(open); }}><DialogContent><DialogTitle>Controlled company restructuring</DialogTitle><DialogDescription>All aircraft will be returned or liquidated at their recorded purchase value. All FBOs will close without refunds. Cash will restart at the current starting-capital setting; company identity and transaction history remain. Finish or cancel active flights first.</DialogDescription>{forfeit && <p role="alert" className="border-2 border-destructive bg-destructive/10 p-3 text-sm font-semibold text-destructive">{forfeit}</p>}{privateHangar.isError && <p role="alert" className="text-sm text-destructive">Could not check your private aircraft and account. Close this window and try again.</p>}<label className="text-sm">Type RESTRUCTURE to confirm<Input aria-label="Restructuring confirmation" value={confirmation} onChange={e => setConfirmation(e.target.value)} className="mt-2" /></label><div className="flex justify-end gap-3"><Button variant="outline" disabled={recovering} onClick={() => setRestructure(false)}>Cancel</Button><Button variant="destructive" disabled={recovering || privateHangar.isFetching || privateHangar.isError || confirmation !== "RESTRUCTURE"} onClick={async () => { setRecovering(true); try { await recover({ data: { action: "restructure", confirmation: "RESTRUCTURE" } }); setRestructure(false); setConfirmation(""); await qc.invalidateQueries(); toast.success("Company restructured — history retained"); } catch (e) { toast.error(e instanceof Error ? displayTerminology(e.message) : "Restructuring failed"); } finally { setRecovering(false); } }}>Confirm restructuring</Button></div></DialogContent></Dialog>
     </AppShell>
   );
 }

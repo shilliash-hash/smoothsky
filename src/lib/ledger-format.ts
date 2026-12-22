@@ -7,7 +7,7 @@ export const ENTRY_TYPE_LABELS: Record<string, string> = {
   FOB_SETUP: "FBO base setup", FOB_MODULE: "FBO module installation", FOB_UPKEEP: "FBO upkeep", HQ_RELOCATION: "HQ relocation", FOB_SALVAGE: "FBO decommission salvage", FOB_MODULE_UPGRADE: "FBO module upgrade (L2)", FBO_GUEST_REVENUE: "Guest MRO revenue", LEASE_RETURN_CONDITION: "Lessor return condition", AIRLIFT_BONUS: "Airlift bonus", HUB_DEV_BONUS: "Hub bonus", TYPE_RATING: "Type rating",
   PILOT_COMMISSION: "Pilot commission", PERSONAL_PAYOUT: "Personal flight payout", PILOT_FUNDING: "Pilot funding", PILOT_FUNDING_REFUND: "Pilot funding refund",
   STAKE_SALE: "Stake sale", STAKE_BUYBACK: "Stake buyback", DIVIDEND: "Dividend payout", INITIAL_GRANT: "Initial capital grant",
-  CAREER_CONVERSION: "Career conversion", FREELANCER_RESTART: "Freelancer fresh start",
+  CAREER_CONVERSION: "Career conversion", OWNER_PRIVATE_FUNDING: "Owner's private aircraft", FREELANCER_RESTART: "Freelancer fresh start",
   RESTRUCTURE_ASSETS: "Restructuring asset recovery", RESTRUCTURE_GRANT: "Restructuring restart grant",
 };
 export const ACCOUNT_LABELS: Record<string, string> = {

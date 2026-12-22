@@ -897,15 +897,19 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Also fixed in 0192: buying the first private aircraft always failed (INSERT with 5 columns and 4 values); ACARS could attach an owner's client to a crew member's flight; private flight funding did not cover the full fuel uplift.
 - [x] Frontend: third path in onboarding (also for existing pilots), dashboard card (goal, conversion, fresh start), limited market / missions / navigation, account freeze and private hangar in the profile, Crew ops for owners of a private aircraft, admin section, guide chapter 06. `freelancer_status` staleTime 5 min, refreshed after a landing, no polling.
 - [x] Local PostgreSQL 16 `t97.py` 109/109 (also together with 0193), parallel rentals and conversions included.
-- [ ] PROD: run 0193, then 0192 FIRST, then push the frontend, then switch on `freelancer_enabled` in Admin → Players & moderation → Freelancer career.
+- [x] PROD: 0193 and 0192 run on 2026-12-22 (36 functions patched).
+- [ ] PROD: push the frontend, then switch on `freelancer_enabled` in Admin → Players & moderation → Freelancer career.
 
 ## CR-98 — Company balance when another player pays
 - [x] Finding (2026-12-22): `company_post` read the balance through `company_balance()`, which returns 0 for anyone but the owner. A payment made by another player (used aircraft sale, stake sale, dividend) therefore replaced the airline's cash instead of adding to it, and stake buyback was refused.
 - [x] `docs/sql/0193_cr98_company_post_balance.sql` (manual, replayable, independent of 0192). Past ledger entries are not changed.
-- [ ] PROD: run the read-only Q3 to find affected airlines, run 0193, then decide on correcting entries (new ledger entries only).
+- [x] PROD (2026-12-22): Q3 returned no rows (no airline was affected), 0193 run.
 
-## CR-99 — Private aircraft for airline owners (planned)
-- [ ] Request (Maciek, 2026-12-22): every airline owner may have one private aircraft T1–T3 that only they can fly.
-- [ ] Profit goes to a private account that can only pay for private flights and the next private aircraft; it never returns to the company. Company cash may fund only the first purchase.
-- [ ] One at a time: sell to the broker first (quote and account balance shown before the sale), then buy the next one from the catalogue.
-- [ ] Restructuring forfeits the private aircraft and the whole private account; the confirmation shows the exact amount and registration. Conversion from freelancer takes nothing.
+## CR-99 — Private aircraft for airline owners
+- [x] Request (Maciek, 2026-12-22): every airline owner may have one private aircraft T1–T3 that only they can fly, with its own money.
+- [x] `docs/sql/0194_cr99_owner_private_aircraft.sql` (manual, replayable; requires 0192, 0193): `private_hangar`, `buy_private_aircraft`, `sell_private_aircraft`, `private_forfeit`, `private_forfeits` (append-only log), ledger type `OWNER_PRIVATE_FUNDING`, switch `owner_private_enabled` (off).
+- [x] Rules: one at a time, new from the catalogue; the company may pay the missing part of the first one only (after consent); profit goes to the pilot wallet, which never funds the company. Sale only to the broker (CR-48 terms, 14-day wait, overdue deductions), not on the player market. The wallet of an airline owner cannot buy stakes. Restructuring and admin reset forfeit the aircraft and the whole wallet; after that the first purchase opens again. Conversion from freelancer takes nothing.
+- [x] Pilots and freelancers keep the used market and can also sell their private aircraft to the broker.
+- [x] Frontend: hangar panel in the profile (purchase split, broker offer with balance after), exact loss in the restructuring window, admin section, guide chapter 06. `private_hangar` staleTime 5 min, no polling.
+- [x] Local PostgreSQL 16 `t99.py` 40/40 with PROD function definitions; `t97.py` 109/109 with the switch off and on.
+- [ ] PROD: run 0194 FIRST, then push the frontend, then switch on `owner_private_enabled`.

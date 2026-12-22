@@ -233,6 +233,11 @@ const MANUAL: ChapterDef[] = [
         <>Fly it from <L to="/crew">/crew</L>. Your wallet pays the costs and receives the profit.</>,
         <>It does not take the place of your work aircraft, and wallet money never moves into the business.</>,
       ] },
+      { heading: "Private aircraft for airline owners", points: [
+        <>An airline owner can also have one private aircraft from the small tiers. Look for the personal hangar in <L to="/profile">/profile</L>. It does not count toward the lease limit, and none of your pilots can fly it.</>,
+        <>The company may pay for the first one. The profit goes to your private account, which pays only for private flights and the next private aircraft. The money never returns to the company.</>,
+        <>To change the aircraft, sell the current one to the broker first. You see the offer and your balance after the sale before you confirm.</>,
+      ], warning: <>Restructuring your company also takes the private aircraft and everything on the private account. The confirmation window shows exactly what you would lose.</> },
       { heading: "Breaks and a fresh start", points: [
         <><K>Account freeze</K> in <L to="/profile">/profile</L> stops your lease payments while you are away. It has a shortest length, needs a gap before the next one, and also pauses your flights for airlines.</>,
         <><K>Fresh start</K> helps when you run out of money: with no work aircraft and almost no cash you get your freelancer capital back. Your progress towards the airline returns to zero, and you have to wait before you can use it again.</>,
