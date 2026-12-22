@@ -13,6 +13,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
   { id: "economy-markets", label: "Economy & markets", sections: [
     { id: "economy", label: "Core economy" },
     { id: "cargo", label: "Cargo & freighters", generic: true, blurb: "Transit stock left at the destination, freighter pools, refill and short-hop rules." },
+    { id: "warehouse", label: "Commodity warehouse", generic: true, blurb: "Factory deals during a production boom (CR-101): switch, level, capacity, order limits and fee, locked bonus, shelf life per category." },
     { id: "supply", label: "Demand wave" },
   ] },
   { id: "fleet-maintenance", label: "Fleet & maintenance", sections: [
@@ -71,6 +72,7 @@ export const findSection = (id: string) => ADMIN_GROUPS.flatMap(g => g.sections)
 // Order matters: first match wins.
 const RULES: Array<[section: string, pattern: RegExp]> = [
   ["scheduled-routes", /^route_pledges?_/],
+  ["warehouse", /^warehouse_/],
   ["supply", /^(supply_|crisis_impact_)/],
   ["reputation", /^reputation_/],
   ["airport-dev", /^(airport_dev_|hub_dev_|hub_conn_|special_ops_)/],

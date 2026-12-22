@@ -163,8 +163,11 @@ function NewRouteForm({ board, busy, onCreate }: { board: RoutePledgeBoard; busy
   const [num, setNum] = useState("");
   const [target, setTarget] = useState(String(Math.max(board.rules.min_target, 40)));
   const t = Number(target);
-  const valid = !!from && /^[A-Z0-9]{3,4}$/.test(to) && to !== from && /^[A-Z][A-Z0-9]{2,7}$/.test(num) && Number.isInteger(t) && t >= board.rules.min_target && t <= board.rules.max_target;
   const source = free.some(h => h.icao === from) ? from : free[0]?.icao ?? "";
+  // A route already covers both directions: warn before the server refuses the reverse pair or a reused number.
+  const pairTaken = to.length >= 3 ? board.routes.find(r => (r.hub_icao === source && r.other_icao === to) || (r.hub_icao === to && r.other_icao === source)) : undefined;
+  const numTaken = num.length >= 3 ? board.routes.find(r => r.flight_number === num) : undefined;
+  const valid = !!source && /^[A-Z0-9]{3,4}$/.test(to) && to !== source && !pairTaken && !numTaken && /^[A-Z][A-Z0-9]{2,7}$/.test(num) && Number.isInteger(t) && t >= board.rules.min_target && t <= board.rules.max_target;
   return <form className="instrument space-y-3 p-4" onSubmit={async e => { e.preventDefault(); if (valid && await onCreate(source, to, num, t)) { setTo(""); setNum(""); } }}>
     <h3 className="flex items-center gap-2 font-semibold"><CalendarClock className="h-4 w-4 text-amber" />New scheduled route</h3>
     {free.length === 0 ? <p className="flex items-start gap-2 text-sm text-muted-foreground"><Info className="mt-0.5 h-4 w-4 shrink-0" />All route slots are in use. Delete a route or open another FBO to start a new one.</p> : <>
@@ -176,7 +179,9 @@ function NewRouteForm({ board, busy, onCreate }: { board: RoutePledgeBoard; busy
       <label className="text-xs text-muted-foreground">Flight number<Input className="readout mt-1" value={num} maxLength={8} onChange={e => setNum(e.target.value.toUpperCase().trim())} placeholder="SSK101" /></label>
       <label className="text-xs text-muted-foreground">Weekly PAX target<Input className="readout mt-1" inputMode="numeric" value={target} onChange={e => setTarget(e.target.value.replace(/\D/g, ""))} /></label>
     </div>
-    <p className="text-xs text-muted-foreground">Uses 1 slot of the first airport. At least {board.rules.min_target} PAX and {board.rules.min_nm} NM. Starts next Monday 00:00 UTC. Each pair and each flight number once.</p>
+    {pairTaken && <p role="alert" className="flex items-start gap-2 text-sm text-amber"><Info className="mt-0.5 h-4 w-4 shrink-0" />{pairTaken.flight_number} already flies {pairTaken.hub_icao} ⇄ {pairTaken.other_icao}. A scheduled route counts both directions, so the return leg is already included.</p>}
+    {numTaken && !pairTaken && <p role="alert" className="flex items-start gap-2 text-sm text-amber"><Info className="mt-0.5 h-4 w-4 shrink-0" />Flight number {num} is already used by {numTaken.hub_icao} ⇄ {numTaken.other_icao}.</p>}
+    <p className="text-xs text-muted-foreground">Uses 1 slot of the first airport. At least {board.rules.min_target} PAX and {board.rules.min_nm} NM. Starts next Monday 00:00 UTC. One route covers both directions (⇄), so each pair and each flight number is used once.</p>
     <div className="flex justify-end"><Button type="submit" disabled={busy || !valid}><Plus className="h-4 w-4" />Publish route</Button></div></>}
   </form>;
 }
