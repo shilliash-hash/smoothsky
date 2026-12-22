@@ -42,7 +42,8 @@ export const getOperations = createServerFn({ method: "GET" })
     // Explicit owner filters: RLS alone is a per-row filter, not an index condition, so an unfiltered
     // ORDER BY … LIMIT scans the whole flights table / walks the whole ledger (scalability audit 2026-12-11, K1).
     const NONE = "00000000-0000-0000-0000-000000000000";
-    const companyIds = (ownedCompanies ?? []).map((x) => x.id);
+    // CR-97: a private aircraft is flown from Crew ops, so Dispatch only sees the business when there is one.
+    const companyIds = company ? [company.id] : (ownedCompanies ?? []).map((x) => x.id);
     if (!companyIds.length) companyIds.push(NONE);
     const ledgerCompany: string = company?.id ?? companyIds[0] ?? NONE;
     const [r, f, l, t, n, bases] = await Promise.all([

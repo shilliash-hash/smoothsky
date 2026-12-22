@@ -19,6 +19,7 @@ import { basesQuery } from "@/lib/bases";
 import { canInvest } from "@/lib/bases-rules";
 import { acquisitionBlock, acquisitionDue, canAcquireWithLicense, DEFAULT_SPOT_RENTAL_MULTIPLIER, spotRentalPrice, spotRentalBreakdown, rentalWarmupRemaining, type AcquisitionMode } from '@/lib/market-rules';
 import { registrationRule } from '@/lib/registration-rules';
+import { FREELANCER_DEFAULTS, freelancerQuery, isFreelancer } from '@/lib/freelancer';
 import { leaseTermDiscount, leaseWeeklyRate } from '@/lib/lease-terms';
 
 const rentalCareerQuery = queryOptions({ queryKey: ["career"], queryFn: () => getCareer() });
@@ -85,10 +86,18 @@ function Market() {
   const { data: fleet = [] } = useQuery(fleetQuery(c?.id ?? ""));
   const [busy, setBusy] = useState<string | null>(null);
   const balance = bases.health?.balance ?? ledger[0]?.balance_after ?? 0;
-  const full = fleet.filter(f=>f.ownership === "LEASED").length >= Number(economy?.['max_active_leases'] ?? 3);
+  // CR-97: display limits only; docs/sql/0192 triggers enforce them.
+  const freelancer = isFreelancer(c);
+  const { data: freelance } = useQuery({ ...freelancerQuery, enabled: freelancer });
+  const limits = freelance ?? FREELANCER_DEFAULTS;
+  const maxWeeks = freelancer ? limits.max_lease_weeks : 52;
+  useEffect(() => { setWeeks(w => Math.min(w, maxWeeks)); }, [maxWeeks]);
+  const full = freelancer ? fleet.length >= 1 : fleet.filter(f=>f.ownership === "LEASED").length >= Number(economy?.['max_active_leases'] ?? 3);
+  const fleetFull = full && (mode === 'lease' || freelancer);
+  const fullText = freelancer ? 'One work aircraft at a time' : 'Fleet limit reached';
 
   if (!c) return null;
-  const catalogue = types.filter(t=>t.active);
+  const catalogue = types.filter(t=>t.active && (!freelancer || t.tier <= limits.max_tier));
   const kindCounts = { all: catalogue.length, passenger: catalogue.filter(t => !t.is_freighter).length, freighter: catalogue.filter(t => t.is_freighter).length };
   const activeTypes = kindFilter === "all" ? catalogue : catalogue.filter(t => (kindFilter === "freighter") === !!t.is_freighter);
   const tierCounts = new Map<number, number>();
@@ -96,9 +105,9 @@ function Market() {
   const tiers = [...tierCounts.keys()].sort((a, b) => a - b);
   const visibleTypes = tierFilter === null ? activeTypes : activeTypes.filter(t => t.tier === tierFilter);
   const rule = registrationRule(registrationRules, c.home_base?.country);
-  const block = acquisitionBlock({ health: bases.health, ...(mode === 'lease' ? { weeks } : {}), busy: busy !== null });
+  const block = acquisitionBlock({ health: bases.health, ...(mode === 'lease' ? { weeks } : {}), busy: busy !== null }) ?? (mode === 'lease' && weeks > maxWeeks ? `Freelancers can lease for 1–${maxWeeks} weeks` : null);
   const purchaseType = types.find(t=>t.id===purchasing);
-  const confirmationBlock = purchaseType ? (!canAcquireWithLicense(mode, purchaseType.tier, career.type_ratings) ? `Requires Tier ${purchaseType.tier} license` : block ?? (mode === 'lease' && full ? 'Fleet limit reached' : mode === 'buy' && purchaseType.purchase_price <= 0 ? 'Not for sale' : balance < acquisitionDue(mode, mode === 'lease' ? { ...purchaseType, weekly_rate: leaseWeeklyRate(purchaseType.weekly_rate, weeks) } : purchaseType, rentalMultiplier, depositRatio) ? 'Insufficient funds' : null)) : null;
+  const confirmationBlock = purchaseType ? (!canAcquireWithLicense(mode, purchaseType.tier, career.type_ratings) ? `Requires Tier ${purchaseType.tier} license` : block ?? (fleetFull ? fullText : mode === 'buy' && purchaseType.purchase_price <= 0 ? 'Not for sale' : balance < acquisitionDue(mode, mode === 'lease' ? { ...purchaseType, weekly_rate: leaseWeeklyRate(purchaseType.weekly_rate, weeks) } : purchaseType, rentalMultiplier, depositRatio) ? 'Insufficient funds' : null)) : null;
   async function confirmAcquisition() {
     if (!purchaseType || busy || confirmationBlock) return;
     setBusy(purchaseType.id);
@@ -134,12 +143,13 @@ function Market() {
           <p className="readout text-xl text-primary">{formatCr(balance)}</p>
         </div>
       </div>
-      <div className="mt-6 flex flex-wrap items-center gap-2"><Tabs value={mode} onValueChange={value => { if (value === "lease" || value === "rent" || value === "buy") setMode(value); }}><TabsList><TabsTrigger value="lease">Lease</TabsTrigger><TabsTrigger value="rent">Spot Rent (1 Flight)</TabsTrigger><TabsTrigger value="buy">Buy aircraft</TabsTrigger></TabsList></Tabs>
+      <div className="mt-6 flex flex-wrap items-center gap-2"><Tabs value={mode} onValueChange={value => { if (value === "lease" || value === "rent" || value === "buy") setMode(value); }}><TabsList><TabsTrigger value="lease">Lease</TabsTrigger><TabsTrigger value="rent">Spot Rent (1 Flight)</TabsTrigger>{!freelancer && <TabsTrigger value="buy">Buy aircraft</TabsTrigger>}</TabsList></Tabs>
       <Button asChild variant="outline" size="sm"><Link to="/used-market">Used market</Link></Button></div>
+      {freelancer && <p className="mt-4 max-w-3xl text-sm text-muted-foreground">Freelancers use one work aircraft at a time, Tier 1–{limits.max_tier}, rented or leased for up to {limits.max_lease_weeks} weeks. To own an aircraft, buy a private one from your pilot wallet in your <Link to="/profile" className="text-primary underline">profile</Link>.</p>}
       {!invest && <p role="alert" className="mt-4 text-destructive">Outstanding obligations · Aircraft acquisitions suspended</p>}
       {invest && block && <p role="alert" className="mt-4 text-amber">{block}{!rule && ` (${c.home_base?.country ?? 'unknown'})`}</p>}
       {mode === "lease" && <label className="mt-6 flex items-center gap-3 text-sm">Contract term (weeks)
-        <Input aria-label="Contract term (weeks)" type="number" min={1} max={52} step={1} value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} className="w-24" />
+        <Input aria-label="Contract term (weeks)" type="number" min={1} max={maxWeeks} step={1} value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} className="w-24" />
       </label>}
       <div className="mt-6 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by aircraft role">
         {KIND_FILTERS.map(k => (
@@ -156,7 +166,7 @@ function Market() {
         {visibleTypes.map((t) => {
           const leaseRate = leaseWeeklyRate(t.weekly_rate, weeks);
           const afford = canAffordLease(balance, { ...t, weekly_rate: leaseRate });
-          const reason = !canAcquireWithLicense(mode, t.tier, career.type_ratings) ? `Requires Tier ${t.tier} license` : block ?? (mode === 'lease' && full ? 'Fleet limit reached' : mode === 'buy' && t.purchase_price <= 0 ? 'Not for sale' : (mode === 'lease' ? !afford : balance < acquisitionDue(mode, t, rentalMultiplier, depositRatio)) ? 'Insufficient funds' : null);
+          const reason = !canAcquireWithLicense(mode, t.tier, career.type_ratings) ? `Requires Tier ${t.tier} license` : block ?? (fleetFull ? fullText : mode === 'buy' && t.purchase_price <= 0 ? 'Not for sale' : (mode === 'lease' ? !afford : balance < acquisitionDue(mode, t, rentalMultiplier, depositRatio)) ? 'Insufficient funds' : null);
           return (
             <div key={t.id} className="instrument flex flex-col p-5">
               <div className="flex items-center justify-between">

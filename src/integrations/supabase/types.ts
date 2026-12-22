@@ -339,7 +339,9 @@ export type Database = {
       companies: {
         Row: {
           created_at: string
+          business_type: string
           freelance_commission_pct: number
+          freelancer_icao: string | null
           home_base_icao: string
           hiring_mode: string
           hq_relocated_at: string | null
@@ -365,7 +367,9 @@ export type Database = {
         ComputedFields: never
         Insert: {
           created_at?: string
+          business_type?: string
           freelance_commission_pct?: number
+          freelancer_icao?: string | null
           home_base_icao: string
           hiring_mode?: string
           hq_relocated_at?: string | null
@@ -390,7 +394,9 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          business_type?: string
           freelance_commission_pct?: number
+          freelancer_icao?: string | null
           home_base_icao?: string
           hiring_mode?: string
           hq_relocated_at?: string | null

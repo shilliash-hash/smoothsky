@@ -14,6 +14,7 @@ import { basesQuery } from "@/lib/bases";
 import { baseAction, getBasePreview } from "@/lib/bases.functions";
 import { canOpenBase, canInvest, fboScaledCost, decommissionMsLeft, formatCountdown, hqRelocationBlock, hqRelocationHint, type DecommissionPreview, type RelocationPreview } from "@/lib/bases-rules";
 import { companyQuery, economyQuery } from "@/lib/game";
+import { isFreelancer } from "@/lib/freelancer";
 import { useAirportSearch, MIN_SEARCH_CHARS } from "@/lib/airport-search";
 import { RouteError } from "@/components/game/RouteError";
 import { formatCr } from "@/lib/rules";
@@ -25,7 +26,7 @@ import { CommercialFboPanel } from "@/components/game/CommercialFboPanel";
 import { commercialUpkeep } from "@/lib/commercial-fbo";
 
 export const Route = createFileRoute("/_authenticated/bases")({
-  loader: async ({ context }) => { const company = await context.queryClient.ensureQueryData(companyQuery); if (!company) throw redirect({ to: "/onboarding" }); await Promise.all([context.queryClient.ensureQueryData(basesQuery), context.queryClient.ensureQueryData(economyQuery)]); },
+  loader: async ({ context }) => { const company = await context.queryClient.ensureQueryData(companyQuery); if (!company) throw redirect({ to: "/onboarding" }); if (isFreelancer(company)) throw redirect({ to: "/dashboard" }); await Promise.all([context.queryClient.ensureQueryData(basesQuery), context.queryClient.ensureQueryData(economyQuery)]); },
   errorComponent: RouteError,
   head: () => ({ meta: [{ title: "Company bases — SmoothSky" }, { name: "description", content: "Manage your main and satellite SmoothSky bases, operating modules and weekly costs." }, { property: "og:title", content: "Company bases — SmoothSky" }, { property: "og:description", content: "Company FBO infrastructure, fuel contracts and operating discounts." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" }] }),
   component: Bases,

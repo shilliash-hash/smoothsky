@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { BadgeCheck, Briefcase, Lock, Plane, UserRound, PieChart, Warehouse } from "lucide-react";
 import { AppShell } from "@/components/game/AppShell";
 import { AcarsConnection } from "@/components/game/AcarsConnection";
+import { FreelancerCard } from "@/components/game/FreelancerCard";
+import { freelancerQuery, isFreelancer } from "@/lib/freelancer";
 import { PilotCareerCard } from "@/components/game/PilotCareerCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -87,6 +89,9 @@ function Profile() {
     toast.success(show ? "Your callsign can appear in the Discord feed" : "Your callsign is hidden from the Discord feed");
   };
 
+  const freelancer = isFreelancer(company);
+  // CR-97: also tells an existing pilot whether the freelancer start is open to them.
+  const { data: freelance } = useQuery({ ...freelancerQuery, enabled: freelancer || c?.career_role === "PILOT_ONLY" });
   const role = c?.career_role ?? (company ? "ENTREPRENEUR" : null);
   const trainingCompany = c?.training_company;
   const trainingBalance = Number(trainingCompany?.balance ?? c?.balance ?? 0);
@@ -104,15 +109,16 @@ function Profile() {
     <p className="readout flex items-center gap-2 text-xs uppercase text-amber"><UserRound className="h-4 w-4" /> Crew room</p>
     <h1 className="mt-2 text-3xl font-semibold">Pilot profile</h1>
     {role === "ENTREPRENEUR" && company && <div className="mt-6"><VacationPanel /></div>}
+    {freelancer && <><FreelancerCard /><div className="mt-6"><VacationPanel freelancer minDays={freelance?.freeze_min_days ?? 3} nextAt={freelance?.active ? freelance.next_freeze_at : null} /></div></>}
 
     <div className="mt-6 grid gap-6 lg:grid-cols-3">
       <div className="instrument p-5">
         <p className="text-xs uppercase text-muted-foreground">Career</p>
-        <p className="mt-2 text-xl font-semibold">{role === "ENTREPRENEUR" ? "Airline owner" : role === "PILOT_ONLY" ? "Pilot only" : "Not chosen"}</p>
+        <p className="mt-2 text-xl font-semibold">{role === "ENTREPRENEUR" ? "Airline owner" : freelancer ? "Freelancer" : role === "PILOT_ONLY" ? "Pilot only" : "Not chosen"}</p>
         <p className="mt-1 text-sm text-muted-foreground">{company ? `${company.name} · ${company.icao_code}` : c?.callsign ? `${c.callsign} · based at ${c.pilot_home_icao}` : "Choose your career path to start."}</p>
         <p className="mt-4 text-xs uppercase text-muted-foreground">Pilot wallet</p>
         <p className="readout text-2xl">{formatCr(Number(c?.balance ?? 0))}</p>
-        {role !== "ENTREPRENEUR" && <Button asChild className="mt-4 w-full" variant="outline"><Link to="/onboarding">{role === "PILOT_ONLY" ? "Upgrade: found your own airline" : "Choose career"}</Link></Button>}
+        {role !== "ENTREPRENEUR" && !freelancer && <Button asChild className="mt-4 w-full" variant="outline"><Link to="/onboarding">{role === "PILOT_ONLY" ? (freelance?.can_start ? "Start as a freelancer or found an airline" : "Upgrade: found your own airline") : "Choose career"}</Link></Button>}
       </div>
       <div className="lg:col-span-2"><AcarsConnection /></div>
     </div>
@@ -163,7 +169,7 @@ function Profile() {
 
     {role === "PILOT_ONLY" && c && <PilotRecruitment career={c} hiring={hiring} onChanged={async () => { await Promise.all([refetch(), qc.invalidateQueries({ queryKey: ["hiring"] }), qc.invalidateQueries({ queryKey: ["pilot-ops"] })]); }} />}
 
-    <StakesAndHangar role={role} companyOffer={company ? Number(company.stake_offer_pct ?? 0) : null} />
+    <StakesAndHangar role={role} companyOffer={company && !freelancer ? Number(company.stake_offer_pct ?? 0) : null} />
 
     {/* CR-86: GDPR export + account deletion (docs/sql/0182). Reuses the cached legal_status read. */}
     <PrivacyPanel />
@@ -217,7 +223,7 @@ function StakesAndHangar({ role, companyOffer }: { role: string | null; companyO
     </div>
     <div className="instrument p-5">
       <p className="flex items-center gap-2 text-xs uppercase text-muted-foreground"><Warehouse className="h-4 w-4" /> Personal hangar</p>
-      {role !== "PILOT_ONLY" ? <p className="mt-3 text-sm text-muted-foreground">Available to Pilot Only careers. Airline owners buy aircraft in the Aircraft market.</p>
+      {role !== "PILOT_ONLY" && !ops?.has_personal ? <p className="mt-3 text-sm text-muted-foreground">Available to Pilot Only careers. Airline owners buy aircraft in the Aircraft market.</p>
       : ops?.has_personal ? <p className="mt-3 text-sm">You own a personal aircraft. Fly it from <Link to="/crew" className="text-primary underline">Crew ops</Link> — you pay all costs and keep all revenue.</p>
       : <>
         <p className="mt-2 text-sm">Buy one Tier 1–3 aircraft and fly it on your own account: 100% of costs and 100% of profit go to your wallet.</p>

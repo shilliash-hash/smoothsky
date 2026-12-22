@@ -11,12 +11,14 @@ import { vacationQuery } from "@/lib/vacation-query";
 const fmt = (iso: string | null) => (iso ? new Date(iso).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "—");
 
 /** CR-30 Company Vacation Mode (60-day annual pool). No polling: reads once, refreshes after actions. */
-export function VacationPanel({ compact = false }: { compact?: boolean }) {
+export function VacationPanel({ compact = false, freelancer = false, minDays = 1, nextAt = null }: { compact?: boolean; freelancer?: boolean; minDays?: number; nextAt?: string | null }) {
   const qc = useQueryClient();
   const start = useServerFn(startVacation);
   const end = useServerFn(endVacationEarly);
   const status = useQuery(vacationQuery);
   const [days, setDays] = useState(7);
+  const title = freelancer ? "Account freeze" : "Company Vacation Mode";
+  const waiting = !!nextAt && Date.parse(nextAt) > Date.now();
   const done = (msg: string) => { toast.success(msg); void qc.invalidateQueries(); };
   const startM = useMutation({ mutationFn: () => start({ data: { days } }), onSuccess: () => done(`Vacation started for ${days} day(s). Lease payments and FBO upkeep are frozen.`), onError: (e: Error) => toast.error(e.message) });
   const endM = useMutation({ mutationFn: () => end(), onSuccess: () => done("Welcome back! Contract due dates were shifted by your vacation time."), onError: (e: Error) => toast.error(e.message) });
@@ -26,9 +28,9 @@ export function VacationPanel({ compact = false }: { compact?: boolean }) {
   if (!v) return null;
   const remaining = v.days_remaining;
   return (
-    <section aria-label="Company Vacation Mode" className={`border bg-panel p-4 ${v.active ? "border-amber/60" : "border-border"}`}>
+    <section aria-label={title} className={`border bg-panel p-4 ${v.active ? "border-amber/60" : "border-border"}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="readout flex items-center gap-2 text-xs uppercase text-amber"><Palmtree className="h-4 w-4" />Company Vacation Mode ({v.pool_days}-Day Annual Pool)</p>
+        <p className="readout flex items-center gap-2 text-xs uppercase text-amber"><Palmtree className="h-4 w-4" />{title} ({v.pool_days}-Day Annual Pool)</p>
         <span className="readout text-xs text-muted-foreground">{remaining}/{v.pool_days} days left in {v.year}</span>
       </div>
       {v.active ? (
@@ -41,10 +43,10 @@ export function VacationPanel({ compact = false }: { compact?: boolean }) {
       ) : (
         <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); startM.mutate(); }}>
           <label className="text-xs uppercase text-muted-foreground">Days
-            <Input type="number" min={1} max={remaining} value={days} onChange={(e) => setDays(Math.max(1, Math.min(remaining, Number(e.target.value) || 1)))} className="readout mt-1 w-24" />
+            <Input type="number" min={minDays} max={remaining} value={days} onChange={(e) => setDays(Math.max(minDays, Math.min(remaining, Number(e.target.value) || minDays)))} className="readout mt-1 w-24" />
           </label>
-          <Button type="submit" disabled={remaining < 1 || startM.isPending}>Start vacation</Button>
-          <p className="basis-full text-xs text-muted-foreground">Requires no active flights. Weekly lease payments and FBO upkeep stop immediately; used days are deducted (rounded up) when you return.</p>
+          <Button type="submit" disabled={remaining < minDays || waiting || startM.isPending}>{freelancer ? "Freeze account" : "Start vacation"}</Button>
+          <p className="basis-full text-xs text-muted-foreground">Requires no active flights. Weekly lease payments and FBO upkeep stop immediately; used days are deducted (rounded up) when you return.{freelancer && <> The shortest freeze is {minDays} days and it also pauses your flights for airlines.{waiting && ` Next freeze from ${fmt(nextAt)}.`}</>}</p>
         </form>
       )}
     </section>

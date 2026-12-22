@@ -13,6 +13,7 @@ import { FlightBriefing } from "@/components/game/FlightBriefing";
 import { MissionPreview } from "@/components/game/MissionPreview";
 import type { PreviewAircraft } from "@/lib/mission-preview";
 import { companyQuery } from "@/lib/game";
+import { isFreelancer } from "@/lib/freelancer";
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { missionsQuery, missionPayout, missionFleetFit, missionFleetFitFor, missionBoardFit, missionBlockReason, missionUnflyable, aircraftFitsMission, missionCargoCapacity, charterFleetFit, charterKind, missionPax, MISSION_CLASSES, MISSION_CLASS_ORDER, type Mission, type MissionClass, type MissionTab } from "@/lib/missions";
 import { MissionClassPill } from "@/components/game/MissionClassPill";
@@ -89,7 +90,8 @@ function Missions() {
   const pills = MISSION_CLASS_ORDER.map((c) => ({ c, n: open.filter((m) => m.aircraft_class === c).length })).filter((p) => p.n > 0);
   const fitOf = (m: Mission) => missionFleetFitFor(airlineFleet, m, bonus);
   const count = (c: MissionTab) => (c === "ALL" ? open.length : open.filter((m) => m.category === c).length);
-  const relay = tab === "RELAY";
+  const freelancer = isFreelancer(company); // CR-97: relay legs and Hub Connections need an airline
+  const relay = tab === "RELAY" && !freelancer;
   const airliftTab = tab === "AIRLIFT";
   const shown = open.filter((m) => (tab === "ALL" || m.category === tab) && (pill === "ALL" || m.aircraft_class === pill) && (!readyOnly || (fitOf(m).atOrigin && !missionUnflyable(m))));
   return (
@@ -110,7 +112,7 @@ function Missions() {
         Each mission carries a category pill (for example Regional - T5 or Cargo - T2-T3): only aircraft of those tiers can fly it, and you see the pills that match your fleet. Loads and distances are sized for the pill, so a Long Haul charter needs a widebody and a General Aviation one fits a light aircraft. MEDEVAC flights have airport fees waived. Charters need enough seats for the whole party plus baggage space. Relief flights (marked LIVE CRISIS) bring supplies to airports near real-world earthquakes, wildfires, volcanoes and storms. To accept, an aircraft must already be parked at the origin; the clock starts when you accept and late delivery halves the payout.
       </p>
       {active.map((m) => <ActiveMission key={m.id} mission={m} now={now} companyId={company?.id ?? null} />)}
-      <HubConnections fleet={airlineFleet} hasAirline={!!company} now={now} />
+      {!freelancer && <HubConnections fleet={airlineFleet} hasAirline={!!company} now={now} />}
       <section className="mt-8">
         <h2 className="text-lg font-semibold">Mission board · {open.length} open</h2>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
@@ -121,7 +123,7 @@ function Missions() {
               <TabsTrigger value="AOG">AOG Cargo ({count("AOG")})</TabsTrigger>
               <TabsTrigger value="MEDEVAC">MEDEVAC ({count("MEDEVAC")})</TabsTrigger>
               <TabsTrigger value="RELIEF">Relief ({count("RELIEF")})</TabsTrigger>
-              <TabsTrigger value="RELAY">Relay Freight</TabsTrigger>
+              {!freelancer && <TabsTrigger value="RELAY">Relay Freight</TabsTrigger>}
               <TabsTrigger value="AIRLIFT" className={airliftLive ? "text-amber" : undefined}>Airlift{airliftLive ? ` · LIVE ${Math.floor((airlift.delivered / Math.max(airlift.goal, 1)) * 100)}%` : ""}</TabsTrigger>
             </TabsList>
           </Tabs>

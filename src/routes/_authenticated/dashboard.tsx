@@ -27,6 +27,8 @@ import { CrisisHeadlines } from "@/components/game/CrisisHeadlines";
 import { CommunityBoard } from "@/components/game/CommunityBoard";
 import { MaintenanceStrip, MaintenanceTag } from "@/components/game/MaintenanceTag";
 import { dueLabel, maintenanceDue, maintenanceDueConfig } from "@/lib/maintenance";
+import { FreelancerCard } from "@/components/game/FreelancerCard";
+import { isFreelancer } from "@/lib/freelancer";
 import { TransactionHistoryPanel } from "@/components/game/TransactionHistoryPanel";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
@@ -65,6 +67,8 @@ function Dashboard() {
   const balance = bases.health?.balance ?? ledger[0]?.balance_after ?? 0;
   if (!c) return null;
   const hb = c.home_base;
+  const freelancer = isFreelancer(c);
+  const leaseLimit = freelancer ? 1 : Number(economy?.["max_active_leases"] ?? 3);
 
   return (
     <AppShell company={c}>
@@ -77,12 +81,13 @@ function Dashboard() {
         </div>
       </div>
       <DashboardFlightSync key={c.id} companyId={c.id} />
+      {freelancer && <FreelancerCard />}
       <CrisisHeadlines />
 
-      <div className="dashboard-kpis relative mt-6 grid gap-4 lg:grid-cols-[1fr_2fr_1fr]">
+      <div className={`dashboard-kpis relative mt-6 grid gap-4 ${freelancer ? "lg:grid-cols-[1fr_2fr]" : "lg:grid-cols-[1fr_2fr_1fr]"}`}>
         <AirlinePanel company={c} balance={balance} health={bases.health} onRestructure={() => setRestructure(true)} />
         <CompanyResults />
-        <HomeBasePanel companyId={c.id} homeBase={hb} bases={bases.bases as never} active={bases.bases.length} />
+        {!freelancer && <HomeBasePanel companyId={c.id} homeBase={hb} bases={bases.bases as never} active={bases.bases.length} />}
       </div>
       </section>
 
@@ -96,13 +101,13 @@ function Dashboard() {
       <section className={`min-w-0 ${due.length > 0 ? "lg:pt-[92px]" : ""}`}>
         <MaintenanceStrip due={due} onShowInFleet={showInFleet} />
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Fleet <span className="block text-xs font-normal text-muted-foreground">{fleet.filter(f=>f.ownership === "LEASED").length} / {Number(economy?.["max_active_leases"] ?? 3)} leased · {fleet.filter(f=>f.ownership === "OWNED").length} owned · {fleet.filter(f=>f.ownership === "RENTAL").length} rentals</span></h2>
+          <h2 className="text-lg font-semibold">Fleet <span className="block text-xs font-normal text-muted-foreground">{fleet.filter(f=>f.ownership === "LEASED").length} / {leaseLimit} leased · {fleet.filter(f=>f.ownership === "OWNED").length} owned · {fleet.filter(f=>f.ownership === "RENTAL").length} rentals</span></h2>
           <Button asChild size="sm" variant="outline"><Link to="/market">Aircraft market</Link></Button>
         </div>
         {fleet.length === 0 ? (
           <div className="mt-3 border-y border-border py-8 text-center">
             <p className="text-muted-foreground">No aircraft in your fleet yet.</p>
-            <Button asChild className="mt-4"><Link to="/market">Lease your first aircraft</Link></Button>
+            <Button asChild className="mt-4"><Link to="/market">{freelancer ? "Rent or lease an aircraft" : "Lease your first aircraft"}</Link></Button>
           </div>
         ) : (
           <FleetCarousel compact companyId={c.id} fleet={fleet} contractEnd={id => overview.contracts.find(k => k.aircraft_id === id)?.ends_at} onSelect={setSelected} flags={dueFlags} focus={fleetFocus} hoverId={dueHover} />

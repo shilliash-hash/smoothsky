@@ -11,6 +11,7 @@ import { healthTone, type FinancialHealth } from "@/lib/bases-rules";
 import { obligationsCovered } from "@/lib/dashboard-rollup";
 import { formatCr } from "@/lib/rules";
 import { cn } from "@/lib/utils";
+import { isFreelancer } from "@/lib/freelancer";
 
 // CR-75: left Dashboard card. Everything comes from caches the Dashboard already holds (company, bases.health,
 // company_reputation) — no new request. The height follows the Home base card (grid stretch), nothing is fixed in px.
@@ -41,7 +42,7 @@ export function AirlinePanel({ company, balance, health, onRestructure }: {
   const rows: [string, number][] = rep ? [[areaLabel.landing, rep.c_landing], [areaLabel.punctuality, rep.c_punctuality], [areaLabel.reliability, rep.c_reliability], [areaLabel.maintenance, rep.c_mx]] : [];
   return (
     <div className="instrument flex flex-col p-5">
-      <p className="text-xs uppercase text-muted-foreground">Airline</p>
+      <p className="text-xs uppercase text-muted-foreground">{isFreelancer(company) ? "Freelancer" : "Airline"}</p>
       <h2 className="mt-1 break-words text-xl font-semibold leading-tight">{company.name}</h2>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <span className="text-2xl text-amber"><FidsReadout value={company.icao_code} /></span>
@@ -66,7 +67,7 @@ export function AirlinePanel({ company, balance, health, onRestructure }: {
             )}
             {health.next_payment_due && <div className="flex justify-between"><span>Next due</span><b className="readout font-medium text-foreground">{new Date(health.next_payment_due).toLocaleDateString("en-US")}</b></div>}
             {health.debt > 0 && <p className="text-destructive">Outstanding debt {formatCr(health.debt)}</p>}
-            {health.status === "INSOLVENT" && <Button size="sm" variant="destructive" onClick={onRestructure}>Restructure company</Button>}
+            {health.status === "INSOLVENT" && !isFreelancer(company) && <Button size="sm" variant="destructive" onClick={onRestructure}>Restructure company</Button>}
           </div>
         )}
       </div>

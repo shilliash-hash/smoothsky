@@ -8,6 +8,7 @@ export async function accountHome(userId: string): Promise<"/dashboard" | "/prof
   ]);
   if (company.error) throw company.error;
   if (profile.error) throw profile.error;
-  if (profile.data?.career_role === "PILOT_ONLY") return "/profile";
-  return company.data ? "/dashboard" : "/onboarding";
+  // CR-97: a freelancer is a PILOT_ONLY account with an own business, so the business decides first.
+  if (company.data) return "/dashboard";
+  return profile.data?.career_role === "PILOT_ONLY" ? "/profile" : "/onboarding";
 }

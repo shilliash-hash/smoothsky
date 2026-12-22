@@ -13,6 +13,8 @@ import { Label } from "@/components/ui/label";
 import { AppShell } from "@/components/game/AppShell";
 import { useServerFn } from "@tanstack/react-start";
 import { choosePilotCareer, getCareer } from "@/lib/pilot.functions";
+import { freelancerQuery } from "@/lib/freelancer";
+import { startFreelancer } from "@/lib/freelancer.functions";
 
 export const Route = createFileRoute("/_authenticated/onboarding")({
   beforeLoad: async ({ context }) => {
@@ -38,9 +40,15 @@ function Onboarding() {
   const careerFn = useServerFn(getCareer);
   const pilotFn = useServerFn(choosePilotCareer);
   const { data: career, isLoading: careerLoading } = useQuery({ queryKey: ["career"], queryFn: () => careerFn() });
-  const [mode, setMode] = useState<"choose" | "airline" | "pilot">("choose");
+  const [mode, setMode] = useState<"choose" | "airline" | "pilot" | "freelancer">("choose");
+  const freelanceFn = useServerFn(startFreelancer);
+  const { data: freelance, isLoading: freelanceLoading } = useQuery(freelancerQuery);
+  const canFreelance = freelance?.can_start === true;
   const [callsign, setCallsign] = useState("");
-  useEffect(() => { if (career?.career_role === "PILOT_ONLY") setMode("airline"); }, [career?.career_role]);
+  // CR-97: existing pilots choose between a freelancer start and an airline; without the freelancer start nothing changes.
+  const pilotOnly = career?.career_role === "PILOT_ONLY";
+  useEffect(() => { if (pilotOnly && !freelanceLoading && !canFreelance) setMode("airline"); }, [pilotOnly, freelanceLoading, canFreelance]);
+  useEffect(() => { if (career?.callsign) setCallsign(c => c || career.callsign!); }, [career?.callsign]);
 
   useEffect(() => {
     setAvailable(null);
@@ -62,7 +70,16 @@ function Onboarding() {
     finally { setBusy(false); }
   }
 
+  async function submitFreelancer() {
+    if (!home) return;
+    setBusy(true);
+    try { await freelanceFn({ data: { callsign: callsign.trim(), home } }); await qc.invalidateQueries(); toast.success(`Freelancer career started with ${formatCr(freelance?.start_capital ?? 0)}. Rent your first aircraft.`); navigate({ to: "/market" }); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Unable to start career"); }
+    finally { setBusy(false); }
+  }
+
   async function submit() {
+    if (mode === "freelancer") return submitFreelancer();
     if (mode === "pilot") return submitPilot();
     if (!ready || !home) return;
     setBusy(true);
@@ -74,34 +91,40 @@ function Onboarding() {
     navigate({ to: "/dashboard" });
   }
 
-  if (mode === "choose" && !careerLoading) return (
+  if (mode === "choose" && !careerLoading && !(pilotOnly && !canFreelance)) return (
     <AppShell>
       <p className="readout text-xs uppercase text-amber">Pre-flight · Career path</p>
       <h1 className="mt-2 text-3xl font-semibold">How do you want to fly?</h1>
-      <div className="mt-8 grid gap-6 md:grid-cols-2">
+      <div className={`mt-8 grid gap-6 md:grid-cols-2 ${canFreelance && !pilotOnly ? "lg:grid-cols-3" : ""}`}>
         <button type="button" onClick={() => setMode("airline")} className="instrument p-6 text-left hover:border-primary">
           <p className="readout text-xs uppercase text-primary">Entrepreneur</p>
           <p className="mt-2 text-xl font-semibold">Airline owner</p>
           <p className="mt-2 text-sm text-muted-foreground">Found an airline with {formatCr(Number(economy?.['starting_capital'] ?? 30000))} starting capital, lease or buy aircraft, open bases and hire pilots.</p>
         </button>
-        <button type="button" onClick={() => setMode("pilot")} className="instrument p-6 text-left hover:border-primary">
+        {canFreelance && <button type="button" onClick={() => setMode("freelancer")} className="instrument p-6 text-left hover:border-primary">
+          <p className="readout text-xs uppercase text-amber">Freelancer</p>
+          <p className="mt-2 text-xl font-semibold">Pilot with own business</p>
+          <p className="mt-2 text-sm text-muted-foreground">Start with {formatCr(freelance.start_capital)}, rent one small aircraft (Tier 1–{freelance.max_tier}) and fly on your own account. You can still fly for airlines and turn the business into an airline later.</p>
+        </button>}
+        {!pilotOnly && <button type="button" onClick={() => setMode("pilot")} className="instrument p-6 text-left hover:border-primary">
           <p className="readout text-xs uppercase text-amber">Pilot only</p>
           <p className="mt-2 text-xl font-semibold">Professional pilot</p>
           <p className="mt-2 text-sm text-muted-foreground">Start with 0 SC and earn commission flying for airlines as a roster pilot or freelancer. You can found your own airline later.</p>
-        </button>
+        </button>}
       </div>
     </AppShell>
   );
 
+  const personal = mode === "pilot" || mode === "freelancer";
   const pilotReady = /^[A-Za-z0-9 _.-]{3,24}$/.test(callsign.trim()) && !!home;
   return (
     <AppShell>
-      <p className="readout text-xs uppercase text-amber">Pre-flight · {mode === "pilot" ? "Pilot registration" : "Airline registration"}</p>
-      <h1 className="mt-2 text-3xl font-semibold">{mode === "pilot" ? "Start your pilot career" : "Create your airline"}</h1>
-      <p className="mt-2 text-muted-foreground">{mode === "pilot" ? "Pilot-only careers start at 0 SC — no starting grant." : `Your starting capital is ${formatCr(Number(economy?.['starting_capital'] ?? 30000))}. Invest it wisely.`}{career?.career_role !== "PILOT_ONLY" && <button type="button" className="ml-2 text-primary underline" onClick={() => setMode("choose")}>Change path</button>}</p>
+      <p className="readout text-xs uppercase text-amber">Pre-flight · {mode === "freelancer" ? "Freelancer registration" : mode === "pilot" ? "Pilot registration" : "Airline registration"}</p>
+      <h1 className="mt-2 text-3xl font-semibold">{mode === "freelancer" ? "Start as a freelancer" : mode === "pilot" ? "Start your pilot career" : "Create your airline"}</h1>
+      <p className="mt-2 text-muted-foreground">{mode === "freelancer" ? `You start with ${formatCr(freelance?.start_capital ?? 0)}. This start is available once per account.` : mode === "pilot" ? "Pilot-only careers start at 0 SC — no starting grant." : `Your starting capital is ${formatCr(Number(economy?.['starting_capital'] ?? 30000))}. Invest it wisely.`}{(!pilotOnly || canFreelance) && <button type="button" className="ml-2 text-primary underline" onClick={() => setMode("choose")}>Change path</button>}</p>
       <div className="mt-8 grid gap-6 lg:grid-cols-2">
         <div className="space-y-5 py-2">
-          {mode === "pilot" ? <div className="space-y-2">
+          {personal ? <div className="space-y-2">
             <Label htmlFor="callsign">Pilot callsign (shown on the leaderboard)</Label>
             <Input id="callsign" maxLength={24} placeholder="e.g. Maverick" value={callsign} onChange={(e) => setCallsign(e.target.value)} />
           </div> : <>
@@ -119,12 +142,12 @@ function Onboarding() {
           </div>
           </>}
           <div className="rounded-sm border border-border p-4">
-            <p className="readout text-xs uppercase text-muted-foreground">{mode === "pilot" ? "Starting airport" : "Home base"}</p>
+            <p className="readout text-xs uppercase text-muted-foreground">{personal ? "Starting airport" : "Home base"}</p>
             {homeAirport ? (
               <p className="mt-1"><span className="readout text-primary">{homeAirport.icao}</span> · {homeAirport.name}, {homeAirport.city}</p>
             ) : <p className="mt-1 text-sm text-muted-foreground">Choose an airport.</p>}
           </div>
-          <Button className="w-full" size="lg" disabled={(mode === "pilot" ? !pilotReady : !ready) || busy} onClick={submit}>{mode === "pilot" ? "Start pilot career" : "Register airline"}</Button>
+          <Button className="w-full" size="lg" disabled={(personal ? !pilotReady : !ready) || busy} onClick={submit}>{mode === "freelancer" ? "Start freelancer career" : mode === "pilot" ? "Start pilot career" : "Register airline"}</Button>
         </div>
         <div className="flex min-w-0 flex-col py-2">
           <Label htmlFor="apt">Search airports (ICAO, city, country)</Label>

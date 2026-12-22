@@ -8,6 +8,7 @@ import { Info, LogOut, Shield, User } from "lucide-react";
 import { adminAccessQuery } from "@/lib/admin";
 import { adminAttentionQuery, attentionLabel, attentionTotal } from "@/lib/admin-attention";
 import { companyQuery } from "@/lib/game";
+import { isFreelancer } from "@/lib/freelancer";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Logo } from "./Logo";
@@ -43,7 +44,9 @@ export function AppShell({
   const dot = recruitmentDot(pilot?.recruitUnseen, company?.recruit_pending, company?.pilot_alerts);
   // CR-81: the same company row (columns alliance_pending / alliance_notice) — no extra request, no polling.
   const alliance = allianceColumns(company);
-  const allianceNav = showAllianceNav({ isAdmin, pending: alliance.pending, notice: alliance.notice });
+  // CR-97: business_type comes with the same company row. Freelancers have no bases or alliances, but fly for airlines.
+  const freelancer = isFreelancer(company);
+  const allianceNav = !freelancer && showAllianceNav({ isAdmin, pending: alliance.pending, notice: alliance.notice });
   const allianceBadge = allianceDot(alliance.pending, alliance.notice);
   async function signOut() {
     await qc.cancelQueries();
@@ -88,7 +91,7 @@ export function AppShell({
                 >
                   Radar
                 </Link>
-                <Link to="/bases" className="text-muted-foreground hover:text-foreground" activeProps={{ className: "text-primary" }}>Bases</Link>
+                {freelancer ? <Link to="/crew" className="text-muted-foreground hover:text-foreground" activeProps={{ className: "text-primary" }}>Crew ops</Link> : <Link to="/bases" className="text-muted-foreground hover:text-foreground" activeProps={{ className: "text-primary" }}>Bases</Link>}
                 <Link to="/missions" className="text-muted-foreground hover:text-foreground" activeProps={{ className: "text-primary" }}>Missions</Link>
                 <Link to="/logbook" className="text-muted-foreground hover:text-foreground" activeProps={{ className: "text-primary" }}>Logbook</Link>
                 <Link to="/leaderboard" className="text-muted-foreground hover:text-foreground" activeProps={{ className: "text-primary" }}>Leaderboard</Link>

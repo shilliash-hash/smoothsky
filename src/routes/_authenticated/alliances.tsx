@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Handshake, Loader2, Shield, Trophy } from "lucide-react";
 import { useState } from "react";
@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { companyQuery } from "@/lib/game";
+import { isFreelancer } from "@/lib/freelancer";
 import {
   allianceDirectoryKey, allianceDirectoryQuery, allianceKey, allianceMineKey, allianceQuery, createAlliance, cooldownLabel, disbandAlliance, fmtPoints,
   inviteByIcao, kickMember, leaveAlliance, markNoticeSeen, myAllianceQuery, normalizeTag, respondToInvite, roleLabel, transferLead, validateAllianceForm,
@@ -17,7 +18,7 @@ import {
 } from "@/lib/alliances";
 
 export const Route = createFileRoute("/_authenticated/alliances")({
-  loader: async ({ context }) => { await context.queryClient.ensureQueryData(companyQuery); },
+  loader: async ({ context }) => { if (isFreelancer(await context.queryClient.ensureQueryData(companyQuery))) throw redirect({ to: "/dashboard" }); },
   head: () => ({ meta: [
     { title: "Alliances — SmoothSky" },
     { name: "description", content: "Join forces with other SmoothSky airlines: shared name, season Alliance Cup and trophies. No shared money." },

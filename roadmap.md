@@ -889,3 +889,23 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Frontend: section on /missions, own icon, radar badge + layer switch, airport card, Dispatch hint, Home base line, admin fields, guide. One cached read (`get_hub_connections`, staleTime 10 min), no polling.
 - [x] Local PostgreSQL 16 `t96.py` 70/70 with real dispatch and settlement.
 - [ ] PROD: run 0191 FIRST, then push the frontend.
+
+## CR-97 — Freelancer career
+- [x] Request (Maciek, 2026-12-22): a pilot who does not join an airline should be able to play with a small own business and grow into an airline.
+- [x] `docs/sql/0192_cr97_freelancer.sql` (manual, replayable; requires the chain up to 0191): `companies.business_type` ('AIRLINE' / 'FREELANCER'), `freelancer_careers`, RPCs `start_freelancer`, `freelancer_status`, `freelancer_restart`, `convert_to_airline`, guard triggers, `freelancer_*` settings. The player stays `PILOT_ONLY` and can still fly for airlines. One business and one private hangar per account (partial unique indexes replace `companies_user_id_key`).
+- [x] Rules: 1 500 SC once per account; one work aircraft T1–T3, rented or leased 1–4 weeks; no purchase, FBO, hiring, stakes, alliances, Relay, Hub Connections or guest MRO; same quote engine; not on airline boards. Conversion at 10 000 SC net and 10 own ACARS flights: starting capital + half of the cash, other half to the pilot wallet; earlier = starting capital only. Freeze = CR-30 vacation, min 3 days, 48 h gap. Fresh start once in 30 days.
+- [x] Also fixed in 0192: buying the first private aircraft always failed (INSERT with 5 columns and 4 values); ACARS could attach an owner's client to a crew member's flight; private flight funding did not cover the full fuel uplift.
+- [x] Frontend: third path in onboarding (also for existing pilots), dashboard card (goal, conversion, fresh start), limited market / missions / navigation, account freeze and private hangar in the profile, Crew ops for owners of a private aircraft, admin section, guide chapter 06. `freelancer_status` staleTime 5 min, refreshed after a landing, no polling.
+- [x] Local PostgreSQL 16 `t97.py` 109/109 (also together with 0193), parallel rentals and conversions included.
+- [ ] PROD: run 0193, then 0192 FIRST, then push the frontend, then switch on `freelancer_enabled` in Admin → Players & moderation → Freelancer career.
+
+## CR-98 — Company balance when another player pays
+- [x] Finding (2026-12-22): `company_post` read the balance through `company_balance()`, which returns 0 for anyone but the owner. A payment made by another player (used aircraft sale, stake sale, dividend) therefore replaced the airline's cash instead of adding to it, and stake buyback was refused.
+- [x] `docs/sql/0193_cr98_company_post_balance.sql` (manual, replayable, independent of 0192). Past ledger entries are not changed.
+- [ ] PROD: run the read-only Q3 to find affected airlines, run 0193, then decide on correcting entries (new ledger entries only).
+
+## CR-99 — Private aircraft for airline owners (planned)
+- [ ] Request (Maciek, 2026-12-22): every airline owner may have one private aircraft T1–T3 that only they can fly.
+- [ ] Profit goes to a private account that can only pay for private flights and the next private aircraft; it never returns to the company. Company cash may fund only the first purchase.
+- [ ] One at a time: sell to the broker first (quote and account balance shown before the sale), then buy the next one from the catalogue.
+- [ ] Restructuring forfeits the private aircraft and the whole private account; the confirmation shows the exact amount and registration. Conversion from freelancer takes nothing.

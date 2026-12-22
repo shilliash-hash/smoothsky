@@ -95,16 +95,16 @@ function Crew() {
     finally { setBusy(false); }
   }
 
-  if (ops && ops.career_role !== "PILOT_ONLY") return <AppShell company={null}>
+  if (ops && ops.career_role !== "PILOT_ONLY" && !ops.has_personal) return <AppShell>
     <h1 className="text-3xl font-semibold">Crew operations</h1>
-    <p className="mt-3 text-muted-foreground">Crew operations are for Pilot Only careers. Airline owners dispatch their own fleet in Dispatch.</p>
+    <p className="mt-3 text-muted-foreground">Crew operations are for pilots who fly for airlines and for owners of a private aircraft. Airline owners dispatch their own fleet in Dispatch.</p>
   </AppShell>;
 
   const active = ops?.flights.filter(f => f.status === "DISPATCHED" || f.status === "EN_ROUTE" || f.status === "DIVERTED") ?? [];
   const done = ops?.flights.filter(f => f.status === "COMPLETED") ?? [];
   const groups: PilotAircraft["mode"][] = ["PERSONAL", "ROSTER", "FREELANCE"];
 
-  return <AppShell company={null}>
+  return <AppShell>
     <p className="readout flex items-center gap-2 text-xs uppercase text-amber"><Plane className="h-4 w-4" /> Crew room</p>
     <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
       <h1 className="text-3xl font-semibold">Crew operations</h1>

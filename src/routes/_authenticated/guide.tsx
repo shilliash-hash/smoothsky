@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import type { ComponentType, ReactNode } from "react";
-import { BookOpen, Building2, Compass, Heart, Package, PlaneTakeoff, Radio, Wrench } from "lucide-react";
+import { BookOpen, Building2, Compass, Heart, Package, PlaneTakeoff, Radio, UserRound, Wrench } from "lucide-react";
 import { AppShell } from "@/components/game/AppShell";
 import { KOFI_URL } from "@/lib/support";
 import { SupportTermsLink } from "@/components/game/SupporterBadge";
@@ -13,7 +13,7 @@ import { useDonationsEnabled } from "@/lib/site-settings";
  * Deliberately free of economy_config / operating_rules numbers: it explains how the game
  * works and which decisions pay off, the live numbers stay in the screens that quote them.
  */
-const CHAPTERS = ["first-flight", "fleet", "operations", "fbo", "cargo"] as const;
+const CHAPTERS = ["first-flight", "fleet", "operations", "fbo", "cargo", "freelancer"] as const;
 type Chapter = (typeof CHAPTERS)[number];
 const isChapter = (v: unknown): v is Chapter => typeof v === "string" && (CHAPTERS as readonly string[]).includes(v);
 
@@ -21,7 +21,7 @@ export const Route = createFileRoute("/_authenticated/guide")({
   validateSearch: (search: Record<string, unknown>): { ch?: Chapter } => (isChapter(search["ch"]) ? { ch: search["ch"] } : {}),
   head: () => ({ meta: [
     { title: "Pilot's Operations Manual — SmoothSky" },
-    { name: "description", content: "The SmoothSky Pilot's Guide: first flight with ACARS, leasing vs. ownership, fuel and maintenance, FBO strategy, freighters, missions and leagues." },
+    { name: "description", content: "The SmoothSky Pilot's Guide: first flight with ACARS, leasing vs. ownership, fuel and maintenance, FBO strategy, freighters, missions, leagues and the freelancer career." },
   ] }),
   component: GuidePage,
 });
@@ -206,6 +206,39 @@ const MANUAL: ChapterDef[] = [
       ] },
     ],
     captain: <>Pick one league that fits your flying and aim for it. A focused airline climbs faster than one that tries everything at once.</>,
+  },
+  {
+    id: "freelancer", code: "06", label: "Freelancer & Private Aircraft", icon: UserRound,
+    title: "Fly on your own account, without an airline",
+    lead: "A freelancer is a pilot with a small business of one. You start with little cash and one small aircraft, and you can turn the business into an airline when you are ready.",
+    blocks: [
+      { heading: "How to start", steps: [
+        { title: "Choose the freelancer path", body: <>New players pick it on the career screen. If you already fly as a pilot without a company, open <L to="/profile">/profile</L>. The freelancer start is available once per account.</> },
+        { title: "Rent or lease a small aircraft", body: <>Open <L to="/market">/market</L>. You use one work aircraft at a time, from the small tiers, rented for one flight or leased for a few weeks. A rental can be picked up near your home airport or near the airport of your last landing.</> },
+        { title: "Fly and earn", body: <>Use <L to="/dispatch">/dispatch</L> and <L to="/missions">/missions</L> like an airline does. Fares, fuel, fees and mission payouts follow the same rules.</> },
+      ] },
+      { heading: "What is different from an airline", points: [
+        <>You do not buy aircraft for the business, open FBO bases, hire pilots, sell stakes, join alliances or take Relay Freight and Hub Connections.</>,
+        <>You can still fly for airlines on a roster contract or as a guest pilot in <L to="/crew">/crew</L>. That commission goes to your pilot wallet, not to your business.</>,
+        <>You are ranked on the pilot board, not on the airline boards and leagues.</>,
+      ] },
+      { heading: "Turning into an airline", points: [
+        <>The card on your <L to="/dashboard">dashboard</L> shows two goals: net earnings and the number of flights. Only your own ACARS flights count.</>,
+        <>At the goal your airline gets the normal starting capital and keeps half of your cash. The other half goes to your pilot wallet.</>,
+        <>You may convert earlier. The airline then gets only the normal starting capital, and the cash above your freelancer start goes to your wallet.</>,
+        <>The conversion happens once and cannot be undone. Your logbook, ratings and private aircraft stay with you. Contracts with other airlines end.</>,
+      ] },
+      { heading: "Private aircraft", points: [
+        <>Buy one small aircraft from your pilot wallet in <L to="/profile">/profile</L>, or pick a used one on the <L to="/used-market">used market</L>. Only you can fly it.</>,
+        <>Fly it from <L to="/crew">/crew</L>. Your wallet pays the costs and receives the profit.</>,
+        <>It does not take the place of your work aircraft, and wallet money never moves into the business.</>,
+      ] },
+      { heading: "Breaks and a fresh start", points: [
+        <><K>Account freeze</K> in <L to="/profile">/profile</L> stops your lease payments while you are away. It has a shortest length, needs a gap before the next one, and also pauses your flights for airlines.</>,
+        <><K>Fresh start</K> helps when you run out of money: with no work aircraft and almost no cash you get your freelancer capital back. Your progress towards the airline returns to zero, and you have to wait before you can use it again.</>,
+      ] },
+    ],
+    captain: <>Do not spend the whole starting capital on one rental. Keep enough for fuel and fees, and fly short, full legs first.</>,
   },
 ];
 

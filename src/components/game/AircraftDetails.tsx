@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { aircraftFinanceQuery, registrationRulesQuery } from '@/lib/fleet';
 import { companyQuery } from '@/lib/game';
+import { FREELANCER_DEFAULTS, freelancerQuery, isFreelancer } from '@/lib/freelancer';
 import { matchesRegistrationRule, normalizeRegistration, registrationRule } from '@/lib/registration-rules';
 import { buyoutLease, leaseAction, quoteLeaseBuyout, quoteLeaseTermination, terminateLeaseEarly, type LeaseTerminationQuote } from '@/lib/fleet.functions';
 import { displayTerminology } from '@/lib/display-terminology';
@@ -28,13 +29,16 @@ export function AircraftDetails({ aircraft, registration, renewalDiscount, baseR
   // CR-66: optional new registration at buyout. Rules + company come from cache (no refetch on open: staleTime Infinity here).
   const buy = useServerFn(buyoutLease);
   const [newRegistration, setNewRegistration] = useState('');
-  const { data: company } = useQuery({ ...companyQuery, enabled: confirmBuyout, staleTime: Infinity });
+  const { data: company } = useQuery({ ...companyQuery, staleTime: Infinity }); // cached by the page, no request on open
+  const freelancer = isFreelancer(company);
+  const { data: freelance } = useQuery({ ...freelancerQuery, enabled: freelancer });
+  const maxWeeks = freelancer ? (freelance ?? FREELANCER_DEFAULTS).max_lease_weeks : 52;
   const { data: rules } = useQuery({ ...registrationRulesQuery, enabled: confirmBuyout });
   const rule = rules ? registrationRule(rules, company?.home_base?.country ?? undefined) : null;
   const wantedRegistration = normalizeRegistration(newRegistration);
   const registrationInvalid = wantedRegistration !== '' && wantedRegistration !== registration && !!rule && !matchesRegistrationRule(rule, wantedRegistration);
   const expiredLease = !!f && f.ownership === 'LEASED' && !f.returned_at && Date.now() >= Date.parse(f.ends_at);
-  const { data: buyout } = useQuery({ queryKey: ['lease-buyout-quote', aircraft], queryFn: () => getBuyout({ data: { aircraft } }), enabled: expiredLease, staleTime: 5 * 60_000, refetchOnWindowFocus: false });
+  const { data: buyout } = useQuery({ queryKey: ['lease-buyout-quote', aircraft], queryFn: () => getBuyout({ data: { aircraft } }), enabled: expiredLease && !freelancer, staleTime: 5 * 60_000, refetchOnWindowFocus: false });
   const renewalWeekly = Math.round(renewalRate(baseRate, renewalDiscount) * (1 - leaseTermDiscount(weeks)) * 100) / 100;
   const quoteTermination = useServerFn(quoteLeaseTermination);
   const terminate = useServerFn(terminateLeaseEarly);
@@ -111,10 +115,10 @@ export function AircraftDetails({ aircraft, registration, renewalDiscount, baseR
         {f.history && <AircraftHistory history={f.history} />}
         {f.ownership === 'RENTAL' ? <p className="text-xs text-amber">{f.returned_at ? 'Rental returned' : 'Automatically returned after completion or cancellation'} · no weekly payments</p> : f.ownership === "OWNED" ? <>{<p className="text-xs text-primary">Owned outright · no lease payments, no lessor insurance</p>}{f.ownership_terms && !f.returned_at && <OwnershipPanel aircraft={aircraft} registration={registration} terms={f.ownership_terms} onSold={onClose} />}</> : f.returned_at ? <p className="text-muted-foreground">Aircraft returned</p> : Date.now() >= Date.parse(f.ends_at) ? <div className="space-y-3 border-t border-border pt-4">
           <p className="text-sm text-amber">Contract expired · Dispatch suspended</p>
-          <label className="flex items-center justify-between gap-4 text-sm">Renewal term (weeks)<Input aria-label="Renewal term (weeks)" type="number" min={1} max={52} step={1} value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} className="w-24" /></label>
+          <label className="flex items-center justify-between gap-4 text-sm">Renewal term (weeks)<Input aria-label="Renewal term (weeks)" type="number" min={1} max={maxWeeks} step={1} value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} className="w-24" /></label>
           <p className="readout text-xs">Renewal: {formatCr(renewalWeekly)} / week · {(renewalDiscount * 100).toFixed(0)}% renewal{leaseTermDiscount(weeks) > 0 ? ` + ${Math.round(leaseTermDiscount(weeks) * 100)}% term` : ''} discount</p>
-          <Button disabled={busy || !Number.isInteger(weeks) || weeks < 1 || weeks > 52} onClick={() => manage('renew')} className="w-full">Renew lease</Button>
-          {buyout && <div className="readout space-y-1 rounded border border-amber/40 bg-amber/5 p-3 text-xs">
+          <Button disabled={busy || !Number.isInteger(weeks) || weeks < 1 || weeks > maxWeeks} onClick={() => manage('renew')} className="w-full">Renew lease</Button>
+          {buyout && !freelancer && <div className="readout space-y-1 rounded border border-amber/40 bg-amber/5 p-3 text-xs">
             <p className="text-sm text-amber">Buy out this airframe</p>
             <div className="flex justify-between"><span>Depreciated value ({Math.round(Number(buyout.airframe_hours))} h)</span><span>{formatCr(Number(buyout.depreciated_value))}</span></div>
             <div className="flex justify-between"><span>Loyalty discount ({buyout.paid_weeks} paid weeks)</span><span>−{(Number(buyout.loyalty_pct) * 100).toFixed(1)}%</span></div>
