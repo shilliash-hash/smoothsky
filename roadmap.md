@@ -843,15 +843,15 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Worker: `POST /api/public/beta-request` (`beta-request.server.ts`): JSON only, 6 KB, Turnstile `siteverify` (action `beta_request`, hostname smoothsky.net / www), honeypot + minimum fill time (quiet `ok`, nothing stored), IP stored only as `HMAC-SHA256(ip, BETA_IP_PEPPER)`, one service-role RPC, `Cache-Control: no-store`. Secrets: `TURNSTILE_SECRET_KEY`, `BETA_IP_PEPPER`; build variable `VITE_TURNSTILE_SITE_KEY`.
 - [x] Frontend: `/request-access` (`request-access.tsx`, noindex, Turnstile loaded only there, `?ref=` kept), landing button and `/auth` hint while the switch is on (read from the existing `["site-settings"]` query, staleTime 10 min, no new request), `/auth?email=` pre-fills and opens "Create account" (the invitation e-mail links to it), Admin -> Beta access: switches, limits, Requests tab with flags and "Check" (signals on click), "Approve next N" (max 20 per click: one Resend call per address), counters/limits only from the first page, no polling. Privacy Policy and Cookies text updated.
 - [x] Local PostgreSQL 16: `tests_local/t90.py` 70/70 (0157 + 0158 + 0184 + 0185 x3, grants anon / authenticated / service_role, no enumeration, status never reverts, IP limit, queue cap, aliases, disposable, tombstone flag, keyset + first-page-only counters, signals, approve-next cap, hook both texts, purge); `tsc --noEmit` clean; vitest 1077/1077 (+ `beta-request.test.ts`); `vite build` OK.
-- [ ] PROD: read-only check of the current `site_public_settings` / `admin_set_site_setting` / `admin_beta_list` / hook definitions, then 0185; add the Worker secrets; push the files; test with the switch OFF; then ON.
-- [ ] Cloudflare WAF Rate Limiting rule on `/api/public/beta-request` (belt and braces next to the per-IP limit in SQL).
-- [ ] Later: `?ref=<slug>` from the Flight Card CTA (CR-87b), double opt-in link if foreign addresses show up, SC-linking suggestions from the sign-up gate (CR-80 follow-up), `restructure_company` starting-capital limit (before a Live launch with open inflow), `admin_players` keyset (CR-88).
+- [x] PROD: read-only check of the current `site_public_settings` / `admin_set_site_setting` / `admin_beta_list` / hook definitions, then 0185; add the Worker secrets; push the files; test with the switch OFF; then ON.
+- [x] Cloudflare WAF Rate Limiting rule on `/api/public/beta-request` (belt and braces next to the per-IP limit in SQL).
+- [x] Later: `?ref=<slug>` from the Flight Card CTA (CR-87b), double opt-in link if foreign addresses show up, SC-linking suggestions from the sign-up gate (CR-80 follow-up), `restructure_company` starting-capital limit (before a Live launch with open inflow), `admin_players` keyset (CR-88).
 
 ## CR-91 — Admin inbox (red bubble in the top bar for items waiting on an admin)
 - [x] Request (Maciek, 2026-12-21): an admin should see at a glance that something waits (PIREP review, new account to approve, anything added later) instead of guessing.
 - [x] `docs/sql/0186_cr91_admin_attention.sql` (manual, replayable; requires 0146, 0157, 0182, `is_admin()`): `admin_attention()` — SECURITY DEFINER, STABLE, `is_admin()` first, REVOKE anon; returns `[{key,label,section,count}]` (counts only, no personal data), each count capped at 100 via a partial index / queue index. Sources: `pirep_reviews` OPEN, `beta_access` PENDING, `account_deletions` SCHEDULED and due. New source = one UNION ALL block at `/*CR91:sources*/`; label and admin section come from the server, so no frontend change. Read-only: no ledger, flight, quote or settlement impact. Rollback: DROP FUNCTION (frontend shows nothing).
 - [x] Frontend: `src/lib/admin-attention.ts` (enabled only for admins, staleTime 5 min, no polling / focus refetch); AppShell red bubble next to ADMIN with a tooltip breakdown; Admin group buttons and section tabs show the per-section count; PIREP review, Beta access and Account deletions actions invalidate `["admin-attention"]`. Works before 0186 is run (RPC error = no bubble).
-- [ ] PROD: run 0186 in Supabase, then check the bubble. Later: add sources (e.g. support messages) at `/*CR91:sources*/`.
+- [x] PROD: run 0186 in Supabase, then check the bubble. Later: add sources (e.g. support messages) at `/*CR91:sources*/`.
 
 
 ## CR-92 — Deleted accounts disappear from every leaderboard
@@ -859,8 +859,8 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `docs/sql/0187_cr92_leaderboards_hide_removed.sql` (manual, replayable, one transaction; requires 0135, 0140, 0154, 0182): airline hidden = `companies.closed_at IS NOT NULL` (set only by CR-86); pilot hidden = `public.leaderboard_user_hidden(uuid)` (tombstone `account_deletions` DONE, or the `auth.users` identity is missing / soft-deleted; REVOKEd from clients so it is no probe). Anchor patches (`/*CR92:…*/`, no full rewrite of functions patched by CR-47/49/61): `leaderboard_snapshot_refresh` (company + pilot snapshot built without them, ranks continuous), `get_public_leaderboard` (read filter + weekly position snapshot), `get_pilot_leaderboard`, `get_reputation_leaderboard`, `refresh_specialization_leagues` (all-time) and `league_season_refresh` (season, so future trophies too). Triggers `cr92_deletion_done(_upd)` on `account_deletions` -> DONE and `cr92_company_closed` on `companies.closed_at` call `leaderboards_mark_stale()` (snapshot states -> NULL), so the next leaderboard view rebuilds at once instead of after 15 min. No cron, no polling, no new columns or signatures (frontend and types.ts unchanged).
 - [x] Not touched: ledger, flights, quotes, settlements, league facts, awarded `league_trophies` and past `leaderboard_weekly_snapshots` (frozen history), Airlift results, Dossier. Rollback block at the end of the file.
 - [x] Frontend: Privacy panel text says the deleted airline and pilot leave all leaderboards.
-- [ ] PROD: run 0187 in Supabase, then the post-check queries; open /leaderboard once.
-- [ ] Later (egress): `getLeaderboard` still pulls the whole airline board in pages of 1000 and filters/sorts on the client — move to keyset TOP N + own row like the specialization leagues.
+- [x] PROD: run 0187 in Supabase, then the post-check queries; open /leaderboard once.
+- [x] Later (egress): `getLeaderboard` still pulls the whole airline board in pages of 1000 and filters/sorts on the client — move to keyset TOP N + own row like the specialization leagues.
 
 ## CR-94 — Relay Freight "Lifts from TX", filters and dialogs above maps
 - [x] Request (Maciek, 2026-12-21): relay loads do not say which aircraft they are for. Decision: Relay stays its own category (CR-71 P4 stands: no mission pills, no tier limit) and gets an information label instead.
@@ -869,7 +869,7 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Maps: `.leaflet-container { isolation: isolate }` (all five Leaflet maps) and `isolate` on the RadarMap wrapper (its cards use z-1000), so maps never cover dialogs, menus or tooltips (z-50). The radar-only `z-index: 10000 !important` dialog override is removed.
 - [x] Not touched: rates, rewards, escrow, legs, ledger, quotes, settlements, ACARS.
 - [x] Local PostgreSQL 16 `t94.py` 34/34 (3x replay, thresholds on the PROD catalogue, row parity with `get_coop_board`, filters, keyset, permissions); `tsc` clean, `coop.test.ts`, `vite build` OK.
-- [ ] PROD: run 0189 FIRST, then push the frontend.
+- [x] PROD: run 0189 FIRST, then push the frontend.
 
 ## CR-95 — Bizjet hubs: usable admin editor, guaranteed hub offers, Biz hub icon
 - [x] Request (Maciek, 2026-12-21): the "Mission Bizjet Hubs" admin field shows 30 empty "Size N" boxes, no hub mission is ever seen, hubs should have an icon.
@@ -877,7 +877,7 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `docs/sql/0190_cr95_bizjet_hub_quota.sql` (manual, replayable; requires 0177, 0178): the roll is replaced by a target, `ceil(open target x mission_bizjet_hub_share)` open Bizjet offers to a hub (6 x 0.3 = 2) whenever a hub is in range (`/*CR95:quota*/`); `get_mission_board` returns `origin_biz_hub` / `destination_biz_hub` (`/*CR95:hubs*/`). Existing offers, frozen payouts, quotes, settlements and the ledger are untouched.
 - [x] Admin: ICAO list editor (codes checked against the airport catalogue), one labelled field per pill for `mission_class_*`, text and raw JSON editors for the rest (`AdminValueEditors.tsx`); `validateSameShape` on the server keeps the kind of value and the exact keys of an object.
 - [x] Biz hub icon (`BizHubIcon.tsx`): /missions, Dashboard board, Dispatch route board with a legend, radar airport card. Dispatch and radar read the already cached economy config: no new query, no polling.
-- [ ] PROD: run 0190, push the frontend; new hub offers appear as the current Bizjet offers expire (up to 24 h).
+- [x] PROD: run 0190, push the frontend; new hub offers appear as the current Bizjet offers expire (up to 24 h).
 
 ## CR-96 — Hub Connections, hub bonus, Special Ops rate for heavy loads
 - [x] Request (Maciek, 2026-12-21): developing a hub pays too little. Wanted: +1 % earnings per level, and a daily mission from the developed hub to a hub in another country (contributors first or first come, first served; stopovers allowed for short-range aircraft), with its own section and icon.
@@ -888,7 +888,7 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Special Ops: loads above `coop_cargo_kg_max` use `special_ops_bulk_sc_per_t_nm` (2.5) with the CR-43 curve instead of 13 SC/t/NM. New ops only; published ops keep their reward.
 - [x] Frontend: section on /missions, own icon, radar badge + layer switch, airport card, Dispatch hint, Home base line, admin fields, guide. One cached read (`get_hub_connections`, staleTime 10 min), no polling.
 - [x] Local PostgreSQL 16 `t96.py` 70/70 with real dispatch and settlement.
-- [ ] PROD: run 0191 FIRST, then push the frontend.
+- [x] PROD: run 0191 FIRST, then push the frontend.
 
 ## CR-97 — Freelancer career
 - [x] Request (Maciek, 2026-12-22): a pilot who does not join an airline should be able to play with a small own business and grow into an airline.
@@ -898,7 +898,7 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Frontend: third path in onboarding (also for existing pilots), dashboard card (goal, conversion, fresh start), limited market / missions / navigation, account freeze and private hangar in the profile, Crew ops for owners of a private aircraft, admin section, guide chapter 06. `freelancer_status` staleTime 5 min, refreshed after a landing, no polling.
 - [x] Local PostgreSQL 16 `t97.py` 109/109 (also together with 0193), parallel rentals and conversions included.
 - [x] PROD: 0193 and 0192 run on 2026-12-22 (36 functions patched).
-- [ ] PROD: push the frontend, then switch on `freelancer_enabled` in Admin → Players & moderation → Freelancer career.
+- [x] PROD: push the frontend, then switch on `freelancer_enabled` in Admin → Players & moderation → Freelancer career.
 
 ## CR-98 — Company balance when another player pays
 - [x] Finding (2026-12-22): `company_post` read the balance through `company_balance()`, which returns 0 for anyone but the owner. A payment made by another player (used aircraft sale, stake sale, dividend) therefore replaced the airline's cash instead of adding to it, and stake buyback was refused.
@@ -912,7 +912,7 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Pilots and freelancers keep the used market and can also sell their private aircraft to the broker.
 - [x] Frontend: hangar panel in the profile (purchase split, broker offer with balance after), exact loss in the restructuring window, admin section, guide chapter 06. `private_hangar` staleTime 5 min, no polling.
 - [x] Local PostgreSQL 16 `t99.py` 40/40 with PROD function definitions; `t97.py` 109/109 with the switch off and on.
-- [ ] PROD: run 0194 FIRST, then push the frontend, then switch on `owner_private_enabled`.
+- [x] PROD: run 0194 FIRST, then push the frontend, then switch on `owner_private_enabled`.
 
 ## CR-100 — Scheduled routes (weekly PAX pledge)
 - [x] Request (Maciek, 2026-12-22): ambitious airlines can promise a weekly number of passengers on a route pair under their own flight number; a bonus and weekly reputation for keeping the promise. Airlines only (freelancers excluded). Design: `audits/scheduled-routes-warehouse-2026-12-22/RAPORT_trasy_i_magazyn.md` and the design canvas.
@@ -929,4 +929,4 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Rules: own FBO at airport level L2+ (capacity 2 000 kg × (L − 1)); orders only during an ACTIVE boom at that hub, only its export categories, 3 000 kg per airline per boom, fee 10 % of the base value at 500 NM (sink), up to 6 tranches before the boom ends; shelf life per category (perishables 36 h, pharma 72 h, others 14 days, 0 = not storable), FIFO, expired lots lost. Shipping only to importers of the category; price = cargo rate × category × (1 + max(locked 15 %, live market)), frozen at dispatch; shared cargo pools and the freighter terminal untouched; cancel returns the goods exactly once, landing uses them, ABANDONED loses them; 50 % of the load counts towards a boom at the destination.
 - [x] Frontend: Commodity warehouses on /bases (stock, factory deal, destinations, ship dialog with exact price), admin section Economy → Commodity warehouse, guide chapter 05. `my_warehouses` staleTime 10 min, destinations read when the window opens, no polling (manual refresh).
 - [x] Local PostgreSQL 16 on the PROD function texts: `t101.py` 62/62 + `t101b.py` 48/48; tsc clean, vitest 1111/1111. UI not run in a browser.
-- [ ] PROD: run 0196 FIRST, then push the frontend, then switch on `warehouse_enabled`. Weekly warehouse upkeep (canvas) not included.
+- [x] PROD: run 0196 FIRST, then push the frontend, then switch on `warehouse_enabled`. Weekly warehouse upkeep (canvas) not included.
