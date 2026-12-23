@@ -395,3 +395,61 @@
 .rt-hubconn.mine { background: var(--primary); color: var(--primary-foreground); }
 @keyframes rt-boom-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .rt-boom > span { animation: none; } }
+
+/* CR-105: aircraft side profiles (AircraftProfile.tsx). Unlayered on purpose: button.tsx sizes nested svgs. */
+:root, .dark {
+  --ac-line: oklch(0.844 0.076 162);
+  --ac-bright: oklch(0.909 0.069 161);
+  --ac-paper: oklch(0.254 0.035 167);
+  --ac-fill: oklch(0.272 0.038 167);
+  --ac-own-line: oklch(0.947 0.043 162);
+  --ac-own-edge: oklch(0.982 0.026 163);
+  --ac-own-fill: oklch(0.419 0.065 167);
+  --ac-dark: oklch(0.228 0.03 169);
+}
+.ac-sheet { position: relative; height: 186px; padding: 30px 12px 8px; background: var(--ac-paper); }
+.ac-sheet-draft {
+  background: repeating-linear-gradient(90deg, oklch(0.844 0.076 162 / 0.18) 0 1px, transparent 1px 60px), repeating-linear-gradient(0deg, oklch(0.844 0.076 162 / 0.18) 0 1px, transparent 1px 60px), repeating-linear-gradient(90deg, oklch(0.844 0.076 162 / 0.08) 0 1px, transparent 1px 12px), repeating-linear-gradient(0deg, oklch(0.844 0.076 162 / 0.08) 0 1px, transparent 1px 12px), var(--ac-paper);
+}
+.ac-sheet-own { height: 132px; padding: 10px 12px 8px; background: linear-gradient(var(--ac-paper), oklch(0.345 0.052 169)) 0 0 / 100% calc(100% - 11px) no-repeat, var(--ac-dark); }
+.ac-sheet > svg.ac-art { display: block; width: 100%; height: 100%; overflow: visible; }
+.ac-art :is(.hull, .fin, .wing, .wl, .nac, .pod, .tank, .lip, .pyl, .tyre, .rim, .spin, .glass) { fill: var(--ac-fill); stroke: var(--ac-line); stroke-width: 1; stroke-opacity: 0.9; vector-effect: non-scaling-stroke; }
+.ac-art .hull { stroke-width: 1.3; stroke-opacity: 1; }
+.ac-art .pax { fill: var(--ac-line); opacity: 0.6; }
+.ac-art .door { fill: none; stroke: var(--ac-line); stroke-width: 0.8; stroke-opacity: 0.45; vector-effect: non-scaling-stroke; }
+.ac-art :is(.leg, .strut) { fill: none; stroke: var(--ac-line); opacity: 0.6; }
+.ac-art :is(.rud, .blade, .post) { fill: none; stroke: var(--ac-line); stroke-width: 1; opacity: 0.6; vector-effect: non-scaling-stroke; }
+.ac-art .blade { stroke-width: 1.6; }
+.ac-art .trace { fill: none; stroke: var(--ac-line); opacity: 0.75; }
+.ac-art .mk { fill: none; stroke: var(--ac-bright); stroke-width: 3.2; stroke-linecap: round; }
+.ac-art .mk0 { fill: var(--ac-fill); stroke: var(--ac-bright); stroke-width: 2; }
+.ac-art .mk1 { fill: var(--amber); }
+.ac-art .word { fill: var(--ac-bright); font-family: var(--font-sans); font-weight: 700; letter-spacing: -0.01em; }
+.ac-art .cg { fill: var(--amber); }
+.ac-art .reg { fill: oklch(0.892 0.069 86); stroke: var(--ac-fill); stroke-width: 3; stroke-linejoin: round; paint-order: stroke; vector-effect: non-scaling-stroke; font-family: var(--font-mono); font-weight: 700; }
+.ac-art .shadow { display: none; }
+.ac-locked { opacity: 0.42; }
+.ac-locked .word { display: none; }
+.ac-dim { fill: none; stroke: var(--amber); stroke-width: 1; opacity: 0.75; vector-effect: non-scaling-stroke; }
+.ac-axis { stroke-dasharray: 14 4 3 4; opacity: 0.4; }
+.ac-dimtext { fill: oklch(0.849 0.109 83); font-family: var(--font-mono); }
+.ac-own :is(.hull, .fin, .wing, .wl, .nac, .pod) { fill: var(--ac-own-fill); stroke: var(--ac-own-line); stroke-width: 1.5; }
+.ac-own .hull { stroke: var(--ac-own-edge); stroke-width: 2; }
+.ac-own .glass, .ac-own .tyre { fill: var(--ac-dark); stroke: var(--ac-own-line); }
+.ac-own .pax { fill: var(--ac-own-edge); opacity: 0.9; }
+.ac-own .trace { stroke: var(--amber); opacity: 1; }
+.ac-own .word { fill: var(--ac-own-edge); }
+.ac-own .mk { stroke: var(--ac-own-edge); }
+.ac-own .mk0 { fill: var(--ac-own-fill); stroke: var(--ac-own-edge); }
+.ac-own .shadow { display: inline; fill: oklch(0 0 0); opacity: 0.35; }
+.ac-own .reg { fill: var(--ac-own-edge); stroke: var(--ac-own-fill); }
+.ac-apron { overflow-x: auto; background: var(--ac-paper); border: 1px solid var(--border); border-radius: var(--radius); scrollbar-color: var(--border) transparent; }
+.ac-apron > svg { display: block; }
+.ac-apron .ac-grid { fill: none; stroke: oklch(0.844 0.076 162 / 0.15); }
+.ac-apron .ac-ground { stroke: var(--amber); stroke-opacity: 0.7; }
+.ac-parked { cursor: pointer; outline: none; }
+.ac-parked .ac-hit { fill: transparent; }
+.ac-parked:is(:hover, :focus-visible) .hull { stroke: var(--ac-own-edge); stroke-width: 2; }
+.ac-parked:focus-visible .ac-hit { stroke: var(--ring); stroke-width: 2; }
+.ac-parked .ac-name { fill: var(--foreground); font: 600 13px var(--font-mono); }
+.ac-parked .ac-length { fill: var(--muted-foreground); font: 400 12px var(--font-mono); }
