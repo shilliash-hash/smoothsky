@@ -4,6 +4,7 @@ import { useServerFn } from '@tanstack/react-start';
 import { Building2, LoaderCircle, MapPin, Radio, ShieldAlert, TriangleAlert } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { getSpotDeliveryOptions, type SpotDeliveryOption } from '@/lib/fleet.functions';
+import { AircraftProfile } from './AircraftProfile';
 import { InfoHint } from './InfoHint';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -38,6 +39,7 @@ export function AcquisitionConfirmation({ mode, aircraft, rentalMultiplier, depo
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg" onEscapeKeyDown={e => { if (busy) e.preventDefault(); }} onPointerDownOutside={e => { if (busy) e.preventDefault(); }}>
     <DialogTitle>{aircraft.manufacturer} {aircraft.model}</DialogTitle>
     <DialogDescription>Tier {aircraft.tier} · Acquisition review</DialogDescription>
+    <AircraftProfile typeId={aircraft.id} name={`${aircraft.manufacturer} ${aircraft.model}`} registration={mode === 'lease' ? undefined : registration} className="min-w-0 shrink-0 rounded-sm border border-border" />
     {mode === 'rent' && onDelivery && <><DeliveryPicker type={aircraft.id} home={home} value={delivery ?? null} disabled={busy} onChange={onDelivery} /><p className="readout text-xs text-muted-foreground">Satellite delivery activates after {warmupHours}h; fuel and handling discounts apply immediately.</p>{warmups.map(w => <p key={w.icao} className="readout text-xs text-amber">{w.icao} · Rental warmup · {w.remaining.toFixed(1)}h remaining</p>)}</>}
     <dl className="readout space-y-3 border-y border-border py-4 text-sm">{rows.map(([label, value]) => <div key={label} className="flex justify-between gap-4"><dt className="text-muted-foreground">{label}</dt><dd className="text-right">{value}</dd></div>)}</dl>
     <dl className="readout space-y-2"><div className="flex justify-between gap-4 font-semibold"><dt>{mode === 'rent' ? 'Total due now' : 'Due now'}</dt><dd className="text-primary">{formatCr(due)}</dd></div><div className="flex justify-between gap-4 text-sm"><dt className="text-muted-foreground">Estimated balance after</dt><dd className={balance < due ? 'text-destructive' : 'text-foreground'}>{formatCr(balance - due)}</dd></div></dl>

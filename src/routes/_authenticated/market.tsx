@@ -1,6 +1,6 @@
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import { fleetOverviewQuery, registrationRulesQuery } from "@/lib/fleet";
@@ -21,6 +21,7 @@ import { acquisitionBlock, acquisitionDue, canAcquireWithLicense, DEFAULT_SPOT_R
 import { registrationRule } from '@/lib/registration-rules';
 import { FREELANCER_DEFAULTS, freelancerQuery, isFreelancer } from '@/lib/freelancer';
 import { leaseTermDiscount, leaseWeeklyRate } from '@/lib/lease-terms';
+import { AircraftLineUp, AircraftProfile, hasAircraftArt, pickLineUp } from '@/components/game/AircraftProfile';
 
 const rentalCareerQuery = queryOptions({ queryKey: ["career"], queryFn: () => getCareer() });
 
@@ -96,8 +97,21 @@ function Market() {
   const fleetFull = full && (mode === 'lease' || freelancer);
   const fullText = freelancer ? 'One work aircraft at a time' : 'Fleet limit reached';
 
+  const catalogue = useMemo(() => types.filter(t=>t.active && (!freelancer || t.tier <= limits.max_tier)), [types, freelancer, limits.max_tier]);
+  // CR-105: to-scale line-up above the cards; a click brings the card into view and rings it for a moment.
+  const lineUp = useMemo(() => pickLineUp(kindFilter === "all" ? catalogue : catalogue.filter(t => (kindFilter === "freighter") === !!t.is_freighter), tierFilter)
+    .map(t => ({ id: t.id, manufacturer: t.manufacturer, model: t.model, tier: t.tier, locked: !canAcquireWithLicense(mode, t.tier, career.type_ratings) })), [catalogue, kindFilter, tierFilter, mode, career.type_ratings]);
+  const [ringed, setRinged] = useState<string | null>(null);
+  const ringTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(ringTimer.current), []);
+  const showCard = useCallback((id: string) => {
+    document.getElementById(`market-${id}`)?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+    setRinged(id);
+    window.clearTimeout(ringTimer.current);
+    ringTimer.current = window.setTimeout(() => setRinged(null), 2600);
+  }, []);
+
   if (!c) return null;
-  const catalogue = types.filter(t=>t.active && (!freelancer || t.tier <= limits.max_tier));
   const kindCounts = { all: catalogue.length, passenger: catalogue.filter(t => !t.is_freighter).length, freighter: catalogue.filter(t => t.is_freighter).length };
   const activeTypes = kindFilter === "all" ? catalogue : catalogue.filter(t => (kindFilter === "freighter") === !!t.is_freighter);
   const tierCounts = new Map<number, number>();
@@ -162,14 +176,18 @@ function Market() {
           <button key={tier} type="button" onClick={() => setTierFilter(tierFilter === tier ? null : tier)} className={`readout rounded-sm border px-3 py-1 text-xs transition-colors ${tierFilter === tier ? 'border-amber/60 bg-amber/10 text-amber' : 'border-border text-muted-foreground hover:border-amber/40 hover:text-foreground'}`}>Tier {tier} ({tierCounts.get(tier)})</button>
         ))}
       </div>
+      <AircraftLineUp types={lineUp} onSelect={showCard} />
       <div className="mt-6 grid gap-4 md:grid-cols-3">
         {visibleTypes.map((t) => {
           const leaseRate = leaseWeeklyRate(t.weekly_rate, weeks);
           const afford = canAffordLease(balance, { ...t, weekly_rate: leaseRate });
-          const reason = !canAcquireWithLicense(mode, t.tier, career.type_ratings) ? `Requires Tier ${t.tier} license` : block ?? (fleetFull ? fullText : mode === 'buy' && t.purchase_price <= 0 ? 'Not for sale' : (mode === 'lease' ? !afford : balance < acquisitionDue(mode, t, rentalMultiplier, depositRatio)) ? 'Insufficient funds' : null);
+          const locked = !canAcquireWithLicense(mode, t.tier, career.type_ratings);
+          const drawn = hasAircraftArt(t.id);
+          const reason = locked ? `Requires Tier ${t.tier} license` : block ?? (fleetFull ? fullText : mode === 'buy' && t.purchase_price <= 0 ? 'Not for sale' : (mode === 'lease' ? !afford : balance < acquisitionDue(mode, t, rentalMultiplier, depositRatio)) ? 'Insufficient funds' : null);
           return (
-            <div key={t.id} className="instrument flex flex-col p-5">
-              <div className="flex items-center justify-between">
+            <div key={t.id} id={`market-${t.id}`} className={`instrument flex flex-col p-5 transition-shadow ${ringed === t.id ? "ring-2 ring-primary" : ""}`}>
+              {drawn && <AircraftProfile typeId={t.id} name={`${t.manufacturer} ${t.model}`} locked={locked} className="-mx-5 -mt-5 rounded-t-md border-b border-border" />}
+              <div className={`flex items-center justify-between ${drawn ? "mt-4" : ""}`}>
                 <span className="flex items-center gap-2">
                   <span className="readout rounded-sm border border-amber/40 px-2 py-0.5 text-xs text-amber">T{t.tier}</span>
                   {t.unpaved_capable && t.tier >= 4 && <span className="readout rounded-sm border border-amber/60 bg-amber/10 px-2 py-0.5 text-xs font-semibold tracking-wider text-amber" title={`Gravel kit · lands on unpaved runways of at least ${Math.round(t.minimum_runway_ft * 1.1).toLocaleString()} ft · gravel wear charged per gravel take-off or landing`}>GRAVEL KIT</span>}

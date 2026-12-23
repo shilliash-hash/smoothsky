@@ -936,3 +936,11 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Hosting: public R2 bucket `smoothsky-media`, folder `onboarding`, custom domain `media.smoothsky.net`. Files are cached by name: the current cut is `-v2`, a new cut is a new `-v3` file plus `VERSION` in `src/lib/how-to-start-video.ts`.
 - [x] Frontend: `HowToStartVideo.tsx` on `/` (First flight section) and in guide chapter 01. Only the poster loads with the page, the film after Play. No Supabase reads, no Worker route, no polling.
 - [ ] PROD: upload both files and connect the domain FIRST, then push the frontend.
+
+## CR-105 — Aircraft side profiles in the market and the fleet
+- [x] Request (Maciek, 2026-12-23): own side-view drawings instead of a plain table. Outline only, SmoothSky mark on the fin, no web photos.
+- [x] `src/lib/aircraft-art.ts` draws an SVG from a short spec, `src/lib/aircraft-art-types.ts` holds one spec per `aircraft_types.id` (116 types, length and height in metres checked against the FAA Aircraft Characteristics Database and published specifications). A new type needs one more spec; a type without one shows the card without a picture.
+- [x] Market: catalogue drawing on grid paper with length and height, dimmed above the player's licence; to-scale line-up above the cards (one type per tier, or the whole chosen tier), a click scrolls to the card. Purchase window: the typed registration appears on the aircraft (buy and rent; a lease assigns it automatically).
+- [x] Dashboard fleet: strong filled outline with the registration for every leased, bought or rented aircraft.
+- [x] Frontend only: no SQL, no new queries, no polling, no image files. tsc without new errors, vitest 1241/1241, production build passes.
+- [ ] PROD: push the frontend. Possible follow-up: used market and private hangar.
