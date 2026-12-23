@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Factory, Package, PlaneTakeoff, RefreshCw, Warehouse as WarehouseIcon, Info } from "lucide-react";
+import { CalendarClock, Factory, Package, PlaneTakeoff, RefreshCw, Warehouse as WarehouseIcon, Info } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { displayTerminology } from "@/lib/display-terminology";
 import { formatCr } from "@/lib/rules";
+import { routeBetween, routePledgesQuery, type ScheduledRoute } from "@/lib/route-pledges";
 import type { FreightCategory } from "@/lib/freight-matrix";
 import {
   WAREHOUSE_KEY, categoryLabel, categoryShort, dispatchShipment, factoryFee, hasGoods, kgLabel, loadLines, orderRoom, pct, placeFactoryOrder, quoteShipment, shelfLabel, timeLeft,
@@ -158,17 +159,20 @@ function FactoryDeal({ hub, board }: { hub: WarehouseHub; board: WarehouseBoard 
 function Destinations({ hub, shipping }: { hub: WarehouseHub; shipping: boolean }) {
   const hasStock = hub.stored > 0;
   const { data: rows = [], isPending } = useQuery(warehouseDestinationsQuery(hub.icao, hasStock));
-  const sorted = rows;
+  // CR-100: same cached read as the Scheduled routes section on this page. Your own routes come first, then demand as ranked in SQL.
+  const { data: pledges } = useQuery(routePledgesQuery);
+  const routeTo = (icao: string) => (pledges?.enabled ? routeBetween(pledges.routes, hub.icao, icao) : null);
+  const sorted = [...rows].sort((a, b) => Number(!!routeTo(b.icao)) - Number(!!routeTo(a.icao)));
   const [ship, setShip] = useState<WarehouseDestination | null>(null);
   return <section className="instrument mt-4 overflow-hidden">
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3"><h3 className="font-semibold">Who needs your goods</h3><p className="text-xs text-muted-foreground">Top 20 by demand · read when opened · market cycle 12 h</p></div>
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3"><h3 className="font-semibold">Who needs your goods</h3><p className="text-xs text-muted-foreground">Your scheduled routes first, then demand · read when opened · market cycle 12 h</p></div>
     {!hasStock ? <p className="px-4 py-6 text-center text-sm text-muted-foreground">Destinations appear when goods are in stock.</p>
     : isPending ? <p className="px-4 py-6 text-center text-sm text-muted-foreground">Looking for buyers…</p>
     : sorted.length === 0 ? <p className="px-4 py-6 text-center text-sm text-muted-foreground">No airport nearby imports these goods right now.</p>
     : <div className="overflow-x-auto"><table className="w-full text-sm">
       <thead><tr className="readout text-left text-[11px] uppercase text-muted-foreground"><th className="px-4 py-2">Destination</th><th className="px-4 py-2 text-right">NM</th><th className="px-4 py-2">Needs</th><th className="px-4 py-2 text-right">Demand</th><th className="px-4 py-2">Boom</th><th className="px-4 py-2 text-right">Your rate</th><th className="px-4 py-2 text-right">Est. per kg</th>{shipping && <th className="px-4 py-2" />}</tr></thead>
       <tbody>{sorted.map(d => <tr key={d.icao} className="border-t border-border">
-        <td className="px-4 py-2"><span className="readout font-semibold">{d.icao}</span> <span className="text-muted-foreground">{d.name}</span></td>
+        <td className="px-4 py-2"><span className="readout font-semibold">{d.icao}</span> <span className="text-muted-foreground">{d.name}</span><RouteTag route={routeTo(d.icao)} /></td>
         <td className="readout px-4 py-2 text-right">{d.nm}</td>
         <td className="px-4 py-2">{d.needs.map(categoryShort).join(", ")}</td>
         <td className="readout px-4 py-2 text-right">{Math.round(d.demand_pct * 100)}%</td>
@@ -179,14 +183,21 @@ function Destinations({ hub, shipping }: { hub: WarehouseHub; shipping: boolean 
       </tr>)}</tbody>
     </table></div>}
     <p className="flex items-start gap-2 border-t border-border px-4 py-3 text-xs text-muted-foreground"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />{shipping ? "Only airports that import the category take warehouse goods." : "Shipping is not available right now."} Estimates use the belly rate and leave out freighter rates, the long-haul curve, short hops and reputation; the exact price is fixed when you dispatch.</p>
-    {shipping && <ShipDialog hub={hub} dest={ship} onClose={() => setShip(null)} />}
+    {shipping && <ShipDialog hub={hub} dest={ship} route={ship ? routeTo(ship.icao) : null} onClose={() => setShip(null)} />}
   </section>;
+}
+
+/** Marks a destination that is one of your scheduled routes, with this week's progress. */
+function RouteTag({ route }: { route: ScheduledRoute | null }) {
+  if (!route) return null;
+  const w = route.week;
+  return <span className="readout mt-1 flex w-fit items-center gap-1 rounded bg-primary/15 px-1.5 py-0.5 text-[10px] text-primary"><CalendarClock className="h-3 w-3" aria-hidden />YOUR ROUTE {route.flight_number} · {!w ? "starts Monday" : w.frozen ? "frozen this week" : `${w.pax} / ${w.target} PAX`}</span>;
 }
 
 const NO_CHOICE: Partial<Record<FreightCategory, { on: boolean; kg: string }>> = {};
 
 /** Load one aircraft: any mix of stored goods the destination imports, topped up from the airport pool (docs/sql/0203). */
-function ShipDialog({ hub, dest, onClose }: { hub: WarehouseHub; dest: WarehouseDestination | null; onClose: () => void }) {
+function ShipDialog({ hub, dest, route, onClose }: { hub: WarehouseHub; dest: WarehouseDestination | null; route: ScheduledRoute | null; onClose: () => void }) {
   const qc = useQueryClient();
   const aircraft = hub.aircraft ?? [];
   const stockOf = (c: FreightCategory) => hub.lots.filter(l => l.category === c && l.status === "STORED" && Date.parse(l.expires_at) > Date.now()).reduce((a, l) => a + l.kg_left, 0);
@@ -196,7 +207,9 @@ function ShipDialog({ hub, dest, onClose }: { hub: WarehouseHub; dest: Warehouse
   const [picked, setPicked] = useState(NO_CHOICE);
   const [fill, setFill] = useState(true);
   const [pax, setPax] = useState("");
-  const [num, setNum] = useState("");
+  /** null = not edited: the number of your scheduled route, if this is one. */
+  const [numEdit, setNum] = useState<string | null>(null);
+  const num = numEdit ?? route?.flight_number ?? "";
   const [quote, setQuote] = useState<ShipmentQuote | null>(null);
   const [busy, setBusy] = useState(false);
   const ac = aircraft.find(a => a.id === acId) ?? aircraft[0];
@@ -211,7 +224,7 @@ function ShipDialog({ hub, dest, onClose }: { hub: WarehouseHub; dest: Warehouse
   const input = (marketKg: number | null) => ({ aircraft: ac!.id, destination: dest!.icao, lines: load.lines, marketKg, passengers: p, flightNumber: num });
   const reset = () => { setQuote(null); };
   const pick = (c: FreightCategory, v: Partial<{ on: boolean; kg: string }>) => { setPicked(s => ({ ...s, [c]: { ...choice(c), ...v } })); reset(); };
-  const close = () => { if (!busy) { onClose(); setQuote(null); setPicked(NO_CHOICE); setFill(true); setPax(""); setNum(""); } };
+  const close = () => { if (!busy) { onClose(); setQuote(null); setPicked(NO_CHOICE); setFill(true); setPax(""); setNum(null); } };
   const getQuote = async () => {
     if (!valid) return;
     setBusy(true);
@@ -226,7 +239,7 @@ function ShipDialog({ hub, dest, onClose }: { hub: WarehouseHub; dest: Warehouse
       await qc.invalidateQueries({ refetchType: "none" });
       await qc.invalidateQueries({ queryKey: WAREHOUSE_KEY });
       toast.success(`${ac!.registration} dispatched to ${dest!.icao} with ${kgLabel(load.total)} from the warehouse${market > 0 ? ` and up to ${kgLabel(market)} from the airport` : ""}`);
-      setBusy(false); onClose(); setQuote(null); setPicked(NO_CHOICE); setFill(true); setPax(""); setNum("");
+      setBusy(false); onClose(); setQuote(null); setPicked(NO_CHOICE); setFill(true); setPax(""); setNum(null);
     } catch (e) { toast.error(e instanceof Error ? displayTerminology(e.message) : "Something went wrong"); setBusy(false); }
   };
   const w = quote?.warehouse;
@@ -258,6 +271,10 @@ function ShipDialog({ hub, dest, onClose }: { hub: WarehouseHub; dest: Warehouse
           {!ac?.is_freighter && <label className="text-xs text-muted-foreground">Passengers (blank = as many as possible)<Input className="readout mt-1" inputMode="numeric" value={pax} onChange={e => { setPax(e.target.value.replace(/\D/g, "")); reset(); }} /></label>}
           <label className="text-xs text-muted-foreground">Flight number (optional)<Input className="readout mt-1" maxLength={8} value={num} placeholder="SSK101" onChange={e => setNum(e.target.value.toUpperCase().trim())} /></label>
         </div>
+        {route && <p className="flex items-start gap-2 text-xs text-muted-foreground"><CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />{!route.week ? `Your scheduled route ${route.flight_number} starts next Monday, so this flight does not count yet.`
+          : route.week.frozen ? `Your scheduled route ${route.flight_number} is frozen this week, so this flight does not count.`
+          : ac?.is_freighter || p === 0 ? `Your scheduled route ${route.flight_number} counts passengers, so a flight without them does not count.`
+          : `Counts towards your scheduled route ${route.flight_number}: ${route.week.pax} of ${route.week.target} PAX this week.`}</p>}
         {quote && (quote.error ? <p role="alert" className="text-sm text-destructive">{displayTerminology(quote.error)}</p>
           : <dl className="readout grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 rounded bg-panel p-3 text-sm">
             {w?.lines.map(l => <Fragment key={l.category}><dt className="text-muted-foreground">{categoryShort(l.category)} · {kgFmt(l.kg)} kg · +{pct(l.bonus_pct)} {l.live_pct > l.locked_pct ? "live" : "locked"}</dt><dd className="text-right">{formatCr(l.revenue)}</dd></Fragment>)}

@@ -121,6 +121,10 @@ export async function updateRoutePledge(id: string, action: RouteAction, target?
   return data as unknown as { ok: boolean; ended?: boolean };
 }
 
+/** Your scheduled route between two airports, in either direction (the pair is unique per airline). */
+export const routeBetween = (routes: ScheduledRoute[] | undefined, a: string, b: string) =>
+  routes?.find(r => (r.hub_icao === a && r.other_icao === b) || (r.hub_icao === b && r.other_icao === a)) ?? null;
+
 /** Mirrors rp_stake(): 0.5 + 0.1 × min(streak, 5). */
 export const routeStake = (rules: Pick<RoutePledgeRules, "rep_base" | "rep_step" | "rep_streak_cap">, streak: number) =>
   Math.round((rules.rep_base + rules.rep_step * Math.min(Math.max(streak, 0), rules.rep_streak_cap)) * 100) / 100;
