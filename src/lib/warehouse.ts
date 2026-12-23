@@ -222,6 +222,42 @@ export function timeLeft(iso: string, now: number) {
   return d > 0 ? `in ${d} d ${h % 24} h` : `in ${h} h`;
 }
 
+export type StockRow = { key: string; category: FreightCategory; locked_pct: number; kg: number; reserved: number; lots: number; firstKg: number; firstAt: string; lastAt: string };
+/**
+ * In stock, one row per kind of goods. View only: lots stay separate in the database, each with its own shelf life, and the oldest ships first.
+ * Goods with a different locked bonus get their own row, so the bonus shown is always exact.
+ */
+export function stockRows(lots: WarehouseLot[], now: number): StockRow[] {
+  const rows = new Map<string, StockRow>();
+  const live = lots.filter(l => l.status === "STORED" && Date.parse(l.expires_at) > now && l.kg_left + l.kg_reserved > 0)
+    .sort((a, b) => Date.parse(a.expires_at) - Date.parse(b.expires_at));
+  for (const l of live) {
+    const key = `${l.category}:${l.locked_pct}`;
+    const r = rows.get(key) ?? { key, category: l.category, locked_pct: l.locked_pct, kg: 0, reserved: 0, lots: 0, firstKg: 0, firstAt: l.expires_at, lastAt: l.expires_at };
+    r.reserved += l.kg_reserved;
+    if (l.kg_left > 0) {
+      if (r.lots === 0) { r.firstAt = l.expires_at; r.firstKg = l.kg_left; }
+      r.kg += l.kg_left; r.lots += 1; r.lastAt = l.expires_at;
+    }
+    rows.set(key, r);
+  }
+  return [...rows.values()];
+}
+
+export type ArrivingRow = { category: FreightCategory; kg: number; left: number; nextAt: string };
+/** Running factory orders, one row per kind of goods. */
+export function arrivingRows(orders: WarehouseOrder[]): ArrivingRow[] {
+  const rows = new Map<FreightCategory, ArrivingRow>();
+  for (const o of orders) {
+    if (o.status !== "ACTIVE") continue;
+    const r = rows.get(o.category) ?? { category: o.category, kg: 0, left: 0, nextAt: o.next_at };
+    r.kg += o.kg_ordered - o.kg_delivered; r.left += o.tranches - o.tranches_done;
+    if (Date.parse(o.next_at) < Date.parse(r.nextAt)) r.nextAt = o.next_at;
+    rows.set(o.category, r);
+  }
+  return [...rows.values()];
+}
+
 export type LoadChoice = { category: FreightCategory; stock: number; on: boolean; kg: string };
 /**
  * Goods chosen in the Ship window → lines for the server. An empty kg field means "as much as fits": the rest of the hold, in the order

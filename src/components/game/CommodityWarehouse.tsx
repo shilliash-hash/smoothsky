@@ -12,7 +12,7 @@ import { formatCr } from "@/lib/rules";
 import { routeBetween, routePledgesQuery, type ScheduledRoute } from "@/lib/route-pledges";
 import type { FreightCategory } from "@/lib/freight-matrix";
 import {
-  WAREHOUSE_KEY, categoryLabel, categoryShort, dispatchShipment, factoryFee, hasGoods, kgLabel, loadLines, orderRoom, pct, placeFactoryOrder, quoteShipment, shelfLabel, timeLeft,
+  WAREHOUSE_KEY, arrivingRows, categoryLabel, categoryShort, dispatchShipment, factoryFee, hasGoods, kgLabel, loadLines, orderRoom, pct, placeFactoryOrder, quoteShipment, shelfLabel, stockRows, timeLeft,
   warehouseDestinationsQuery, warehouseQuery, type ShipmentQuote, type WarehouseBoard, type WarehouseDestination, type WarehouseHub,
 } from "@/lib/warehouse";
 
@@ -73,27 +73,26 @@ function WarehouseDialog({ hub, board, onClose }: { hub: WarehouseHub | null; bo
 
 function StockTable({ hub }: { hub: WarehouseHub }) {
   const now = Date.now();
-  const lots = hub.lots.filter(l => l.status === "STORED" && Date.parse(l.expires_at) > now && l.kg_left + l.kg_reserved > 0);
+  const stock = stockRows(hub.lots, now);
   const gone = hub.lots.filter(l => l.status === "EXPIRED" || Date.parse(l.expires_at) <= now).filter(l => l.kg_expired > 0 || l.kg_left > 0);
-  const arriving = hub.orders.filter(o => o.status === "ACTIVE");
-  const firstId = lots[0]?.id;
+  const arriving = arrivingRows(hub.orders);
   return <section className="instrument mt-4 overflow-hidden">
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3"><h3 className="font-semibold">In stock</h3><p className="text-xs text-muted-foreground">Oldest lot ships first. Expired lots are lost.</p></div>
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3"><h3 className="font-semibold">In stock</h3><p className="text-xs text-muted-foreground">Deliveries of the same goods are added up. The oldest ships first; expired goods are lost.</p></div>
     <div className="overflow-x-auto"><table className="w-full text-sm">
       <thead><tr className="readout text-left text-[11px] uppercase text-muted-foreground"><th className="px-4 py-2">Category</th><th className="px-4 py-2 text-right">kg</th><th className="px-4 py-2 text-right">Locked bonus</th><th className="px-4 py-2">Expires</th></tr></thead>
       <tbody>
-        {lots.length === 0 && <tr><td colSpan={4} className="px-4 py-6 text-center text-muted-foreground">The warehouse is empty.</td></tr>}
-        {lots.map(l => <tr key={l.id} className="border-t border-border">
-          <td className="px-4 py-2">{categoryLabel(l.category)}</td>
-          <td className="readout px-4 py-2 text-right">{kgFmt(l.kg_left)}{l.kg_reserved > 0 && <span className="text-muted-foreground"> + {kgFmt(l.kg_reserved)} on board</span>}</td>
-          <td className="readout px-4 py-2 text-right text-primary">+{pct(l.locked_pct)}</td>
-          <td className="px-4 py-2"><span className={Date.parse(l.expires_at) - now < 24 * 3_600_000 ? "text-amber" : ""}>{timeLeft(l.expires_at, now)}</span>{l.id === firstId && lots.length > 1 && <span className="readout ml-2 rounded bg-amber/15 px-1.5 py-0.5 text-[10px] text-amber">SHIPS FIRST</span>}</td>
+        {stock.length === 0 && <tr><td colSpan={4} className="px-4 py-6 text-center text-muted-foreground">The warehouse is empty.</td></tr>}
+        {stock.map(r => <tr key={r.key} className="border-t border-border">
+          <td className="px-4 py-2">{categoryLabel(r.category)}</td>
+          <td className="readout px-4 py-2 text-right">{kgFmt(r.kg)}{r.reserved > 0 && <span className="text-muted-foreground"> + {kgFmt(r.reserved)} on board</span>}</td>
+          <td className="readout px-4 py-2 text-right text-primary">+{pct(r.locked_pct)}</td>
+          <td className="px-4 py-2"><span className={Date.parse(r.firstAt) - now < 24 * 3_600_000 ? "text-amber" : ""}>{r.lots > 1 ? `first ${kgFmt(r.firstKg)} kg ` : ""}{timeLeft(r.firstAt, now)}</span>{r.lots > 1 && <span className="block text-xs text-muted-foreground">{r.lots} deliveries, last {timeLeft(r.lastAt, now)}</span>}</td>
         </tr>)}
-        {arriving.map(o => <tr key={o.id} className="border-t border-border text-muted-foreground">
-          <td className="px-4 py-2">{categoryLabel(o.category)}</td>
-          <td className="readout px-4 py-2 text-right">{kgFmt(o.kg_ordered - o.kg_delivered)}</td>
+        {arriving.map(r => <tr key={r.category} className="border-t border-border text-muted-foreground">
+          <td className="px-4 py-2">{categoryLabel(r.category)}</td>
+          <td className="readout px-4 py-2 text-right">{kgFmt(r.kg)}</td>
           <td className="px-4 py-2 text-right">arriving</td>
-          <td className="px-4 py-2">{o.tranches_done} of {o.tranches} tranches · next {timeLeft(o.next_at, now).replace("expired", "at the next update")}</td>
+          <td className="px-4 py-2">{r.left} {r.left === 1 ? "delivery" : "deliveries"} left · next {timeLeft(r.nextAt, now).replace("expired", "at the next update")}</td>
         </tr>)}
         {(hub.shipments ?? []).filter(x => x.status === "IN_FLIGHT").map(x => <tr key={x.id} className="border-t border-border text-muted-foreground">
           <td className="px-4 py-2">{x.lines?.length ? x.lines.map(l => categoryShort(l.category)).join(", ") : categoryLabel(x.category)}</td><td className="readout px-4 py-2 text-right">{kgFmt(x.kg)}</td><td className="px-4 py-2 text-right">on board</td><td className="px-4 py-2">flying to {x.destination}</td>
