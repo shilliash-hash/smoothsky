@@ -187,7 +187,10 @@ function StakesAndHangar({ role, companyOffer }: { role: string | null; companyO
   const { data: ops, refetch } = useQuery({ queryKey: ["pilot-ops"], queryFn: () => loadOps(), staleTime: 5 * 60_000, refetchInterval: false });
   const { data: hangar } = useQuery(privateHangarQuery); // CR-99
   const ownerHangar = hangar?.enabled && hangar.owner ? hangar : null;
-  const { data: market = [], refetch: refetchMarket } = useQuery({ queryKey: ["stake-market"], queryFn: () => loadMarket(), staleTime: 5 * 60_000, refetchInterval: false });
+  const { data: economy } = useQuery(economyQuery);
+  // 0201: stake trading switch; holders still see and sell what they already own.
+  const stakesOn = !!economy && economy["stake_trading_enabled"] !== false;
+  const { data: market = [], refetch: refetchMarket } = useQuery({ queryKey: ["stake-market"], queryFn: () => loadMarket(), enabled: stakesOn, staleTime: 5 * 60_000, refetchInterval: false });
   const [pct, setPct] = useState<Record<string, number>>({});
   const [offer, setOffer] = useState(companyOffer ?? 0);
   const [plane, setPlane] = useState({ type: "", registration: "" });
@@ -198,9 +201,9 @@ function StakesAndHangar({ role, companyOffer }: { role: string | null; companyO
   };
   const balance = Number(ops?.balance ?? 0);
   return <div className="mt-6 grid gap-6 lg:grid-cols-2">
-    <div className="instrument p-5">
+    {(stakesOn || (ops?.stakes.length ?? 0) > 0) && <div className="instrument p-5">
       <p className="flex items-center gap-2 text-xs uppercase text-muted-foreground"><PieChart className="h-4 w-4" /> Airline stakes</p>
-      {role === "ENTREPRENEUR" && companyOffer !== null && <div className="mt-3">
+      {stakesOn && role === "ENTREPRENEUR" && companyOffer !== null && <div className="mt-3">
         <Label htmlFor="so">Stake offered to pilots (0–30% of your airline)</Label>
         <div className="mt-2 flex gap-2"><Input id="so" type="number" min={0} max={30} step={1} value={offer} onChange={e => setOffer(Number(e.target.value))} />
           <Button onClick={() => run(() => stake({ data: { action: "offer", pct: offer } }), "Stake offer saved")}>Save</Button></div>
@@ -215,6 +218,7 @@ function StakesAndHangar({ role, companyOffer }: { role: string | null; companyO
             onClick={() => confirm(`Sell back for about ${formatCr(Number(s.current_value))}?`) && run(() => stake({ data: { action: "sell", stakeId: s.id } }), "Stake sold")}>{locked ? <><Lock className="h-3 w-3" /> Locked</> : "Sell"}</Button>
         </li>; })}</ul>
       </>}
+      {stakesOn && <>
       <p className="mt-4 text-xs uppercase text-muted-foreground">Stakes on offer</p>
       {ownerHangar && <p className="mt-2 text-xs text-muted-foreground">Airline owners cannot buy stakes: the private account pays only for a private aircraft.</p>}
       {market.length === 0 && <p className="mt-2 text-sm text-muted-foreground">No airline is offering stakes right now.</p>}
@@ -225,7 +229,8 @@ function StakesAndHangar({ role, companyOffer }: { role: string | null; companyO
           <Button size="sm" disabled={want <= 0 || want > avail || price > balance} onClick={() => run(() => stake({ data: { action: "buy", companyId: m.company_id, pct: want } }), `Bought ${want}% of ${m.name}`)}>{formatCr(price)}</Button></div>}
       </li>; })}</ul>
       <p className="mt-2 text-xs text-muted-foreground">Bought stakes cannot be sold back for 7 days.</p>
-    </div>
+      </>}
+    </div>}
     <div className="instrument p-5">
       <p className="flex items-center gap-2 text-xs uppercase text-muted-foreground"><Warehouse className="h-4 w-4" /> Personal hangar</p>
       {ownerHangar ? <OwnerPrivateHangar hangar={ownerHangar} ops={ops} />
