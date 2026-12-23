@@ -54,19 +54,21 @@ export type WarehouseHub = {
   /** Your aircraft parked here and available. */
   aircraft?: WarehouseAircraft[];
 };
-export type WarehouseShipment = { id: string; category: FreightCategory; kg: number; destination: string; status: "PENDING" | "IN_FLIGHT" | "DELIVERED" | "RETURNED" | "LOST"; flight_id: string | null; created_at: string };
+export type WarehouseShipment = { id: string; category: FreightCategory; kg: number; lines?: LoadLine[] | null; market_kg?: number; destination: string; status: "PENDING" | "IN_FLIGHT" | "DELIVERED" | "RETURNED" | "LOST"; flight_id: string | null; created_at: string };
 export type WarehouseAircraft = { id: string; registration: string; model: string; is_freighter: boolean; cargo_kg: number; pax: number };
 export type ShipmentQuote = {
   error: string | null;
   passengers?: number;
   cargo_kg?: number;
+  cargo_capacity_kg?: number;
   revenue?: number;
   cargo_revenue?: number;
   net?: number;
   distance_nm?: number;
   minutes?: number;
   available_payload_kg?: number;
-  warehouse?: { category: FreightCategory; kg: number; locked_pct: number; live_pct: number; bonus_pct: number; unit_revenue: number; boom_credit_kg: number };
+  warehouse?: { category: FreightCategory; kg: number; locked_pct: number; live_pct: number; bonus_pct: number; unit_revenue: number; boom_credit_kg: number;
+    revenue: number; market_kg: number; market_revenue: number; lines: { category: FreightCategory; kg: number; locked_pct: number; live_pct: number; bonus_pct: number; revenue: number }[] };
 };
 export type WarehouseRules = {
   min_level: number;
@@ -89,6 +91,8 @@ export type WarehouseBoard = {
   eligible: boolean;
   /** false until part B (shipping from the warehouse) is on the server. */
   shipping?: boolean;
+  /** docs/sql/0203: several goods and a market top-up in one flight. */
+  mixed?: boolean;
   hubs: WarehouseHub[];
   categories?: Record<FreightCategory, { shelf_h: number; multiplier: number }>;
   rules?: WarehouseRules;
@@ -165,12 +169,14 @@ export async function installWarehouse(base: string) {
   return data as unknown as { fob_id: string; airport: string; cost: number; weekly_upkeep: number; capacity_kg: number; balance_after: number };
 }
 
-export type ShipmentInput = { aircraft: string; destination: string; category: FreightCategory; kg: number; passengers: number | null; flightNumber: string };
+export type LoadLine = { category: FreightCategory; kg: number };
+/** marketKg: kg from the airport pool on top of the goods; null (quote only) = as much as fits. */
+export type ShipmentInput = { aircraft: string; destination: string; lines: LoadLine[]; marketKg: number | null; passengers: number | null; flightNumber: string };
 
-/** Exact price of a warehouse load (same SQL pricing as the dispatch, nothing is written). */
+/** Exact price of a warehouse load with an optional top-up from the airport pool (same SQL pricing as the dispatch, nothing is written). */
 export async function quoteShipment(i: ShipmentInput) {
-  const { data, error } = await supabase.rpc("warehouse_shipment_quote" as never, {
-    p_aircraft: i.aircraft, p_destination: i.destination, p_category: i.category, p_kg: i.kg, p_target_fuel_gal: null, p_passengers: i.passengers,
+  const { data, error } = await supabase.rpc("warehouse_load_quote" as never, {
+    p_aircraft: i.aircraft, p_destination: i.destination, p_lines: i.lines, p_market_kg: i.marketKg, p_target_fuel_gal: null, p_passengers: i.passengers,
   } as never);
   if (error) throw new Error(error.message);
   return data as unknown as ShipmentQuote;
@@ -180,8 +186,8 @@ export async function quoteShipment(i: ShipmentInput) {
 export async function dispatchShipment(i: ShipmentInput) {
   const sync = await supabase.rpc("process_due_obligations" as never);
   if (sync.error) throw new Error(sync.error.message);
-  const { data, error } = await supabase.rpc("dispatch_warehouse_shipment" as never, {
-    p_aircraft: i.aircraft, p_destination: i.destination, p_flight_number: i.flightNumber, p_category: i.category, p_kg: i.kg,
+  const { data, error } = await supabase.rpc("dispatch_warehouse_load" as never, {
+    p_aircraft: i.aircraft, p_destination: i.destination, p_flight_number: i.flightNumber, p_lines: i.lines, p_market_kg: i.marketKg ?? 0,
     p_target_fuel_gal: null, p_passengers: i.passengers,
   } as never);
   if (error) throw new Error(error.message);
@@ -214,6 +220,27 @@ export function timeLeft(iso: string, now: number) {
   if (h < 1) return `in ${Math.max(1, Math.floor(ms / 60_000))} min`;
   const d = Math.floor(h / 24);
   return d > 0 ? `in ${d} d ${h % 24} h` : `in ${h} h`;
+}
+
+export type LoadChoice = { category: FreightCategory; stock: number; on: boolean; kg: string };
+/**
+ * Goods chosen in the Ship window → lines for the server. An empty kg field means "as much as fits": the rest of the hold, in the order
+ * shown, after every amount typed by hand.
+ */
+export function loadLines(choices: LoadChoice[], holdKg: number) {
+  const on = choices.filter(c => c.on && c.stock > 0);
+  let free = Math.max(0, Math.floor(holdKg) - on.reduce((a, c) => a + (c.kg === "" ? 0 : Number(c.kg)), 0));
+  const lines: LoadLine[] = [];
+  let error: string | null = null;
+  for (const c of on) {
+    const kg = c.kg === "" ? Math.min(c.stock, free) : Number(c.kg);
+    if (c.kg === "") free -= kg;
+    else if (kg > c.stock) error ??= `Only ${kgLabel(c.stock)} of ${categoryLabel(c.category)} is in the warehouse.`;
+    if (kg > 0) lines.push({ category: c.category, kg });
+  }
+  const total = lines.reduce((a, l) => a + l.kg, 0);
+  if (total > holdKg) error ??= `The hold takes at most ${kgLabel(holdKg)}.`;
+  return { lines, total, error };
 }
 
 export const pct = (v: number) => `${Math.round(v * 1000) / 10}%`;

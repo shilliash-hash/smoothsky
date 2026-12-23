@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Factory, Package, PlaneTakeoff, RefreshCw, Warehouse as WarehouseIcon, Info } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -10,7 +11,7 @@ import { displayTerminology } from "@/lib/display-terminology";
 import { formatCr } from "@/lib/rules";
 import type { FreightCategory } from "@/lib/freight-matrix";
 import {
-  WAREHOUSE_KEY, categoryLabel, categoryShort, dispatchShipment, factoryFee, hasGoods, orderRoom, pct, placeFactoryOrder, quoteShipment, shelfLabel, timeLeft,
+  WAREHOUSE_KEY, categoryLabel, categoryShort, dispatchShipment, factoryFee, hasGoods, kgLabel, loadLines, orderRoom, pct, placeFactoryOrder, quoteShipment, shelfLabel, timeLeft,
   warehouseDestinationsQuery, warehouseQuery, type ShipmentQuote, type WarehouseBoard, type WarehouseDestination, type WarehouseHub,
 } from "@/lib/warehouse";
 
@@ -63,7 +64,7 @@ function WarehouseDialog({ hub, board, onClose }: { hub: WarehouseHub | null; bo
         </div>
         <StockTable hub={hub} />
         <FactoryDeal hub={hub} board={board} />
-        <Destinations hub={hub} shipping={!!board.shipping} />
+        <Destinations hub={hub} shipping={!!board.shipping && !!board.mixed} />
       </>}
     </DialogContent>
   </Dialog>;
@@ -94,7 +95,7 @@ function StockTable({ hub }: { hub: WarehouseHub }) {
           <td className="px-4 py-2">{o.tranches_done} of {o.tranches} tranches · next {timeLeft(o.next_at, now).replace("expired", "at the next update")}</td>
         </tr>)}
         {(hub.shipments ?? []).filter(x => x.status === "IN_FLIGHT").map(x => <tr key={x.id} className="border-t border-border text-muted-foreground">
-          <td className="px-4 py-2">{categoryLabel(x.category)}</td><td className="readout px-4 py-2 text-right">{kgFmt(x.kg)}</td><td className="px-4 py-2 text-right">on board</td><td className="px-4 py-2">flying to {x.destination}</td>
+          <td className="px-4 py-2">{x.lines?.length ? x.lines.map(l => categoryShort(l.category)).join(", ") : categoryLabel(x.category)}</td><td className="readout px-4 py-2 text-right">{kgFmt(x.kg)}</td><td className="px-4 py-2 text-right">on board</td><td className="px-4 py-2">flying to {x.destination}</td>
         </tr>)}
         {gone.slice(0, 5).map(l => <tr key={l.id} className="border-t border-border text-muted-foreground line-through decoration-destructive/60">
           <td className="px-4 py-2">{categoryLabel(l.category)}</td><td className="readout px-4 py-2 text-right">{kgFmt(l.kg_expired || l.kg_left)}</td><td className="px-4 py-2 text-right">—</td><td className="px-4 py-2 text-destructive no-underline">expired</td>
@@ -177,72 +178,92 @@ function Destinations({ hub, shipping }: { hub: WarehouseHub; shipping: boolean 
         {shipping && <td className="px-4 py-2 text-right"><Button size="sm" variant="outline" onClick={() => setShip(d)}><PlaneTakeoff className="h-3.5 w-3.5" />Ship</Button></td>}
       </tr>)}</tbody>
     </table></div>}
-    <p className="flex items-start gap-2 border-t border-border px-4 py-3 text-xs text-muted-foreground"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />{shipping ? "Only airports that import the category take warehouse goods." : "Shipping is not available right now."} Estimates leave out the long-haul curve, short hops and reputation; the exact price is fixed when you dispatch.</p>
+    <p className="flex items-start gap-2 border-t border-border px-4 py-3 text-xs text-muted-foreground"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />{shipping ? "Only airports that import the category take warehouse goods." : "Shipping is not available right now."} Estimates use the belly rate and leave out freighter rates, the long-haul curve, short hops and reputation; the exact price is fixed when you dispatch.</p>
     {shipping && <ShipDialog hub={hub} dest={ship} onClose={() => setShip(null)} />}
   </section>;
 }
 
+const NO_CHOICE: Partial<Record<FreightCategory, { on: boolean; kg: string }>> = {};
+
+/** Load one aircraft: any mix of stored goods the destination imports, topped up from the airport pool (docs/sql/0203). */
 function ShipDialog({ hub, dest, onClose }: { hub: WarehouseHub; dest: WarehouseDestination | null; onClose: () => void }) {
   const qc = useQueryClient();
   const aircraft = hub.aircraft ?? [];
   const stockOf = (c: FreightCategory) => hub.lots.filter(l => l.category === c && l.status === "STORED" && Date.parse(l.expires_at) > Date.now()).reduce((a, l) => a + l.kg_left, 0);
-  const cats = (dest?.needs ?? []).filter(c => stockOf(c) > 0);
+  const stored = [...new Set(hub.lots.map(l => l.category))].map(c => ({ category: c, stock: stockOf(c), wanted: !!dest?.needs.includes(c) })).filter(c => c.stock > 0)
+    .sort((a, b) => Number(b.wanted) - Number(a.wanted));
   const [acId, setAcId] = useState("");
-  const [catSel, setCatSel] = useState("");
-  const [kg, setKg] = useState("");
+  const [picked, setPicked] = useState(NO_CHOICE);
+  const [fill, setFill] = useState(true);
   const [pax, setPax] = useState("");
   const [num, setNum] = useState("");
   const [quote, setQuote] = useState<ShipmentQuote | null>(null);
   const [busy, setBusy] = useState(false);
   const ac = aircraft.find(a => a.id === acId) ?? aircraft[0];
-  const cat = (cats.includes(catSel as FreightCategory) ? catSel : cats[0]) as FreightCategory | undefined;
-  const maxKg = cat && ac ? Math.min(stockOf(cat), ac.cargo_kg) : 0;
-  const n = Number(kg || maxKg);
+  const wanted = stored.filter(c => c.wanted);
+  // With one matching kind of goods there is nothing to choose, so it starts selected.
+  const choice = (c: FreightCategory) => picked[c] ?? { on: wanted.length === 1, kg: "" };
+  const load = loadLines(wanted.map(c => ({ ...c, ...choice(c.category) })), ac?.cargo_kg ?? 0);
+  const allOn = wanted.length > 0 && wanted.every(c => choice(c.category).on);
   const p = ac?.is_freighter ? null : pax === "" ? null : Number(pax);
   const numOk = num === "" || /^[A-Z][A-Z0-9]{2,7}$/.test(num);
-  const valid = !!ac && !!cat && !!dest && Number.isInteger(n) && n >= 1 && n <= maxKg && numOk && (p === null || (Number.isInteger(p) && p >= 0 && p <= ac.pax));
-  const input = () => ({ aircraft: ac!.id, destination: dest!.icao, category: cat!, kg: n, passengers: p, flightNumber: num });
+  const valid = !!ac && !!dest && load.lines.length > 0 && !load.error && numOk && (p === null || (Number.isInteger(p) && p >= 0 && p <= ac.pax));
+  const input = (marketKg: number | null) => ({ aircraft: ac!.id, destination: dest!.icao, lines: load.lines, marketKg, passengers: p, flightNumber: num });
   const reset = () => { setQuote(null); };
-  const close = () => { if (!busy) { onClose(); setQuote(null); setKg(""); setPax(""); setNum(""); } };
+  const pick = (c: FreightCategory, v: Partial<{ on: boolean; kg: string }>) => { setPicked(s => ({ ...s, [c]: { ...choice(c), ...v } })); reset(); };
+  const close = () => { if (!busy) { onClose(); setQuote(null); setPicked(NO_CHOICE); setFill(true); setPax(""); setNum(""); } };
   const getQuote = async () => {
     if (!valid) return;
     setBusy(true);
-    try { setQuote(await quoteShipment(input())); } catch (e) { toast.error(e instanceof Error ? displayTerminology(e.message) : "Something went wrong"); } finally { setBusy(false); }
+    try { setQuote(await quoteShipment(input(fill ? null : 0))); } catch (e) { toast.error(e instanceof Error ? displayTerminology(e.message) : "Something went wrong"); } finally { setBusy(false); }
   };
   const send = async () => {
-    if (!valid) return;
+    if (!valid || !quote) return;
     setBusy(true);
     try {
-      await dispatchShipment(input());
+      const market = quote.warehouse?.market_kg ?? 0;
+      await dispatchShipment(input(market));
       await qc.invalidateQueries({ refetchType: "none" });
       await qc.invalidateQueries({ queryKey: WAREHOUSE_KEY });
-      toast.success(`${ac!.registration} dispatched to ${dest!.icao} with ${kgFmt(n)} kg of ${categoryShort(cat!)}`);
-      setBusy(false); close();
+      toast.success(`${ac!.registration} dispatched to ${dest!.icao} with ${kgLabel(load.total)} from the warehouse${market > 0 ? ` and up to ${kgLabel(market)} from the airport` : ""}`);
+      setBusy(false); onClose(); setQuote(null); setPicked(NO_CHOICE); setFill(true); setPax(""); setNum("");
     } catch (e) { toast.error(e instanceof Error ? displayTerminology(e.message) : "Something went wrong"); setBusy(false); }
   };
+  const w = quote?.warehouse;
   return <Dialog open={!!dest} onOpenChange={o => { if (!o) close(); }}>
-    <DialogContent className="max-w-xl">
+    <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
       <DialogTitle>Ship from {hub.icao} to {dest?.icao}</DialogTitle>
-      <DialogDescription>Goods leave the warehouse oldest lot first. The price is fixed at dispatch: your locked bonus or the live market rate, whichever is higher. A cancelled flight brings the goods back; a landing anywhere else uses them up.</DialogDescription>
+      <DialogDescription>Goods leave the warehouse oldest lot first. Every kind of goods is priced on its own at dispatch: its locked bonus or the live market rate, whichever is higher. A cancelled flight brings the goods back; a landing anywhere else uses them up.</DialogDescription>
       {aircraft.length === 0 ? <p className="text-sm text-muted-foreground">None of your aircraft is available at {hub.icao}. Bring one here first.</p>
-      : cats.length === 0 ? <p className="text-sm text-muted-foreground">Nothing in stock that {dest?.icao} imports.</p>
+      : wanted.length === 0 ? <p className="text-sm text-muted-foreground">Nothing in stock that {dest?.icao} imports.</p>
       : <div className="space-y-3">
+        <label className="block text-xs text-muted-foreground">Aircraft
+          <Select value={ac?.id} onValueChange={v => { setAcId(v); reset(); }}><SelectTrigger aria-label="Aircraft" className="mt-1"><SelectValue /></SelectTrigger>
+            <SelectContent>{aircraft.map(a => <SelectItem key={a.id} value={a.id}>{a.registration} · {a.model} · {kgFmt(a.cargo_kg)} kg{a.is_freighter ? " · freighter" : ""}</SelectItem>)}</SelectContent></Select></label>
+        <fieldset className="rounded border border-border">
+          <legend className="ml-3 px-1 text-xs text-muted-foreground">Goods from your warehouse</legend>
+          {wanted.length > 1 && <label className="flex cursor-pointer items-center gap-2 px-3 pb-2 text-sm"><Checkbox checked={allOn} onCheckedChange={v => { setPicked(Object.fromEntries(wanted.map(c => [c.category, { ...choice(c.category), on: v === true }]))); reset(); }} />Select all</label>}
+          {stored.map(c => { const ch = choice(c.category); const line = load.lines.find(l => l.category === c.category);
+            return <div key={c.category} className={`flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-sm ${c.wanted ? "" : "text-muted-foreground"}`}>
+              <label className={`flex items-center gap-2 ${c.wanted ? "cursor-pointer" : ""}`}><Checkbox checked={c.wanted && ch.on} disabled={!c.wanted} onCheckedChange={v => pick(c.category, { on: v === true })} />
+                <span>{categoryLabel(c.category)} <span className="readout text-xs text-muted-foreground">{kgFmt(c.stock)} kg in stock</span></span></label>
+              {!c.wanted ? <span className="text-xs">{dest?.icao} does not import this</span>
+                : ch.on && <span className="flex items-center gap-2"><Input aria-label={`${categoryLabel(c.category)}, kg`} className="readout h-8 w-28 text-right" inputMode="numeric" value={ch.kg} placeholder={String(line?.kg ?? 0)} onChange={e => pick(c.category, { kg: e.target.value.replace(/\D/g, "").slice(0, 7) })} />kg</span>}
+            </div>; })}
+          <label className="flex cursor-pointer items-start gap-2 border-t border-border px-3 py-2 text-sm"><Checkbox className="mt-0.5" checked={fill} onCheckedChange={v => { setFill(v === true); reset(); }} />
+            <span>Fill the rest with market cargo<span className="block text-xs text-muted-foreground">Taken from the {hub.icao} {ac?.is_freighter ? "freighter terminal" : "cargo pool"} at the normal market rate, up to the hold and weight limits.</span></span></label>
+        </fieldset>
+        {load.error && <p role="alert" className="text-sm text-amber">{load.error}</p>}
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="text-xs text-muted-foreground">Aircraft
-            <Select value={ac?.id} onValueChange={v => { setAcId(v); reset(); }}><SelectTrigger aria-label="Aircraft" className="mt-1"><SelectValue /></SelectTrigger>
-              <SelectContent>{aircraft.map(a => <SelectItem key={a.id} value={a.id}>{a.registration} · {a.model} · {kgFmt(a.cargo_kg)} kg{a.is_freighter ? " · freighter" : ""}</SelectItem>)}</SelectContent></Select></label>
-          <label className="text-xs text-muted-foreground">Goods
-            <Select value={cat} onValueChange={v => { setCatSel(v); reset(); }}><SelectTrigger aria-label="Goods" className="mt-1"><SelectValue /></SelectTrigger>
-              <SelectContent>{cats.map(c => <SelectItem key={c} value={c}>{categoryLabel(c)} · {kgFmt(stockOf(c))} kg</SelectItem>)}</SelectContent></Select></label>
-          <label className="text-xs text-muted-foreground">Load (kg, max {kgFmt(maxKg)})<Input className="readout mt-1" inputMode="numeric" value={kg} placeholder={String(maxKg)} onChange={e => { setKg(e.target.value.replace(/\D/g, "")); reset(); }} /></label>
           {!ac?.is_freighter && <label className="text-xs text-muted-foreground">Passengers (blank = as many as possible)<Input className="readout mt-1" inputMode="numeric" value={pax} onChange={e => { setPax(e.target.value.replace(/\D/g, "")); reset(); }} /></label>}
           <label className="text-xs text-muted-foreground">Flight number (optional)<Input className="readout mt-1" maxLength={8} value={num} placeholder="SSK101" onChange={e => setNum(e.target.value.toUpperCase().trim())} /></label>
         </div>
         {quote && (quote.error ? <p role="alert" className="text-sm text-destructive">{displayTerminology(quote.error)}</p>
-          : <dl className="readout grid grid-cols-2 gap-x-4 gap-y-1 rounded bg-panel p-3 text-sm">
-            <dt className="text-muted-foreground">Goods</dt><dd className="text-right">{kgFmt(quote.cargo_kg ?? 0)} kg · +{pct(quote.warehouse?.bonus_pct ?? 0)} {quote.warehouse && quote.warehouse.live_pct > quote.warehouse.locked_pct ? "live" : "locked"}</dd>
-            <dt className="text-muted-foreground">Passengers</dt><dd className="text-right">{quote.passengers ?? 0}</dd>
-            <dt className="text-muted-foreground">Cargo revenue</dt><dd className="text-right text-primary">{formatCr(quote.cargo_revenue ?? 0)}</dd>
+          : <dl className="readout grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 rounded bg-panel p-3 text-sm">
+            {w?.lines.map(l => <Fragment key={l.category}><dt className="text-muted-foreground">{categoryShort(l.category)} · {kgFmt(l.kg)} kg · +{pct(l.bonus_pct)} {l.live_pct > l.locked_pct ? "live" : "locked"}</dt><dd className="text-right">{formatCr(l.revenue)}</dd></Fragment>)}
+            {fill && <><dt className="text-muted-foreground">Market cargo · {kgFmt(w?.market_kg ?? 0)} kg</dt><dd className="text-right">{formatCr(w?.market_revenue ?? 0)}</dd></>}
+            <dt className="border-t border-border pt-1 text-muted-foreground">Hold</dt><dd className="border-t border-border pt-1 text-right">{kgFmt(quote.cargo_kg ?? 0)} of {kgFmt(quote.cargo_capacity_kg ?? 0)} kg</dd>
+            {!ac?.is_freighter && <><dt className="text-muted-foreground">Passengers</dt><dd className="text-right">{quote.passengers ?? 0}</dd></>}
             <dt className="text-muted-foreground">Total revenue</dt><dd className="text-right">{formatCr(quote.revenue ?? 0)}</dd>
             <dt className="font-semibold">Estimated margin</dt><dd className={`text-right font-semibold ${(quote.net ?? 0) >= 0 ? "text-primary" : "text-destructive"}`}>{formatCr(quote.net ?? 0)}</dd>
           </dl>)}
