@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Info } from "lucide-react";
+import { ChevronDown, Info, Warehouse } from "lucide-react";
 import { AirportDiagram } from "@/components/game/AirportDiagram";
 import { mergeRunways } from "@/lib/airport-diagram-geo";
 import { airportDiagramQuery, diagramFailureText, requestDiagramRetry, runwayTitle, schematicDiagram, type DiagramAirport } from "@/lib/airport-diagram";
@@ -49,7 +49,7 @@ export function AirportPanel({ airport, icao, baseType, isHq = false, embedded =
         {trafficQ.isPending && <p className="text-xs text-muted-foreground">Loading traffic…</p>}
         {trafficQ.isError && <p role="alert" className="flex items-start gap-2 text-xs text-amber"><Info className="mt-0.5 h-4 w-4 shrink-0" />Traffic is unavailable right now.</p>}
         {t && <>
-          {t.fbos.length > 0 && <div><p className="mb-2 text-[11px] uppercase tracking-wider text-muted-foreground">Company FBOs at {t.icao}</p><ul className="flex flex-wrap gap-2">{t.fbos.map((f, i) => <li key={i} className="rounded border border-border px-2 py-1 text-xs"><span className="font-medium">{f.name}</span> <span className="readout text-muted-foreground">{f.base_type === "MAIN" ? "HQ" : "SAT"}{f.fuel ? " · FUEL" : ""}{f.maintenance ? " · MRO" : ""}</span></li>)}</ul></div>}
+          {t.fbos.length > 0 && <div><p className="mb-2 text-[11px] uppercase tracking-wider text-muted-foreground">Company FBOs at {t.icao}</p><ul className="flex flex-wrap gap-2">{t.fbos.map((f, i) => <li key={i} className="rounded border border-border px-2 py-1 text-xs"><span className="font-medium">{f.name}</span> <span className="readout text-muted-foreground">{f.base_type === "MAIN" ? "HQ" : "SAT"}{f.fuel ? " · FUEL" : ""}{f.maintenance ? " · MRO" : ""}{f.warehouse ? <> · <Warehouse className="inline h-3.5 w-3.5 align-[-2px]" aria-hidden /> WAREHOUSE</> : null}</span></li>)}</ul></div>}
           {t.total === 0 ? <p className="text-xs text-muted-foreground">No settled flights to or from {t.icao} in the last {t.days} days.</p> : <div className="grid gap-5 lg:grid-cols-2">
             <div className="flex items-center gap-4"><Donut rows={ops} center={t.operators_distinct} label="operators" /><Legend rows={ops} /></div>
             <div className="flex items-center gap-4"><Donut rows={types} center={t.types_distinct} label="types" /><Legend rows={types} /></div></div>}

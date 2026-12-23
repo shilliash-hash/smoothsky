@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronDown, Plane, X } from "lucide-react";
 import { InfoHint } from "@/components/game/InfoHint";
 import { cargoPoolLabel, cargoPoolQuery } from "@/lib/cargo-pool";
-import { airportDevQuery, devProgressLabel, devLevelLabel, devCapRoom } from "@/lib/airport-development";
+import { airportDevQuery, devProgressLabel, devLevelLabel, devLevelUpAt, devCapRoom } from "@/lib/airport-development";
 import { fuelLabel } from "@/lib/fleet-rules";
 import type { Airport, Operations } from "@/lib/operations";
 import { hubConnectionsQuery, pctLabel } from "@/lib/hub-connections";
@@ -167,6 +167,7 @@ export function RadarAirportCard({
             <InfoHint label="Airport development">
               <p>PAX moved / passenger pool + cargo moved / cargo pool, departures and landings.</p>
               <p>One airline (all its pilots together) can add at most {dev.data.cap_pct ?? 20} % of this bar per UTC day, so flying the same route over and over does not speed it up.</p>
+              <p>A full bar levels the airport up once a day, at {devLevelUpAt(dev.data.next_tick_at)} your time. Traffic above a full bar is not carried over.</p>
               <p>The day resets at 00:00 UTC. Counted per airport, for departures and landings together.</p>
             </InfoHint>
           </div>

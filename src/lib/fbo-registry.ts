@@ -3,8 +3,8 @@
 import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
-export type FboRegistryAirport = { icao: string; name: string | null; lat: number; lon: number; elev: number | null; n: number; hq: boolean; fuel: boolean; mx: boolean };
-export type FboAirportRow = { name: string; code: string | null; base_type: "MAIN" | "SATELLITE"; fuel: boolean; mx: boolean; since: string };
+export type FboRegistryAirport = { icao: string; name: string | null; lat: number; lon: number; elev: number | null; n: number; hq: boolean; fuel: boolean; mx: boolean; wh?: boolean };
+export type FboAirportRow = { name: string; code: string | null; base_type: "MAIN" | "SATELLITE"; fuel: boolean; mx: boolean; wh?: boolean; since: string };
 export type FboAirport = { icao: string; fbos: FboAirportRow[] };
 
 const NO_REFETCH = { refetchInterval: false, refetchOnWindowFocus: false, refetchOnReconnect: false, retry: false } as const;
@@ -27,4 +27,4 @@ export const fboAirportQuery = (icao: string | null) => queryOptions({
   },
 });
 
-export const fboServices = (a: Pick<FboRegistryAirport, "hq" | "fuel" | "mx">) => [a.hq ? "HQ" : null, a.fuel ? "FUEL" : null, a.mx ? "MRO" : null].filter(Boolean).join(" · ");
+export const fboServices = (a: Pick<FboRegistryAirport, "hq" | "fuel" | "mx" | "wh">) => [a.hq ? "HQ" : null, a.fuel ? "FUEL" : null, a.mx ? "MRO" : null, a.wh ? "WAREHOUSE" : null].filter(Boolean).join(" · ");

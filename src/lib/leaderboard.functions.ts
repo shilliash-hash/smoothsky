@@ -26,7 +26,7 @@ export const getPublicCompanyProfile = createServerFn({ method: "POST" })
 type Pt = { icao: string; name: string; lat: number; lon: number };
 export type PublicCompanyProfile = {
   name: string; icao_code: string; is_supporter: boolean; owner: string; is_me: boolean; hub: Pt;
-  bases: (Pt & { base_type: string; fuel: boolean; handling: boolean; maintenance: boolean })[];
+  bases: (Pt & { base_type: string; fuel: boolean; handling: boolean; maintenance: boolean; warehouse?: boolean })[];
   fleet: { registration: string; model: string; ownership: string; status: string; location: string; flight: { origin: string; destination: string; status: string } | null }[];
   /** docs/sql/0128: TOP-3 placements from the CR-41 snapshot (read only, never triggers a refresh). Absent before 0128. */
   league_badges?: { league: string; rank: number }[];

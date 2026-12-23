@@ -8,15 +8,15 @@ export const getBases = createServerFn({ method: "POST" }).middleware([requireSu
   if (sync.error) throw new Error(sync.error.message);
   const cols = "id, airport_icao, base_type, has_fuel_contract, has_handling_desk, has_maintenance_bay, created_at, next_payment_due, decommission_requested_at, decommission_effective_at, airport:airports(icao, name, size, elevation_ft, longest_runway_ft, longest_paved_ft, longest_unpaved_ft, runway_surface, has_water)" as const;
   const load = (extra: string) => db.from("company_fobs").select((extra ? `${cols}, ${extra}` : cols) as typeof cols).is("closed_at", null).order("created_at").limit(10);
-  const [first, health] = await Promise.all([load("maintenance_level, commercial_tier"), db.rpc("company_financial_health")]);
-  // CR-54 (docs/sql/0138) adds company_fobs.maintenance_level and CR-45 (docs/sql/0173) commercial_tier; before the manual SQL runs
-  // the page keeps working with level 1 / tier 0 (one extra request only in that window).
-  const withDefaults = <T extends object>(rows: T[] | null) => (rows ?? []).map((b) => ({ maintenance_level: 1 as number, commercial_tier: 0 as number, ...b }));
-  const bases = first.error && /commercial_tier/.test(first.error.message)
-    ? await load("maintenance_level").then((r) => r.error && /maintenance_level/.test(r.error.message) ? load("") : r).then((r) => ({ ...r, data: withDefaults(r.data) }))
-    : first.error && /maintenance_level/.test(first.error.message)
-      ? await load("").then((r) => ({ ...r, data: withDefaults(r.data) }))
-      : { ...first, data: withDefaults(first.data) };
+  // Columns added by manual SQL: 0138 maintenance_level, 0173 commercial_tier, 0202 has_warehouse. Until each runs, the page keeps
+  // working with its default (one extra request per missing column, only in that window).
+  const extras = ["maintenance_level", "commercial_tier", "has_warehouse"];
+  const loadBases = async () => {
+    let r = await load(extras.join(", "));
+    while (r.error && extras.length && new RegExp(extras.join("|")).test(r.error.message)) { extras.pop(); r = await load(extras.join(", ")); }
+    return { ...r, data: (r.data ?? []).map((b) => ({ maintenance_level: 1 as number, commercial_tier: 0 as number, has_warehouse: false as boolean, ...b })) };
+  };
+  const [bases, health] = await Promise.all([loadBases(), db.rpc("company_financial_health")]);
   if (bases.error) throw new Error(bases.error.message);
   if (health.error) throw new Error(health.error.message);
   return { bases: bases.data, health: health.data as unknown as FinancialHealth | null };

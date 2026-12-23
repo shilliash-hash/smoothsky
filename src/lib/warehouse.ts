@@ -1,6 +1,6 @@
 /**
  * CR-101 (docs/sql/0196): Commodity warehouse — goods ordered from local factories during a production boom, stored at your own
- * FBO (airport level L2+) with a locked bonus. One read (my_warehouses) for /bases; the destination list is read only when the
+ * FBO with the paid warehouse module (docs/sql/0202) with a locked bonus. One read (my_warehouses) for /bases; the destination list is read only when the
  * window opens. No polling: tranches arrive on a 15-minute server tick, so the window offers a manual refresh instead.
  * Every rule and every SC is decided in SQL; this file only formats.
  */
@@ -36,7 +36,11 @@ export type WarehouseHub = {
   icao: string;
   base_type: "MAIN" | "SATELLITE";
   level: number;
+  /** Can order now: module built and airport level high enough. */
   eligible: boolean;
+  /** 0202: the paid module is built. undefined before that migration (then only the airport level decides). */
+  installed?: boolean;
+  fob_id?: string;
   closing: boolean;
   capacity: number;
   stored: number;
@@ -66,6 +70,8 @@ export type ShipmentQuote = {
 };
 export type WarehouseRules = {
   min_level: number;
+  setup_sc?: number;
+  upkeep_sc?: number;
   capacity_kg: number;
   per_boom_kg: number;
   tranches: number;
@@ -145,6 +151,18 @@ export async function placeFactoryOrder(icao: string, category: FreightCategory,
   const { data, error } = await supabase.rpc("warehouse_order" as never, { p_icao: icao, p_category: category, p_kg: kg } as never);
   if (error) throw new Error(error.message);
   return data as unknown as { order_id: string; fee: number; tranches: number; interval_minutes: number; locked_pct: number };
+}
+
+export const kgLabel = (n: number) => `${Math.round(n).toLocaleString("en-GB").replace(/,/g, " ")} kg`;
+
+/** Goods that are still in a warehouse or on their way: they can be shipped even when new orders are not possible. */
+export const hasGoods = (h: Pick<WarehouseHub, "stored" | "reserved" | "incoming">) => h.stored + h.reserved + h.incoming > 0;
+
+/** 0202: buy the warehouse module of one FBO (price and every check live in SQL). */
+export async function installWarehouse(base: string) {
+  const { data, error } = await supabase.rpc("install_warehouse_module" as never, { p_base: base } as never);
+  if (error) throw new Error(error.message);
+  return data as unknown as { fob_id: string; airport: string; cost: number; weekly_upkeep: number; capacity_kg: number; balance_after: number };
 }
 
 export type ShipmentInput = { aircraft: string; destination: string; category: FreightCategory; kg: number; passengers: number | null; flightNumber: string };

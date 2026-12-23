@@ -10,7 +10,7 @@ import { displayTerminology } from "@/lib/display-terminology";
 import { formatCr } from "@/lib/rules";
 import type { FreightCategory } from "@/lib/freight-matrix";
 import {
-  WAREHOUSE_KEY, categoryLabel, categoryShort, dispatchShipment, factoryFee, orderRoom, pct, placeFactoryOrder, quoteShipment, shelfLabel, timeLeft,
+  WAREHOUSE_KEY, categoryLabel, categoryShort, dispatchShipment, factoryFee, hasGoods, orderRoom, pct, placeFactoryOrder, quoteShipment, shelfLabel, timeLeft,
   warehouseDestinationsQuery, warehouseQuery, type ShipmentQuote, type WarehouseBoard, type WarehouseDestination, type WarehouseHub,
 } from "@/lib/warehouse";
 
@@ -25,16 +25,18 @@ export function CommodityWarehouses() {
   return <section className="mt-8" aria-labelledby="commodity-warehouses">
     <p className="readout text-xs uppercase text-amber">Cargo · Production boom</p>
     <h2 id="commodity-warehouses" className="mt-1 text-2xl font-semibold">Commodity warehouses</h2>
-    <p className="mt-1 max-w-2xl text-sm text-muted-foreground">During a production boom at your hub you can order goods straight from the local factories and keep them in your own warehouse. Each lot keeps a locked bonus of {pct(board.rules.locked_pct)}; you get the live market rate when it is higher. Needs your own FBO on an airport at level L{board.rules.min_level} or higher.</p>
+    <p className="mt-1 max-w-2xl text-sm text-muted-foreground">During a production boom at your hub you can order goods straight from the local factories and keep them in your own warehouse. Each lot keeps a locked bonus of {pct(board.rules.locked_pct)}; you get the live market rate when it is higher. Needs the warehouse module at your FBO{board.rules.min_level > 1 ? ` and airport level L${board.rules.min_level}` : ""}; every airport level adds {kgFmt(board.rules.capacity_kg)} kg of space.</p>
     <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {board.hubs.map(h => <div key={h.icao} className="instrument p-4">
         <div className="flex items-baseline justify-between"><span className="readout text-lg font-semibold">{h.icao}</span><span className="readout text-[11px] uppercase text-muted-foreground">{h.base_type === "MAIN" ? "Main hub" : "Satellite"} · L{h.level}</span></div>
-        {h.eligible ? <>
+        {h.eligible || hasGoods(h) ? <>
           <div className="mt-2 h-2 rounded-sm bg-secondary" aria-hidden><div className="h-2 rounded-sm bg-primary" style={{ width: `${Math.min(100, h.capacity ? ((h.stored + h.reserved) / h.capacity) * 100 : 0)}%` }} /></div>
           <p className="mt-2 text-sm text-muted-foreground">{kgFmt(h.stored + h.reserved)} of {kgFmt(h.capacity)} kg{h.incoming > 0 ? ` · ${kgFmt(h.incoming)} kg arriving` : ""}</p>
           <p className={`mt-1 text-xs ${h.boom?.active ? "text-amber" : "text-muted-foreground"}`}>{h.boom?.active ? `Production boom active, ends ${timeLeft(h.boom.expires_at, Date.now())}` : h.boom ? "Production boom building" : "No production boom now"}</p>
           <Button size="sm" variant="outline" className="mt-3" onClick={() => setOpen(h.icao)}><WarehouseIcon className="h-4 w-4" />Open warehouse</Button>
-        </> : <p className="mt-2 text-sm text-muted-foreground">{h.stored > 0 ? `${kgFmt(h.stored)} kg still stored. ` : ""}Reach airport level L{board.rules!.min_level} to use a warehouse here.</p>}
+        </> : <p className="mt-2 text-sm text-muted-foreground">{h.installed === false
+          ? `No warehouse here yet. Build it on the ${h.icao} card above${board.rules!.setup_sc != null ? ` for ${formatCr(board.rules!.setup_sc)}` : ""}.`
+          : `Airport level L${board.rules!.min_level} is needed for a warehouse here.`}</p>}
       </div>)}
     </div>
     <WarehouseDialog hub={hub} board={board} onClose={() => setOpen(null)} />
@@ -113,7 +115,7 @@ function FactoryDeal({ hub, board }: { hub: WarehouseHub; board: WarehouseBoard 
   const category = (storable.includes(cat as FreightCategory) ? cat : storable[0]) as FreightCategory | undefined;
   const room = orderRoom(hub, rules);
   const n = Number(kg);
-  const valid = !!category && Number.isInteger(n) && n >= 1 && n <= room && hub.boom?.active && !hub.closing;
+  const valid = !!category && Number.isInteger(n) && n >= 1 && n <= room && hub.eligible && hub.boom?.active && !hub.closing;
   const fee = category ? factoryFee(rules, board.categories?.[category]?.multiplier ?? 1, n || 0) : 0;
   const shelf = category ? board.categories?.[category]?.shelf_h ?? 0 : 0;
   const submit = async () => {
@@ -129,7 +131,8 @@ function FactoryDeal({ hub, board }: { hub: WarehouseHub; board: WarehouseBoard 
   };
   return <section className="instrument mt-4 p-4">
     <h3 className="flex items-center gap-2 font-semibold"><Factory className="h-4 w-4 text-amber" />Direct factory deal</h3>
-    {!hub.boom?.active ? <p className="mt-2 text-sm text-muted-foreground">Factories at {hub.icao} take direct orders only during an active production boom. A boom starts 12 h after enough matching cargo is delivered to {hub.icao}.</p>
+    {!hub.eligible ? <p className="mt-2 text-sm text-muted-foreground">{hub.installed === false ? `New orders need the warehouse module at ${hub.icao}: build it on the base card. Goods already ordered still arrive and can be shipped.` : `New orders need airport level L${rules.min_level}.`}</p>
+    : !hub.boom?.active ? <p className="mt-2 text-sm text-muted-foreground">Factories at {hub.icao} take direct orders only during an active production boom. A boom starts 12 h after enough matching cargo is delivered to {hub.icao}.</p>
     : storable.length === 0 ? <p className="mt-2 text-sm text-muted-foreground">{hub.icao} produces nothing that can be stored{hub.exports.length ? ` (${hub.exports.map(categoryShort).join(", ")} spoil too fast)` : ""}.</p>
     : <>
       <p className="mt-2 text-sm">Production boom at <b className="readout">{hub.icao}</b> is <span className="text-amber">active</span> and ends {timeLeft(hub.boom.expires_at, Date.now())}.</p>

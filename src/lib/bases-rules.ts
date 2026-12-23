@@ -16,7 +16,7 @@ export const basePreviewSchema = z.discriminatedUnion("kind", [
 export type DecommissionPreview = {
   base_id: string; airport: string; base_type: string; allowed: boolean; pending: boolean; effective_at: string; grace_hours: number;
   weekly_upkeep: number; upkeep_until_closure: number; sunk_investment: number; salvage_pct: number; salvage: number;
-  modules: { fuel: boolean; handling: boolean; maintenance: boolean };
+  modules: { fuel: boolean; handling: boolean; maintenance: boolean; warehouse?: boolean };
   aircraft_here: number; aircraft_needing_maintenance_here: number; active_flights_touching: number;
 };
 export type RelocationPreview = {

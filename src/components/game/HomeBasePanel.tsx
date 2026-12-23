@@ -5,7 +5,7 @@ import { MapPin, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FidsReadout } from "@/components/game/FidsReadout";
 import { InfoHint } from "@/components/game/InfoHint";
-import { devLevelLabel, myBaseToday, myBasesDevQuery, type MyBaseDev, type MyBasesDev } from "@/lib/airport-development";
+import { devLevelLabel, devLevelUpAt, myBaseToday, myBasesDevQuery, type MyBaseDev, type MyBasesDev } from "@/lib/airport-development";
 import { hubBonusLine, hubConnectionsQuery } from "@/lib/hub-connections";
 
 // CR-74: Dashboard Home base. T and ICAO come from caches the Dashboard already holds (company.home_base, basesQuery);
@@ -21,7 +21,7 @@ function Bars({ dev, row, compact }: { dev: MyBasesDev; row: MyBaseDev | undefin
     <div className={compact ? "min-w-0 flex-1" : ""}>
       {!atMax && !row?.frozen && (
         <div className="text-[11px] text-muted-foreground">
-          <div className="flex justify-between"><span>Development</span><b className="readout font-medium text-foreground">{Math.floor(row?.progress_pct ?? 0)} % to {devLevelLabel((row?.level ?? 1) + 1)}</b></div>
+          <div className="flex justify-between"><span>Development</span><b className="readout font-medium text-foreground">{(row?.progress_pct ?? 0) >= 100 ? `Bar full · ${devLevelLabel((row?.level ?? 1) + 1)} at ${devLevelUpAt()}` : `${Math.floor(row?.progress_pct ?? 0)} % to ${devLevelLabel((row?.level ?? 1) + 1)}`}</b></div>
           <div className="mt-1 h-1.5 overflow-hidden rounded bg-muted"><div className="h-full rounded bg-primary" style={{ width: `${Math.min(100, row?.progress_pct ?? 0)}%` }} /></div>
         </div>
       )}

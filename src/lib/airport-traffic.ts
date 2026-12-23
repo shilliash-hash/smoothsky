@@ -6,7 +6,7 @@ export type AirportTraffic = {
   icao: string; days: number; total: number;
   operators: { name: string; code: string | null; flights: number }[]; operators_distinct: number; operators_other: number;
   types: { manufacturer: string; model: string; flights: number }[]; types_distinct: number; types_other: number;
-  fbos: { name: string; code: string | null; base_type: "MAIN" | "SATELLITE"; fuel: boolean; maintenance: boolean }[];
+  fbos: { name: string; code: string | null; base_type: "MAIN" | "SATELLITE"; fuel: boolean; maintenance: boolean; warehouse?: boolean }[];
 };
 export const airportTrafficQuery = (icao: string, enabled: boolean) => queryOptions({
   queryKey: ["airport-traffic", icao.toUpperCase()], enabled,

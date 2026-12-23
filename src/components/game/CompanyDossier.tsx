@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Eye, Fuel, Briefcase, Wrench, Plane, CircleDot, Star } from "lucide-react";
+import { Eye, Fuel, Briefcase, Wrench, Plane, CircleDot, Star, Warehouse } from "lucide-react";
 import { getPublicCompanyProfile } from "@/lib/leaderboard.functions";
 import { dossierBases } from "@/lib/leaderboard-rules";
 import { SupporterBadge } from "./SupporterBadge";
@@ -82,12 +82,13 @@ export function CompanyDossier({ icao, open, onOpenChange }: { icao: string | nu
   </Dialog>;
 }
 
-function FboCapabilities({ base }: { base: { fuel: boolean; handling: boolean; maintenance: boolean } }) {
+function FboCapabilities({ base }: { base: { fuel: boolean; handling: boolean; maintenance: boolean; warehouse?: boolean } }) {
   const badge = "readout flex items-center gap-1 rounded-sm border border-border px-1.5 text-[10px] uppercase";
   return <span className="ml-auto flex shrink-0 items-center gap-1.5 whitespace-nowrap">
     {base.fuel && <span className={badge}><Fuel className="h-3 w-3" />Fuel</span>}
     {base.handling && <span className={badge}><Briefcase className="h-3 w-3" />Handling</span>}
     {base.maintenance && <span className={badge}><Wrench className="h-3 w-3" />Maint.</span>}
+    {base.warehouse && <span className={badge}><Warehouse className="h-3 w-3" />Warehouse</span>}
   </span>;
 }
 

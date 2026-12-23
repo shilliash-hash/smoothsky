@@ -127,11 +127,19 @@ export const specialOpsDetailQuery = (id: string | null) =>
 /** "L3" — level 1 is the starting state of every airport. */
 export const devLevelLabel = (level: number | null | undefined) => `L${Math.max(1, Math.round(level ?? 1))}`;
 
+/** Level-ups happen only in the daily server tick (03:15 UTC, docs/sql/0155): local clock time of the next one. */
+export function devLevelUpAt(nextTickAt?: string | null, now = new Date()) {
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 3, 15);
+  const at = nextTickAt && Date.parse(nextTickAt) > now.getTime() ? Date.parse(nextTickAt) : today > now.getTime() ? today : today + 86_400_000;
+  return new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
 /** One-line progress: "L2 · 45 % to L3", "L5 · max", "L1" when the system is off. */
-export function devProgressLabel(c: Pick<AirportDevCard, "enabled" | "level" | "max_level" | "progress_pct" | "frozen">) {
+export function devProgressLabel(c: Pick<AirportDevCard, "enabled" | "level" | "max_level" | "progress_pct" | "frozen"> & { next_tick_at?: string }) {
   if (!c.enabled) return devLevelLabel(c.level);
   if (c.frozen) return `${devLevelLabel(c.level)} · on hold`;
   if (c.level >= c.max_level) return `${devLevelLabel(c.level)} · max`;
+  if (c.progress_pct >= 100) return `${devLevelLabel(c.level)} · bar full, ${devLevelLabel(c.level + 1)} at ${devLevelUpAt(c.next_tick_at)}`;
   return `${devLevelLabel(c.level)} · ${Math.floor(c.progress_pct)} % to ${devLevelLabel(c.level + 1)}`;
 }
 
