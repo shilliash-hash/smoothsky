@@ -7,7 +7,7 @@ import { formatCr } from "@/lib/rules";
 import { Button } from "@/components/ui/button";
 import { arrangeFleet, isAirborne, type FleetFilter } from "@/lib/fleet-carousel";
 import { operationalBoardQuery } from "@/lib/game";
-import { AircraftProfile } from "./AircraftProfile";
+import { AircraftProfile, hasAircraftArt } from "./AircraftProfile";
 import { FlightBriefing } from "./FlightBriefing";
 import { MaintenancePanel } from "./MaintenancePanel";
 import type { MaintenanceState } from "@/lib/maintenance";
@@ -72,13 +72,15 @@ export function FleetCarousel({ companyId, fleet, contractEnd, onSelect, compact
           </div>
           {flag && <p className={`readout mt-1 text-xs font-semibold ${flag.tone === "red" ? "text-destructive" : "text-[#fb923c]"}`}>● {flag.label}</p>}
           <p className="mt-1 text-sm">{f.type?.manufacturer} {f.type?.model}{f.nickname && <span className="block text-xs italic text-primary">“{f.nickname}”</span>}</p>
-          <AircraftProfile variant="own" typeId={f.type?.id} name={`${f.type?.manufacturer} ${f.type?.model}`} registration={f.registration} className="mt-3 rounded-sm border border-border" />
-          <dl className="readout mt-3 grid grid-cols-2 gap-1 text-xs text-muted-foreground">
+          <div className="mt-3 flex gap-3">
+          <dl className={`readout grid shrink-0 grid-cols-[auto_auto] content-start gap-x-4 gap-y-1 text-xs text-muted-foreground ${hasAircraftArt(f.type?.id) ? "" : "flex-1 justify-between"}`}>
             <dt>Location</dt><dd className="text-right text-foreground">{f.location_icao}</dd>
             {f.ownership === "RENTAL" ? <><dt className="col-span-2 text-amber">SPOT RENTAL · 1 FLIGHT</dt><dt>Weekly commitments</dt><dd className="text-right">None</dd></> : f.ownership === "OWNED" ? <><dt>Ownership</dt><dd className="text-right text-primary">Owned</dd><dt>Acquired for</dt><dd className="text-right">{formatCr(f.purchase_price ?? 0)}</dd></> : <><dt>Weekly rate</dt><dd className="text-right text-amber">{formatCr(f.weekly_rate)}</dd>
               <dt>Contract ends</dt><dd className="text-right text-foreground">{new Date(contractEnd(f.id) ?? f.next_payment_due).toLocaleDateString("en-US")}</dd>
               <dt>Next payment</dt><dd className="text-right text-foreground">{new Date(f.next_payment_due).toLocaleDateString("en-US")}</dd></>}
           </dl>
+          <AircraftProfile variant="mini" typeId={f.type?.id} name={`${f.type?.manufacturer} ${f.type?.model}`} className="min-w-0 flex-1" />
+          </div>
           </Button>
           {f.ownership !== "RENTAL" && <MaintenancePanel aircraft={f.id} state={f} idle={f.status === "AVAILABLE"} />}
           {(activeFlight.has(f.id) || f.status === "DIVERTED") && <div className="mt-3 flex flex-wrap gap-2">

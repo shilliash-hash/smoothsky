@@ -52,7 +52,8 @@ function Dimensions({ d, u }: { d: AircraftDrawing; u: number }) {
 
 /**
  * CR-105: side view of one aircraft type.
- * draft = catalogue drawing on grid paper with dimensions; own = strong outline standing on the ground.
+ * draft = catalogue drawing on grid paper with dimensions; own = strong outline standing on the ground;
+ * mini = the own outline as a small frameless thumbnail that takes the height of its row.
  * Renders nothing for a type without a drawing.
  */
 export const AircraftProfile = memo(function AircraftProfile({
@@ -65,7 +66,7 @@ export const AircraftProfile = memo(function AircraftProfile({
 }: {
   typeId: string | undefined;
   name: string;
-  variant?: "draft" | "own";
+  variant?: "draft" | "own" | "mini";
   registration?: string | undefined;
   locked?: boolean;
   className?: string;
@@ -79,15 +80,16 @@ export const AircraftProfile = memo(function AircraftProfile({
   const [bx, by, bw, bh] = drawing.box;
   // Dimension lines and lettering are sized for a drawing about 340 × 146 px
   const u = 1 / Math.min(294 / bw, 122 / bh);
-  const box = variant === "own" ? drawing.box : [bx, by, bw + 28 * u, drawing.ground - by + 20 * u];
+  const box =
+    variant === "draft" ? [bx, by, bw + 28 * u, drawing.ground - by + 20 * u] : drawing.box;
   return (
     <div className={`ac-sheet ac-sheet-${variant} ${className}`}>
       <svg
-        className={`ac-art ac-${variant}${locked ? " ac-locked" : ""}`}
+        className={`ac-art ac-${variant === "mini" ? "own" : variant}${locked ? " ac-locked" : ""}`}
         role="img"
         aria-label={`${name}, side view`}
         viewBox={box.map(n2).join(" ")}
-        preserveAspectRatio="xMidYMax meet"
+        preserveAspectRatio={variant === "mini" ? "xMidYMid meet" : "xMidYMax meet"}
       >
         {variant === "draft" && <Dimensions d={drawing} u={u} />}
         <g dangerouslySetInnerHTML={{ __html: drawing.svg }} />

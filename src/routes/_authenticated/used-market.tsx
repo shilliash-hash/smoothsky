@@ -3,6 +3,7 @@ import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
+import { AircraftProfile, hasAircraftArt } from "@/components/game/AircraftProfile";
 import { AppShell } from "@/components/game/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -93,9 +94,11 @@ function Section({ title, subtitle, children }: { title: string; subtitle: strin
 
 function ListingCard({ l, busy, onBuy, onCancel }: { l: UsedListing; busy: boolean; onBuy: () => void; onCancel?: () => void }) {
   const diff = pctVsNew(Number(l.asking_price), Number(l.catalog_price));
+  const drawn = hasAircraftArt(l.aircraft_type_id);
   return (
     <div className="instrument flex flex-col p-5">
-      <div className="flex items-center justify-between">
+      {drawn && <AircraftProfile typeId={l.aircraft_type_id} name={`${l.manufacturer} ${l.model}`} registration={l.registration} className="-mx-5 -mt-5 rounded-t-md border-b border-border" />}
+      <div className={`flex items-center justify-between ${drawn ? "mt-4" : ""}`}>
         <span className="readout rounded-sm border border-amber/40 px-2 py-0.5 text-xs text-amber">T{l.tier}</span>
         <span className="readout text-xs text-muted-foreground">{l.is_broker ? "Broker" : l.seller_name}</span>
       </div>

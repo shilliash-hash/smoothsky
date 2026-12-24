@@ -943,4 +943,5 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Market: catalogue drawing on grid paper with length and height, dimmed above the player's licence; to-scale line-up above the cards (one type per tier, or the whole chosen tier), a click scrolls to the card. Purchase window: the typed registration appears on the aircraft (buy and rent; a lease assigns it automatically).
 - [x] Dashboard fleet: strong filled outline with the registration for every leased, bought or rented aircraft.
 - [x] Frontend only: no SQL, no new queries, no polling, no image files. tsc without new errors, vitest 1241/1241, production build passes.
-- [ ] PROD: push the frontend. Possible follow-up: used market and private hangar.
+- [x] PROD (2026-12-24): merged (PR #1), production build passed.
+- [x] Follow-up (Maciek, 2026-12-24): the same drawings on used market cards; the dashboard fleet card shows a small frameless drawing beside the data, so it keeps its old height. Possible next step: private hangar.
