@@ -945,3 +945,4 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Frontend only: no SQL, no new queries, no polling, no image files. tsc without new errors, vitest 1241/1241, production build passes.
 - [x] PROD (2026-12-24): merged (PR #1), production build passed.
 - [x] Follow-up (Maciek, 2026-12-24): the same drawings on used market cards; the dashboard fleet card shows a small frameless drawing beside the data, so it keeps its old height. Possible next step: private hangar.
+- [x] Shape pass (Maciek, 2026-12-24): King Air 350 and C90, Starship, PC-12, Vision Jet drawn by hand; Falcon S-duct closed; smaller fixes on Saab 340, Mooney, Caravan and Challenger.
