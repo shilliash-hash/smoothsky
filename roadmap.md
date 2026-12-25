@@ -946,3 +946,14 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] PROD (2026-12-24): merged (PR #1), production build passed.
 - [x] Follow-up (Maciek, 2026-12-24): the same drawings on used market cards; the dashboard fleet card shows a small frameless drawing beside the data, so it keeps its old height. Possible next step: private hangar.
 - [x] Shape pass (Maciek, 2026-12-24): King Air 350 and C90, Starship, PC-12, Vision Jet drawn by hand; Falcon S-duct closed; smaller fixes on Saab 340, Mooney, Caravan and Challenger.
+
+## Fix — Weekly roll-up "Revenue / Costs" was empty (Dashboard)
+- [x] Request (Maciek, 2026-12-25). Cause: both bars sat in a `<>…</>` fragment; recharts 2.15 (react-is 18) does not recognise React 19 fragments, so it saw no bars and no axis values. Never wrap recharts children in a fragment.
+- [x] `CompanyResults.tsx`: bars are direct children of `BarChart`. No SQL, no new queries, no change to the numbers. Checked in Chromium on sample data: Net, Revenue / Costs, Cumulative all draw.
+
+## CR-106 — Compact Dashboard: Routes tab and live events beside the title
+- [x] Request (Maciek, 2026-12-25): the Dashboard grew; move the notice board up.
+- [x] The Scheduled routes strip (CR-100) is gone. Operational flights has a 4th tab `Routes · n`: flight number, pair, PAX / target bar, zone, routes that need passengers first. The dot on the tab shows the worst zone of the week (red at risk, amber neutral, green met). Footer: time to settlement and a link to Bases. Hidden for freelancers and when the feature is off. The full-size board (Expand) is unchanged.
+- [x] `CrisisHeadlines` moved into the page heading, right of "Operations Center": one line per event with a short impact; a click opens the full text. Below 1024 px it sits under the title.
+- [x] Notice board 227 px higher at 1600 px width with 3 events (1054 → 827 px). Frontend only: no SQL, no new queries, no polling, same caches.
+- [ ] PROD: push the frontend files.

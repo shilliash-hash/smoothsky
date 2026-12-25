@@ -107,6 +107,15 @@ export const supplyZonesQuery = queryOptions({
   },
 });
 
+/** One short fact for a single-line row; zoneImpactLabel() has the full text. */
+export function zoneImpactShort(z: SupplyZone): string {
+  const local = 1 - z.strength * (1 - Math.min(z.out, z.in, z.cargo));
+  const main = local < 0.995 ? `demand −${Math.round((1 - local) * 100)}% · ${z.core_nm} NM`
+    : z.ash && z.ash_route != null && z.ash_route < 1 ? `ash routes −${Math.round((1 - z.ash_route) * 100)}%`
+    : z.global > 0 ? `network −${(z.global * 100).toFixed(1).replace(/\.0$/, "")}%`
+    : "";
+  return [main, z.status === "ENDED" ? "recovering" : ""].filter(Boolean).join(" · ");
+}
 /** Short impact line for the BREAKING strip, e.g. "Demand −85% within 100 NM · network −4%". */
 export function zoneImpactLabel(z: SupplyZone): string {
   const worst = Math.min(z.out, z.in, z.cargo);

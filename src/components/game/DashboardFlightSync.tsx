@@ -38,7 +38,7 @@ export function DashboardFlightSync({ companyId }: { companyId: string }) {
   }, [companyId, data, dataUpdatedAt, qc]);
 
   const diverted = data?.active.filter(f => f.status === "DIVERTED") ?? [];
-  return <div className="relative mt-4 space-y-2">
+  return <div className="relative mt-4 space-y-2 empty:hidden">
     {diverted.map(f => <section key={f.id} aria-label={`Diverted flight ${f.flight_number ?? "—"}`} className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-amber bg-panel px-4 py-3">
       <div className="min-w-0"><p className="readout break-words text-sm text-amber">{f.flight_number ?? "—"} · DIVERTED to {readDivertState(f.divert_state)?.airport ?? f.origin_icao}</p>
         <p className="mt-1 text-xs text-muted-foreground">Passengers and cargo on hold · Continue to {f.destination_icao} or abandon the contract.</p></div>
