@@ -109,9 +109,10 @@ export function CompanyResults() {
                 <YAxis width={55} stroke="var(--muted-foreground)" tick={{ fontSize: 10 }} tickFormatter={v => formatCr(Number(v))} />
                 <Tooltip formatter={v => formatCr(Number(v))} cursor={{ fill: "var(--muted)", opacity: 0.3 }} contentStyle={{ background: "var(--panel)", border: "1px solid var(--border)", fontSize: 12 }} />
                 <ReferenceLine y={0} stroke="var(--muted-foreground)" strokeDasharray="4 4" />
-                {roll === "net"
-                  ? <Bar dataKey="net" name="Net" radius={[3, 3, 0, 0]} isAnimationActive={false}>{weekData.map((w, i) => <Cell key={i} fill={w.net >= 0 ? "var(--primary)" : "var(--destructive)"} fillOpacity={i === weekData.length - 1 ? 1 : 0.65} />)}</Bar>
-                  : <><Bar dataKey="revenue" name="Revenue" fill="var(--primary)" radius={[3, 3, 0, 0]} isAnimationActive={false} /><Bar dataKey="expenses" name="Costs" fill="var(--amber)" radius={[3, 3, 0, 0]} isAnimationActive={false} /></>}
+                {/* No <>…</> around bars: recharts 2 (react-is 18) does not see through React 19 fragments and draws nothing. */}
+                {roll === "net" && <Bar dataKey="net" name="Net" radius={[3, 3, 0, 0]} isAnimationActive={false}>{weekData.map((w, i) => <Cell key={i} fill={w.net >= 0 ? "var(--primary)" : "var(--destructive)"} fillOpacity={i === weekData.length - 1 ? 1 : 0.65} />)}</Bar>}
+                {roll === "split" && <Bar dataKey="revenue" name="Revenue" fill="var(--primary)" radius={[3, 3, 0, 0]} isAnimationActive={false} />}
+                {roll === "split" && <Bar dataKey="expenses" name="Costs" fill="var(--amber)" radius={[3, 3, 0, 0]} isAnimationActive={false} />}
               </BarChart>
             )}
           </ResponsiveContainer>
