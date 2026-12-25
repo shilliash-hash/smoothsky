@@ -1,38 +1,48 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { CalendarClock } from "lucide-react";
-import { pairLabel, routeForecast, routePledgesQuery, untilWeekEnd } from "@/lib/route-pledges";
+import { pairLabel, routeForecast, routePledgesQuery, type RoutePledgeBoard, type RouteZone } from "@/lib/route-pledges";
 
-/**
- * CR-100 Dashboard strip: this week's scheduled routes at a glance. Same cached read as /bases (no extra request when both are
- * visited); refreshed only after the player's own landing (dashboardRefreshKeys). Hidden when the feature is off or not offered.
- */
-export function ScheduledRoutesCard() {
-  const { data: board } = useQuery(routePledgesQuery);
-  if (!board?.enabled || !board.eligible) return null;
-  const live = board.routes.filter(r => r.week && !r.week.frozen);
-  const f = live.map(r => ({ r, f: routeForecast(r, board.rules) }));
-  const met = f.filter(x => x.f.zone === "MET").length;
-  const near = f.filter(x => x.f.zone === "NEAR").length;
-  const risk = f.filter(x => x.f.zone === "MISSED");
-  const worst = risk.sort((a, b) => a.f.toTarget - b.f.toTarget)[0];
-  return <section className="instrument mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3" aria-label="Scheduled routes this week">
-    <div className="flex items-center gap-2"><CalendarClock className="h-4 w-4 text-amber" aria-hidden /><h2 className="font-semibold">Scheduled routes</h2><span className="readout text-[11px] uppercase text-muted-foreground">settles in {untilWeekEnd(board.week_end, Date.now())}</span></div>
-    {board.routes.length === 0
-      ? <p className="text-sm text-muted-foreground">No routes yet. Promise a weekly number of passengers on a route and earn a bonus and reliability.</p>
-      : <div className="flex flex-wrap gap-2 text-center">
-        <Stat n={met} label="target met" tone="text-primary" />
-        <Stat n={near} label="neutral zone" tone="text-amber" />
-        <Stat n={risk.length} label="at risk" tone="text-destructive" />
-        {board.routes.length > live.length && <Stat n={board.routes.length - live.length} label="frozen / next week" tone="text-radar-range" />}
-      </div>}
-    {worst && <p className="text-sm">{worst.r.flight_number} {pairLabel(worst.r)} needs <b className="readout">{worst.f.toTarget}</b> PAX by Sunday 23:59 UTC.</p>}
-    <Link to="/bases" hash="scheduled-routes" className="ml-auto text-sm text-primary hover:underline">Open Scheduled routes →</Link>
-  </section>;
+const zoneOrder: Record<RouteZone, number> = { MISSED: 0, NEAR: 1, MET: 2, FROZEN: 3, PENDING: 4 };
+const zoneView: Record<RouteZone, { label: string; text: string; bar: string }> = {
+  MISSED: { label: "At risk", text: "text-destructive", bar: "bg-destructive" },
+  NEAR: { label: "Neutral zone", text: "text-amber", bar: "bg-amber" },
+  MET: { label: "Target met", text: "text-primary", bar: "bg-primary" },
+  FROZEN: { label: "Frozen", text: "text-radar-range", bar: "bg-muted-foreground" },
+  PENDING: { label: "Starts Monday", text: "text-radar-range", bar: "bg-muted-foreground" },
+};
+
+/** CR-106: worst zone of this week's running routes, for the dot on the Routes tab. null = nothing is running. */
+export function worstRouteZone(board: RoutePledgeBoard): { dot: string; label: string } | null {
+  const zones = board.routes.map(r => routeForecast(r, board.rules).zone).filter(z => z === "MISSED" || z === "NEAR" || z === "MET");
+  const worst = zones.sort((a, b) => zoneOrder[a] - zoneOrder[b])[0];
+  return worst ? { dot: zoneView[worst].bar, label: `${zones.filter(z => z === worst).length} ${zoneView[worst].label.toLowerCase()}` } : null;
 }
 
-function Stat({ n, label, tone }: { n: number; label: string; tone: string }) {
-  return <div className="min-w-20 rounded bg-panel px-3 py-1.5"><p className={`readout text-lg ${tone}`}>{n}</p><p className="text-[11px] text-muted-foreground">{label}</p></div>;
+/**
+ * CR-106: the "Routes" tab of the Operational flights widget (it replaces the CR-100 Dashboard strip). Pure view over the
+ * routePledgesQuery cache the widget already reads. Routes that need passengers come first.
+ */
+export function ScheduledRoutesTab({ board }: { board: RoutePledgeBoard }) {
+  if (board.routes.length === 0) return <div className="flex h-full flex-col items-center justify-center gap-3 px-4 py-8 text-center">
+    <CalendarClock className="h-7 w-7 text-muted-foreground" aria-hidden />
+    <p className="text-sm text-muted-foreground">No routes yet. Promise a weekly number of passengers on a route and earn a bonus and reliability.</p>
+  </div>;
+  const rows = board.routes.map(r => ({ r, f: routeForecast(r, board.rules) }))
+    .sort((a, b) => zoneOrder[a.f.zone] - zoneOrder[b.f.zone] || b.f.toTarget - a.f.toTarget);
+  return <ol className="divide-y divide-border/60">{rows.map(({ r, f }) => {
+    const view = zoneView[f.zone];
+    const running = r.week && !r.week.frozen ? r.week : null;
+    const target = r.week?.target ?? r.target_pax;
+    return <li key={r.id} className="grid grid-cols-[0.85fr_1.6fr_0.75fr] items-center gap-2 px-3 py-2.5">
+      <p className="readout min-w-0 break-all text-sm text-amber">{r.flight_number}</p>
+      <div className="min-w-0">
+        <p className="readout text-sm">{pairLabel(r)}</p>
+        <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-muted" aria-hidden="true"><div className={`h-full rounded ${view.bar}`} style={{ width: `${running && target > 0 ? Math.min(100, (running.pax / target) * 100) : 0}%` }} /></div>
+        <p className="readout mt-1 text-[10px] text-muted-foreground">{running ? `${running.pax.toLocaleString("en-US")} / ${target.toLocaleString("en-US")} PAX` : `Target ${target.toLocaleString("en-US")} PAX`}</p>
+      </div>
+      <div className="min-w-0 text-right"><p className={`readout text-[11px] uppercase ${view.text}`}>{view.label}</p>{running && f.toTarget > 0 && <p className="readout mt-1 text-[10px] text-muted-foreground">{f.toTarget.toLocaleString("en-US")} to go</p>}</div>
+    </li>;
+  })}</ol>;
 }
 
 /**
