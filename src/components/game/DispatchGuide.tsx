@@ -100,7 +100,9 @@ function stepContent(step: DispatchGuideStep, c: DispatchGuideContext, weight: (
       <p><Key>Comfort</Key>: extra reserve on top. A good default.</p>
       <p><Key>{c.isRental ? "Max load" : "Tanker max"}</Key>: as much as the aircraft can take with this load.</p>
       <p>Imported a SimBrief plan? Its fuel is already set here. Load the same amount in the simulator: see the <Key>Sim load</Key> line.</p>
-      {c.isRental && <p>On a rental you pay after landing, only for fuel burned.</p>}
+      <Live tone="amber"><strong>Do not fly on fumes to save money.</strong> {c.isRental
+        ? "Extra fuel costs nothing on a rental: you pay after landing, only for the fuel you burn."
+        : "Unused fuel is not lost: it stays in the tanks for your next flight. You buy the uplift now, but the flight result counts only the fuel you burn."}</Live>
     </> };
     case "prices": {
       const m = q?.fuel_market;
