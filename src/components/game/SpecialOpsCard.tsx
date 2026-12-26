@@ -5,7 +5,7 @@ import { formatCr } from "@/lib/rules";
 import { opsShipmentsSummary, specialOpsDetailQuery, timeLeft } from "@/lib/airport-development";
 
 // CR-65: floating card for an Airport Special Op on the radar (beacon or destination click). One RPC on click, cached 5 min.
-// Taking a shipment stays on the Relay board (same reservation / legs / escrow as CR-32), so nothing is duplicated here.
+// CR-107: the button opens this op in the Airport Special Ops tab on /missions; reservation / legs / escrow stay CR-32.
 export function SpecialOpsCard({ id, onClose }: { id: string; onClose: () => void }) {
   const q = useQuery(specialOpsDetailQuery(id));
   const op = q.data;
@@ -85,10 +85,10 @@ export function SpecialOpsCard({ id, onClose }: { id: string; onClose: () => voi
           {s!.open > 0 && op.status === "ACTIVE" && (
             <Link
               to="/missions"
-              search={{ tab: "RELAY" }}
+              search={{ tab: "OPS", op: op.id }}
               className="mt-3 inline-flex items-center gap-1 bg-primary px-2 py-1 text-xs font-semibold text-primary-foreground"
             >
-              <Boxes className="h-3.5 w-3.5" /> Accept a shipment on the Relay board
+              <Boxes className="h-3.5 w-3.5" /> Accept a shipment in Missions
             </Link>
           )}
         </>

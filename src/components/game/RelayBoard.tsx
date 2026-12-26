@@ -49,7 +49,7 @@ const left = (to: string) => {
     : `${h} h ${Math.floor((ms % 3600000) / 60000)} min`;
 };
 
-function useRefreshCoop() {
+export function useRefreshCoop() {
   const qc = useQueryClient();
   return () =>
     Promise.all(COOP_KEYS.map((queryKey) => qc.invalidateQueries({ queryKey: [...queryKey] })));
@@ -203,7 +203,7 @@ function LiftTag({ tier }: { tier: number | null | undefined }) {
   );
 }
 
-function RelayRow({
+export function RelayRow({
   row: r,
   canReserve,
   fleet,
@@ -374,7 +374,7 @@ function RelayRow({
   );
 }
 
-function ActiveRelayLeg({
+export function ActiveRelayLeg({
   leg,
   liftTier,
   fleet,
@@ -547,7 +547,7 @@ function ActiveRelayLeg({
   );
 }
 
-function RelayDetails({ id }: { id: string }) {
+export function RelayDetails({ id }: { id: string }) {
   const { data, isLoading, error } = useQuery(coopContractQuery(id));
   if (isLoading) return <p className="text-muted-foreground">Loading…</p>;
   if (error || !data)

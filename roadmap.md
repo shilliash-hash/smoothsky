@@ -957,3 +957,10 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `CrisisHeadlines` moved into the page heading, right of "Operations Center": one line per event with a short impact; a click opens the full text. Below 1024 px it sits under the title.
 - [x] Notice board 227 px higher at 1600 px width with 3 events (1054 → 827 px). Frontend only: no SQL, no new queries, no polling, same caches.
 - [ ] PROD: push the frontend files.
+
+## CR-107 — Airport Special Ops tab on /missions
+- [x] Request (Maciek, 2026-12-26): the special missions of developed airports were visible on the radar only. Decision: a tab of their own on /missions.
+- [x] `docs/sql/0205_cr107_special_ops_board.sql` (manual, replayable; requires 0155, 0189): `get_special_ops_board()` — active ops (<= 60) with their live shipments in the `get_relay_board` row shape, read only. No change to rewards, reservation, legs, escrow, quotes or ledger.
+- [x] Frontend: tab `Airport Special Ops (n)` (airlines only, hidden until 0205 is deployed), `SpecialOpsBoard.tsx` reusing the relay rows and the active leg; the radar card links to `?tab=OPS&op=<id>`. One read, staleTime 10 min, refreshed after the player's own relay action or Refresh, no polling.
+- [ ] PROD: run 0205, then push the frontend.
+
