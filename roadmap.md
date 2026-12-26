@@ -990,3 +990,15 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Local PostgreSQL 16: 20/20 (3x replay; limits, funds, airport stock, owner checks, rental, retrofit). Browser check of all three windows with test data.
 - [ ] Not included: Crew pilots still fly with automatic fuel (the airline owner pays), a separate decision.
 - [x] PROD (2026-12-26): 0207 run by Maciek, checks as expected; frontend merged to main.
+
+## CR-111 — Discord as a stated condition of the beta (invitation e-mail, request form)
+- [x] Request (Maciek, 2026-12-26): an approved tester created an account but never joined Discord and had no ACARS. The invitation mentioned Discord only under "Questions?" and did not mention ACARS.
+- [x] `beta-mail.server.ts`: new subject and text; Discord is required and is step 1, English on Discord and a request for feedback, then the account, a server nickname matching the callsign or airline name, ACARS (from Discord) and the ACARS key. `/request-access`: "Discord is required" box with the link, a mandatory checkbox, a reminder after sending, and a note that repeating a request does not move it up the list.
+- [x] Declaration only: the site does not check Discord membership. No SQL, no new data stored, no new requests.
+- [ ] PROD: push the files; paste the new "Confirm sign up" template in Supabase.
+
+## CR-112 — Captcha on sign-in, sign-up and password reset
+- [x] Reason (2026-12-26): "Forgot your password?" had no bot check, so one person could use up the daily 100 e-mails of the free Resend plan (Supabase allows 30 e-mails/h) and block invitations for everyone.
+- [x] `/auth`: one Turnstile widget (same site key as `/request-access`), token passed as `captchaToken`; Supabase Auth verifies it. A token is single-use, so the widget is renewed after an error or a reset. `auth-captcha.ts` + tests. Privacy Policy and Cookies wording updated.
+- [x] ACARS is not affected (own key, no Supabase sign-in). No SQL, no polling.
+- [ ] PROD, in this order: push the files, check that sign-in works, only then switch on CAPTCHA protection in Supabase (Turnstile secret key). Rollback: switch it off in Supabase.

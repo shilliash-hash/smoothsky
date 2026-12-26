@@ -33,7 +33,7 @@ function RequestAccess() {
   const { ref } = Route.useSearch();
   const { betaRequests, loaded } = usePublicSiteSettings();
   const [email, setEmail] = useState(""); const [sim, setSim] = useState(""); const [heard, setHeard] = useState(""); const [detail, setDetail] = useState("");
-  const [message, setMessage] = useState(""); const [website, setWebsite] = useState(""); const [agreed, setAgreed] = useState(false);
+  const [message, setMessage] = useState(""); const [website, setWebsite] = useState(""); const [agreed, setAgreed] = useState(false); const [onDiscord, setOnDiscord] = useState(false);
   const [token, setToken] = useState<string | null>(null); const [tsError, setTsError] = useState(false); const [resetKey, setResetKey] = useState(0);
   const [busy, setBusy] = useState(false); const [result, setResult] = useState<BetaRequestStatus | null>(null); const [problem, setProblem] = useState<string | null>(null);
   const started = useRef(Date.now());
@@ -69,13 +69,21 @@ function RequestAccess() {
             <div className="space-y-3 text-center">
               <p className="readout text-xs uppercase text-amber">Request received</p>
               <h2 className="text-xl font-semibold">Thank you</h2>
-              <p className="text-sm text-muted-foreground">If your address qualifies, we will e-mail you an invitation to <span className="text-foreground">{email}</span>. Then create your account with exactly that address. Requests are approved in batches, so it can take a few days.</p>
+              <p className="text-sm text-muted-foreground">If your address qualifies, we will e-mail you an invitation to <span className="text-foreground">{email}</span>. Then create your account with exactly that address. We review requests in the order they arrive, so it can take a few days.</p>
+              <p className="text-sm text-muted-foreground">One request is enough: sending it again does not move you up the list.</p>
+              <p className="text-sm text-muted-foreground">Not on our <a className="text-primary hover:underline" href={LEGAL_OPERATOR.discord} target="_blank" rel="noopener noreferrer">Discord</a> yet? Join now: it is required for the beta.</p>
             </div>
           ) : result === "closed" ? (
             <div className="space-y-3 text-center"><h2 className="text-xl font-semibold">The list is full for now</h2><p className="text-sm text-muted-foreground">Please try again in a few days, or join our Discord.</p></div>
           ) : !loaded ? <p className="text-sm text-muted-foreground">Loading…</p> : !betaRequests || result === "off" ? closedNote : (
             <form onSubmit={submit} className="space-y-4">
               <div><h2 className="text-xl font-semibold">Request beta access</h2><p className="mt-1 text-sm text-muted-foreground">SmoothSky is in closed beta. Tell us where to send the invitation; we approve requests by hand.</p></div>
+              {/* CR-111: Discord is a condition of the beta, said before the request is sent */}
+              <div className="space-y-2 rounded-md border border-amber/50 p-3 text-sm">
+                <p className="font-semibold text-amber">Discord is required</p>
+                <p className="text-muted-foreground">You cannot take part in the beta without joining our Discord server. That is where you get SmoothSky ACARS, the desktop app that tracks your flights, as well as help and news. We write in English there; simple English is fine.</p>
+                <Button asChild size="sm" variant="outline"><a href={LEGAL_OPERATOR.discord} target="_blank" rel="noopener noreferrer">Join our Discord</a></Button>
+              </div>
               <div className="space-y-1"><Label htmlFor="ra-email">E-mail</Label><Input id="ra-email" type="email" required maxLength={254} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
               <div><Label htmlFor="ra-sim">Simulator</Label>
                 <select id="ra-sim" className={selectCls} value={sim} onChange={(e) => setSim(e.target.value)}><option value="">Choose…</option>{BETA_SIMS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</select></div>
@@ -85,13 +93,17 @@ function RequestAccess() {
               <div><Label htmlFor="ra-msg">About you (optional)</Label><Textarea id="ra-msg" className="mt-1" maxLength={500} rows={3} placeholder="How you fly, what you hope to do in SmoothSky" value={message} onChange={(e) => setMessage(e.target.value)} /></div>
               <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden"><label>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label></div>
               <label className="flex items-start gap-2 text-xs text-muted-foreground">
+                <Checkbox checked={onDiscord} onCheckedChange={(v) => setOnDiscord(v === true)} className="mt-0.5" aria-label="I have joined the SmoothSky Discord server" />
+                <span>I have joined the SmoothSky Discord server. I understand that I cannot take part in the beta without it.</span>
+              </label>
+              <label className="flex items-start gap-2 text-xs text-muted-foreground">
                 <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} className="mt-0.5" aria-label="I have read the Privacy Policy" />
                 <span>I have read the <Link to="/privacy" target="_blank" className="text-primary hover:underline">Privacy Policy</Link>: my e-mail, answers and a hashed IP address are used only to handle this request.</span>
               </label>
               {SITE_KEY ? <TurnstileWidget siteKey={SITE_KEY} action={BETA_TURNSTILE_ACTION} onToken={setToken} onError={() => setTsError(true)} resetKey={resetKey} /> : <p role="alert" className="text-sm text-destructive">The security check is not configured.</p>}
               {tsError && <p role="alert" className="text-sm text-destructive">The security check could not load. Disable blockers for this page and reload.</p>}
               {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
-              <Button type="submit" className="w-full" disabled={busy || !agreed || !token || !email}>{busy ? "Sending…" : "Request access"}</Button>
+              <Button type="submit" className="w-full" disabled={busy || !agreed || !onDiscord || !token || !email}>{busy ? "Sending…" : "Request access"}</Button>
             </form>
           )}
         </div>

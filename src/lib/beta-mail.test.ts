@@ -9,6 +9,16 @@ describe("CR-67b beta invitation", () => {
     expect(c.text).toContain("pilot@example.com");
     expect(c.html).toContain("https://smoothsky.net/auth");
   });
+  it("CR-111: Discord is required and comes before the account, ACARS after it", () => {
+    const c = betaInviteContent("pilot@example.com");
+    for (const body of [c.text, c.html]) {
+      expect(body).toContain("Without it you cannot take part in the beta.");
+      expect(body).toContain("We write in English on");
+      const at = ["https://discord.gg/", "https://smoothsky.net/auth?email=", "to your SmoothSky name", "from our Discord and install it"].map((x) => body.indexOf(x));
+      expect(at.every((i) => i >= 0)).toBe(true);
+      expect([...at].sort((a, b) => a - b)).toEqual(at);
+    }
+  });
   it("escapes the address in the HTML part", () => {
     expect(betaInviteContent('a"<b>@x.co').html).not.toContain("<b>@x.co");
   });

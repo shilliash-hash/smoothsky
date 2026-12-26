@@ -106,7 +106,7 @@ export function PrivacyContent() {
     <P>Service providers that process data on our behalf under data-processing agreements:</P>
     <L items={[
       "Supabase Inc. — database, authentication and backups (data region: EU West, Ireland).",
-      "Cloudflare, Inc. — hosting of the web application and ACARS endpoints, DNS, network security, and the Turnstile bot check on the beta request form (it sees your IP address and browser data).",
+      "Cloudflare, Inc. — hosting of the web application and ACARS endpoints, DNS, network security, and the Turnstile bot check on the beta request form and the sign-in page (it sees your IP address and browser data).",
       "Resend (Plus Five Five, Inc.) — delivery of transactional e-mails.",
       "Google LLC — web fonts loaded from Google servers (your IP address is visible to Google).",
     ]} />
@@ -164,7 +164,7 @@ export function CookiesContent() {
     <H>Third parties</H>
     <L items={[
       "Web fonts are loaded from Google’s servers, which see your IP address.",
-      "The beta request page loads the Cloudflare Turnstile bot check from Cloudflare’s servers, which may set a technical cookie or token to tell people from bots.",
+      "The beta request page and the sign-in page load the Cloudflare Turnstile bot check from Cloudflare’s servers, which may set a technical cookie or token to tell people from bots.",
       "The film on the landing page is played by YouTube (Google) in its privacy-enhanced mode. Nothing is loaded from YouTube until you press Play; after that YouTube may store data in your browser under its own policy.",
       "Links to Ko-fi, Discord, YouTube and SimBrief take you to sites with their own cookie policies.",
     ]} />
