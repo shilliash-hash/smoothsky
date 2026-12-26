@@ -1,3 +1,4 @@
+import { routeWaypointsSchema } from "@/lib/route-waypoints";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
@@ -119,18 +120,26 @@ export const dispatchCoopSector = createServerFn({ method: "POST" })
       aircraft: z.string().uuid(),
       to: icao,
       flightNumber: z.string().trim().max(8).optional(),
+      targetFuelGal: z.number().finite().min(0).max(1000000).optional(),
+      routeWaypoints: routeWaypointsSchema.optional(),
     }),
   )
   .handler(async ({ data, context }) => {
+    const fueled = data.targetFuelGal !== undefined; // CR-110 (docs/sql/0207)
     const { data: fid, error } = await context.supabase.rpc(
-      "dispatch_coop_sector" as never,
+      (fueled ? "dispatch_coop_sector_fueled" : "dispatch_coop_sector") as never,
       {
         p_leg: data.leg,
         p_aircraft: data.aircraft,
         p_destination: data.to,
         p_flight_number: data.flightNumber || null,
+        ...(fueled ? { p_target_fuel_gal: data.targetFuelGal } : {}),
       } as never,
     );
     if (error) throw new Error(error.message);
+    if (data.routeWaypoints) {
+      // Visual-only route; a failure here must not undo a successful dispatch.
+      await context.supabase.rpc("set_flight_route", { p_flight: fid as unknown as string, p_waypoints: data.routeWaypoints as never });
+    }
     return fid as unknown as string;
   });

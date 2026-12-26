@@ -14,6 +14,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatCr } from "@/lib/rules";
+import { fuelErrorHint, NO_FUEL_CHOICE, tankWithTarget, type FuelChoice } from "@/lib/mission-fuel";
+import { MissionFuelPanel } from "./MissionFuelPanel";
 import { RelayPreview } from "./RelayPreview";
 import { CrisisBadge } from "./CrisisBadge";
 import { Switch } from "@/components/ui/switch";
@@ -401,6 +403,8 @@ export function ActiveRelayLeg({
   const [aircraft, setAircraft] = useState("");
   const [to, setTo] = useState(leg.planned_to_icao);
   const [quote, setQuote] = useState<CoopSectorPreview | null>(null);
+  const [fuel, setFuel] = useState<FuelChoice>(NO_FUEL_CHOICE);
+  const tank = quote?.tank ? tankWithTarget(quote.tank, fuel.targetGal) : null;
   const [busy, setBusy] = useState(false);
   const waiting = leg.status === "RESERVED";
   return (
@@ -432,6 +436,7 @@ export function ActiveRelayLeg({
               onChange={(e) => {
                 setAircraft(e.target.value);
                 setQuote(null);
+                setFuel(NO_FUEL_CHOICE);
               }}
             >
               <option value="">
@@ -457,6 +462,7 @@ export function ActiveRelayLeg({
               onChange={(e) => {
                 setTo(e.target.value.toUpperCase());
                 setQuote(null);
+                setFuel(NO_FUEL_CHOICE);
               }}
             />
           </label>
@@ -469,7 +475,7 @@ export function ActiveRelayLeg({
                 setQuote(await preview({ data: { leg: leg.leg_id, aircraft, to } }));
               } catch (e) {
                 setQuote(null);
-                toast.error(e instanceof Error ? e.message : "Quote failed");
+                toast.error(e instanceof Error ? fuelErrorHint(e.message) : "Quote failed");
               } finally {
                 setBusy(false);
               }
@@ -482,14 +488,23 @@ export function ActiveRelayLeg({
             onClick={async () => {
               setBusy(true);
               try {
-                await dispatch({ data: { leg: leg.leg_id, aircraft, to } });
+                await dispatch({
+                  data: {
+                    leg: leg.leg_id,
+                    aircraft,
+                    to,
+                    ...(fuel.targetGal !== null && tank ? { targetFuelGal: tank.target_fuel_gal } : {}),
+                    ...(fuel.simbrief?.flightNumber ? { flightNumber: fuel.simbrief.flightNumber } : {}),
+                    ...(fuel.simbrief?.route ? { routeWaypoints: fuel.simbrief.route } : {}),
+                  },
+                });
                 await Promise.all([
                   refresh(),
                   qc.invalidateQueries({ queryKey: ["fleet-overview"] }),
                 ]);
                 toast.success("Relay sector dispatched — fly it with ACARS");
               } catch (e) {
-                toast.error(e instanceof Error ? e.message : "Dispatch failed");
+                toast.error(e instanceof Error ? fuelErrorHint(e.message) : "Dispatch failed");
               } finally {
                 setBusy(false);
               }
@@ -503,11 +518,23 @@ export function ActiveRelayLeg({
               {to === leg.planned_to_icao || quote.coop.final ? "Leg end" : "Technical stop"} ·{" "}
               {nm(quote.distance_nm)} flown · progress {nm(quote.coop.progress_nm)} · payout{" "}
               {formatCr(quote.coop.estimated_payout)} ({formatCr(quote.coop.estimated_immediate)} on
-              landing) · fuel {formatCr(-quote.fuel_cost)} · fees{" "}
+              landing) · trip fuel burn {formatCr(-quote.fuel_cost)} · fees{" "}
               {formatCr(-(quote.landing_fee + quote.handling_fee))}
               {!quote.coop.final && to === leg.planned_to_icao ? " (refunded at the hub)" : ""} ·
               maintenance {formatCr(-quote.maintenance)}
+              {tank?.persistent ? ` · fuel paid at dispatch ${formatCr(-tank.uplift_cost)}` : ""}
             </p>
+          )}
+          {quote && (
+            <div className="md:col-span-4">
+              <MissionFuelPanel
+                quote={quote}
+                origin={leg.current_icao}
+                destination={to}
+                choice={fuel}
+                onChange={setFuel}
+              />
+            </div>
           )}
           {lastSector && (
             <p className="text-xs text-amber md:col-span-4">

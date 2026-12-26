@@ -1,5 +1,6 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { getCoopContract, getMyCoop, getRelayBoard } from "./coop.functions";
+import type { FuelQuote } from "./mission-fuel";
 
 // CR-32 Relay Freight. No polling: long staleTime, no focus/reconnect refetch.
 // Invalidate only after the player's own reserve / release / dispatch, or with the manual Refresh button.
@@ -130,7 +131,8 @@ export type CoopActiveLeg = {
   progress_nm: number;
 };
 export type CoopMine = { active: CoopActiveLeg | null; escrow_held: number };
-export type CoopSectorPreview = {
+/** CR-110: tank, fuel_market and weight_budget arrive with docs/sql/0207; without them the fuel panel stays hidden. */
+export type CoopSectorPreview = FuelQuote & {
   distance_nm: number;
   minutes: number;
   fuel_cost: number;
