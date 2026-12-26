@@ -66,7 +66,7 @@ export async function handleBetaRequest(request: Request): Promise<Response> {
   const ipHash = await hashIp(ip ?? "unknown", pepper);
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data, error } = await supabaseAdmin.rpc("beta_request_submit" as never, {
-    p_email: d.email, p_sim: d.sim ?? null, p_heard: d.heard ?? null, p_ref: d.ref ?? null, p_message: d.message ?? null, p_ip_hash: "\\x" + ipHash,
+    p_email: d.email, p_sim: d.sim ?? null, p_heard: d.heard ?? null, p_ref: d.ref ?? null, p_message: d.message ?? null, p_ip_hash: "\\x" + ipHash, p_discord: d.discord,
   } as never);
   if (error) { console.error("[beta-request] rpc failed", error.message); return reply("error", 500); }
   const m = mapRpcResult(String(data));

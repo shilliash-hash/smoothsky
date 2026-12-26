@@ -14,6 +14,7 @@ export const BETA_TURNSTILE_ACTION = "beta_request";
 export const betaRequestSchema = z.object({
   email: z.string().trim().toLowerCase().max(254).regex(/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/),
   sim: z.enum(["MSFS2020", "MSFS2024", "XPLANE12", "OTHER"]).optional(),
+  discord: z.string().trim().transform((v) => v.replace(/^@+/, "").trim()).pipe(z.string().min(2).max(40)), // CR-113: how the admin finds the person on our server
   heard: z.string().trim().max(200).optional(),
   ref: z.string().trim().max(40).regex(/^[A-Za-z0-9_-]*$/).optional(),
   message: z.string().trim().max(500).optional(),

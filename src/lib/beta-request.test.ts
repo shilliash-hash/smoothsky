@@ -6,13 +6,19 @@ const ok = (body: unknown, init?: ResponseInit) => Promise.resolve(new Response(
 
 describe("CR-90 beta request form", () => {
   it("schema lower-cases and trims the e-mail, rejects junk", () => {
-    const r = betaRequestSchema.safeParse({ email: "  Pilot@Example.COM ", token: "t" });
+    const r = betaRequestSchema.safeParse({ email: "  Pilot@Example.COM ", token: "t", discord: "pilot_1" });
     expect(r.success && r.data.email).toBe("pilot@example.com");
-    expect(betaRequestSchema.safeParse({ email: "nope", token: "t" }).success).toBe(false);
-    expect(betaRequestSchema.safeParse({ email: "a@b.co", token: "" }).success).toBe(false);
-    expect(betaRequestSchema.safeParse({ email: "a@b.co", token: "t", sim: "FOO" }).success).toBe(false);
-    expect(betaRequestSchema.safeParse({ email: "a@b.co", token: "t", message: "x".repeat(501) }).success).toBe(false);
-    expect(betaRequestSchema.safeParse({ email: "a@b.co", token: "t", ref: "../x" }).success).toBe(false);
+    expect(betaRequestSchema.safeParse({ email: "nope", token: "t", discord: "pilot_1" }).success).toBe(false);
+    expect(betaRequestSchema.safeParse({ email: "a@b.co", token: "", discord: "pilot_1" }).success).toBe(false);
+    expect(betaRequestSchema.safeParse({ email: "a@b.co", token: "t", discord: "pilot_1", sim: "FOO" }).success).toBe(false);
+    expect(betaRequestSchema.safeParse({ email: "a@b.co", token: "t", discord: "pilot_1", message: "x".repeat(501) }).success).toBe(false);
+    expect(betaRequestSchema.safeParse({ email: "a@b.co", token: "t", discord: "pilot_1", ref: "../x" }).success).toBe(false);
+  });
+  it("CR-113: a Discord name is required, a leading @ is dropped", () => {
+    const p = (discord?: string) => betaRequestSchema.safeParse({ email: "a@b.co", token: "t", discord });
+    const r = p(" @Maverick ");
+    expect(r.success && r.data.discord).toBe("Maverick");
+    for (const bad of [undefined, "", " @ ", "x", "x".repeat(41)]) expect(p(bad).success).toBe(false);
   });
   it("Turnstile: accepts only success + right action + own hostname", async () => {
     const f = (b: unknown) => vi.fn(() => ok(b)) as unknown as typeof fetch;
@@ -46,7 +52,7 @@ describe("CR-90 beta request form", () => {
   });
   describe("handler, paths that need no network", () => {
     const post = (body: unknown, type = "application/json") => new Request("https://smoothsky.net/api/public/beta-request", { method: "POST", headers: { "content-type": type }, body: typeof body === "string" ? body : JSON.stringify(body) });
-    const base = { email: "a@b.co", token: "t" };
+    const base = { email: "a@b.co", token: "t", discord: "pilot_1" };
     it("fails closed (500) without secrets", async () => {
       vi.stubEnv("TURNSTILE_SECRET_KEY", ""); vi.stubEnv("BETA_IP_PEPPER", "");
       expect((await handleBetaRequest(post(base))).status).toBe(500);
@@ -55,7 +61,7 @@ describe("CR-90 beta request form", () => {
       vi.stubEnv("TURNSTILE_SECRET_KEY", "s"); vi.stubEnv("BETA_IP_PEPPER", "p");
       expect((await handleBetaRequest(post("x", "text/plain"))).status).toBe(415);
       expect((await handleBetaRequest(post("{nope"))).status).toBe(400);
-      expect((await handleBetaRequest(post({ email: "bad", token: "t" }))).status).toBe(400);
+      expect((await handleBetaRequest(post({ email: "bad", token: "t", discord: "pilot_1" }))).status).toBe(400);
       expect((await handleBetaRequest(post("x".repeat(7000)))).status).toBe(413);
       for (const extra of [{ website: "http://spam" }, { elapsedMs: 500 }]) {
         const r = await handleBetaRequest(post({ ...base, ...extra }));

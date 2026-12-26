@@ -32,7 +32,7 @@ const selectCls = "mt-1 h-9 w-full rounded-md border border-input bg-background 
 function RequestAccess() {
   const { ref } = Route.useSearch();
   const { betaRequests, loaded } = usePublicSiteSettings();
-  const [email, setEmail] = useState(""); const [sim, setSim] = useState(""); const [heard, setHeard] = useState(""); const [detail, setDetail] = useState("");
+  const [email, setEmail] = useState(""); const [discord, setDiscord] = useState(""); const [sim, setSim] = useState(""); const [heard, setHeard] = useState(""); const [detail, setDetail] = useState("");
   const [message, setMessage] = useState(""); const [website, setWebsite] = useState(""); const [agreed, setAgreed] = useState(false); const [onDiscord, setOnDiscord] = useState(false);
   const [token, setToken] = useState<string | null>(null); const [tsError, setTsError] = useState(false); const [resetKey, setResetKey] = useState(0);
   const [busy, setBusy] = useState(false); const [result, setResult] = useState<BetaRequestStatus | null>(null); const [problem, setProblem] = useState<string | null>(null);
@@ -46,13 +46,13 @@ function RequestAccess() {
     try {
       const res = await fetch("/api/public/beta-request", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, sim: sim || undefined, heard: heardText || undefined, ref, message: message.trim() || undefined, token, website, elapsedMs: Date.now() - started.current }),
+        body: JSON.stringify({ email, discord, sim: sim || undefined, heard: heardText || undefined, ref, message: message.trim() || undefined, token, website, elapsedMs: Date.now() - started.current }),
       });
       const j = (await res.json().catch(() => null)) as { status?: BetaRequestStatus } | null;
       const status = j?.status ?? "error";
       if (status === "ok" || status === "closed" || status === "off") setResult(status);
       else {
-        setProblem(status === "limited" ? "Too many requests from your network. Please try again tomorrow." : status === "invalid" ? "Please check the e-mail address and the security check, then try again." : "Something went wrong. Please try again in a moment.");
+        setProblem(status === "limited" ? "Too many requests from your network. Please try again tomorrow." : status === "invalid" ? "Please check the e-mail address, your Discord name and the security check, then try again." : "Something went wrong. Please try again in a moment.");
         setToken(null); setResetKey((k) => k + 1);
       }
     } catch { setProblem("Network error. Please try again."); setToken(null); setResetKey((k) => k + 1); }
@@ -71,7 +71,7 @@ function RequestAccess() {
               <h2 className="text-xl font-semibold">Thank you</h2>
               <p className="text-sm text-muted-foreground">If your address qualifies, we will e-mail you an invitation to <span className="text-foreground">{email}</span>. Then create your account with exactly that address. We review requests in the order they arrive, so it can take a few days.</p>
               <p className="text-sm text-muted-foreground">One request is enough: sending it again does not move you up the list.</p>
-              <p className="text-sm text-muted-foreground">Not on our <a className="text-primary hover:underline" href={LEGAL_OPERATOR.discord} target="_blank" rel="noopener noreferrer">Discord</a> yet? Join now: it is required for the beta.</p>
+              <p className="text-sm text-muted-foreground">Have you said hello on our <a className="text-primary hover:underline" href={LEGAL_OPERATOR.discord} target="_blank" rel="noopener noreferrer">Discord</a> yet? Do it now: without it we will not approve your request.</p>
             </div>
           ) : result === "closed" ? (
             <div className="space-y-3 text-center"><h2 className="text-xl font-semibold">The list is full for now</h2><p className="text-sm text-muted-foreground">Please try again in a few days, or join our Discord.</p></div>
@@ -80,11 +80,12 @@ function RequestAccess() {
               <div><h2 className="text-xl font-semibold">Request beta access</h2><p className="mt-1 text-sm text-muted-foreground">SmoothSky is in closed beta. Tell us where to send the invitation; we approve requests by hand.</p></div>
               {/* CR-111: Discord is a condition of the beta, said before the request is sent */}
               <div className="space-y-2 rounded-md border border-amber/50 p-3 text-sm">
-                <p className="font-semibold text-amber">Discord is required</p>
-                <p className="text-muted-foreground">You cannot take part in the beta without joining our Discord server. That is where you get SmoothSky ACARS, the desktop app that tracks your flights, as well as help and news. We write in English there; simple English is fine.</p>
+                <p className="font-semibold text-amber">Before you send this: join Discord and say hello</p>
+                <p className="text-muted-foreground">We only approve people who have joined our Discord server and introduced themselves there. A beta needs testers who talk to us: tell us in a sentence or two what you fly. Discord is also where you get SmoothSky ACARS, the desktop app that tracks your flights, as well as help and news. We write in English there; simple English is fine.</p>
                 <Button asChild size="sm" variant="outline"><a href={LEGAL_OPERATOR.discord} target="_blank" rel="noopener noreferrer">Join our Discord</a></Button>
               </div>
               <div className="space-y-1"><Label htmlFor="ra-email">E-mail</Label><Input id="ra-email" type="email" required maxLength={254} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+              <div className="space-y-1"><Label htmlFor="ra-discord">Your Discord name</Label><Input id="ra-discord" required minLength={2} maxLength={40} autoComplete="off" placeholder="The name we see on our server" value={discord} onChange={(e) => setDiscord(e.target.value)} /></div>
               <div><Label htmlFor="ra-sim">Simulator</Label>
                 <select id="ra-sim" className={selectCls} value={sim} onChange={(e) => setSim(e.target.value)}><option value="">Choose…</option>{BETA_SIMS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</select></div>
               <div><Label htmlFor="ra-heard">How did you hear about SmoothSky?</Label>
@@ -93,17 +94,17 @@ function RequestAccess() {
               <div><Label htmlFor="ra-msg">About you (optional)</Label><Textarea id="ra-msg" className="mt-1" maxLength={500} rows={3} placeholder="How you fly, what you hope to do in SmoothSky" value={message} onChange={(e) => setMessage(e.target.value)} /></div>
               <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden"><label>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label></div>
               <label className="flex items-start gap-2 text-xs text-muted-foreground">
-                <Checkbox checked={onDiscord} onCheckedChange={(v) => setOnDiscord(v === true)} className="mt-0.5" aria-label="I have joined the SmoothSky Discord server" />
-                <span>I have joined the SmoothSky Discord server. I understand that I cannot take part in the beta without it.</span>
+                <Checkbox checked={onDiscord} onCheckedChange={(v) => setOnDiscord(v === true)} className="mt-0.5" aria-label="I have joined the SmoothSky Discord server and said hello" />
+                <span>I have joined the SmoothSky Discord server and said hello there. I understand that my request will not be approved without it.</span>
               </label>
               <label className="flex items-start gap-2 text-xs text-muted-foreground">
                 <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} className="mt-0.5" aria-label="I have read the Privacy Policy" />
-                <span>I have read the <Link to="/privacy" target="_blank" className="text-primary hover:underline">Privacy Policy</Link>: my e-mail, answers and a hashed IP address are used only to handle this request.</span>
+                <span>I have read the <Link to="/privacy" target="_blank" className="text-primary hover:underline">Privacy Policy</Link>: my e-mail, Discord name, answers and a hashed IP address are used only to handle this request.</span>
               </label>
               {SITE_KEY ? <TurnstileWidget siteKey={SITE_KEY} action={BETA_TURNSTILE_ACTION} onToken={setToken} onError={() => setTsError(true)} resetKey={resetKey} /> : <p role="alert" className="text-sm text-destructive">The security check is not configured.</p>}
               {tsError && <p role="alert" className="text-sm text-destructive">The security check could not load. Disable blockers for this page and reload.</p>}
               {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
-              <Button type="submit" className="w-full" disabled={busy || !agreed || !onDiscord || !token || !email}>{busy ? "Sending…" : "Request access"}</Button>
+              <Button type="submit" className="w-full" disabled={busy || !agreed || !onDiscord || !token || !email || discord.trim().length < 2}>{busy ? "Sending…" : "Request access"}</Button>
             </form>
           )}
         </div>

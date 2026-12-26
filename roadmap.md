@@ -1002,3 +1002,9 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `/auth`: one Turnstile widget (same site key as `/request-access`), token passed as `captchaToken`; Supabase Auth verifies it. A token is single-use, so the widget is renewed after an error or a reset. `auth-captcha.ts` + tests. Privacy Policy and Cookies wording updated.
 - [x] ACARS is not affected (own key, no Supabase sign-in). No SQL, no polling.
 - [ ] PROD, in this order: push the files, check that sign-in works, only then switch on CAPTCHA protection in Supabase (Turnstile secret key). Rollback: switch it off in Supabase.
+
+## CR-113 — Beta requests: Discord name, approval only for people who talk to us
+- [x] Decision (Maciek, 2026-12-26): a request is approved only if the person joined Discord and said something there. The admin checks this by hand; the site cannot verify it.
+- [x] `docs/sql/0208_cr113_beta_discord_name.sql` (manual, replayable; requires 0185): `beta_access.discord_name`, `beta_request_submit(..., p_discord)` (old signature dropped), flag `DISCORD_DUP`, `admin_beta_list` returns the name, privacy version `2026-12-27` (editorial).
+- [x] `/request-access`: the rule is stated up front, required "Your Discord name"; Admin -> Beta access shows it under the e-mail. No new requests, no polling.
+- [ ] PROD: run 0208, then push the frontend.

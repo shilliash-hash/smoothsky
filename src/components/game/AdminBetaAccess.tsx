@@ -109,7 +109,7 @@ export function AdminBetaAccess() {
     <div className="space-y-5">
       <div>
         <h2 className="border-b border-border pb-3 text-xl font-semibold">Closed beta access (CR-67, CR-90)</h2>
-        <p className="mt-2 text-sm text-muted-foreground">Only approved e-mail addresses can create an account (Auth hook <span className="readout">hook_before_user_created</span>). Players ask on <span className="readout">/request-access</span>; you approve, they get an invitation and register with exactly that address. Existing accounts are not affected. One approval uses two e-mails (invitation + account confirmation), so the daily cap follows the Resend plan (free: 100 e-mails per day).</p>
+        <p className="mt-2 text-sm text-muted-foreground">Only approved e-mail addresses can create an account (Auth hook <span className="readout">hook_before_user_created</span>). Players ask on <span className="readout">/request-access</span>; you approve, approve only people who have joined Discord and said hello there; they get an invitation and register with exactly that address. Existing accounts are not affected. One approval uses two e-mails (invitation + account confirmation), so the daily cap follows the Resend plan (free: 100 e-mails per day).</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-8 gap-y-3 rounded-md border border-border p-3 text-sm">
@@ -160,7 +160,7 @@ export function AdminBetaAccess() {
               {rows.map((r: BetaRow) => (
                 <Fragment key={r.email}>
                   <tr className="border-t border-border">
-                    <td className="py-2">{r.email}{r.request_count > 1 && <span className="readout ml-1 text-[10px] text-muted-foreground">×{r.request_count}</span>}</td>
+                    <td className="py-2">{r.email}{r.request_count > 1 && <span className="readout ml-1 text-[10px] text-muted-foreground">×{r.request_count}</span>}{r.source === "FORM" && <span className="block text-xs text-muted-foreground">Discord: {r.discord_name ? <span className="text-foreground">{r.discord_name}</span> : "not given"}</span>}</td>
                     <td className="max-w-[16rem] truncate text-muted-foreground" title={[r.sim_platform, r.heard_from, r.ref_slug ? `ref ${r.ref_slug}` : null, r.note].filter(Boolean).join(" · ")}>
                       {r.source === "FORM" ? [r.sim_platform, r.heard_from, r.ref_slug ? `ref ${r.ref_slug}` : null].filter(Boolean).join(" · ") || "—" : (r.note ?? "added by admin")}
                     </td>
