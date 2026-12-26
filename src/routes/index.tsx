@@ -6,11 +6,13 @@ import { accountHome } from "@/lib/account-home";
 import { getWorldTelemetry } from "@/lib/world.functions";
 import { getPublicSiteSettings } from "@/lib/site-settings.functions";
 import { usePublicSiteSettings } from "@/lib/site-settings";
-import { Users, Package, Radio, MapPin, Building2, UserRound, PlaneLanding, HeartPulse, ChartNetwork, Wrench, Plane, Route as RouteIcon, Siren, type LucideIcon } from "lucide-react";
+import { Users, Package, Radio, MapPin, Building2, UserRound, PlaneLanding, HeartPulse, ChartNetwork, Wrench, Plane, Route as RouteIcon, Siren, Youtube, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/game/Logo";
 import { FidsReadout } from "@/components/game/FidsReadout";
 import { HowToStartVideo } from "@/components/game/HowToStartVideo";
+import { IntroVideo } from "@/components/game/IntroVideo";
+import { introVideoJsonLd, YOUTUBE_CHANNEL_URL } from "@/lib/youtube";
 import { LegalFooter } from "@/components/legal/LegalFooter";
 import apron from "@/assets/flight-deck-apron.webp.asset.json";
 
@@ -45,6 +47,7 @@ export const Route = createFileRoute("/")({
   { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
   { rel: "icon", type: "image/png", sizes: "96x96", href: "/favicon.png" },
 ],
+    scripts: [{ type: "application/ld+json", children: introVideoJsonLd }],
    }),
   component: Index,
 });
@@ -170,7 +173,7 @@ function Index() {
           <div className="mt-8 flex flex-wrap gap-3">
             <Button asChild size="lg"><Link to={home ?? "/auth"}>Enter Flight Deck</Link></Button>
             {betaRequests && !home && <Button asChild size="lg" variant="outline"><Link to="/request-access">Request beta access</Link></Button>}
-            <Button asChild size="lg" variant="outline"><a href="#no-grind">Why SmoothSky is different</a></Button>
+            <Button asChild size="lg" variant="outline"><a href="#film">Watch the film · 2:50</a></Button>
           </div>
           </div>
         </section>
@@ -193,7 +196,17 @@ function Index() {
         </section>
 
         <div className="mx-auto max-w-[1320px] px-6 md:px-8">
-        <section aria-labelledby="crisis-title" className="instrument mt-10 grid items-center gap-7 border-destructive/50 p-6 md:p-8 lg:grid-cols-2">
+        <section id="film" aria-labelledby="film-title" className="mt-14 grid scroll-mt-8 items-center gap-8 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:gap-12">
+          <IntroVideo />
+          <div>
+            <p className="readout text-xs uppercase text-amber">What is SmoothSky</p>
+            <h2 id="film-title" className="mt-2 text-3xl font-semibold leading-tight md:text-4xl">You land.<br /><span className="text-primary">Then what?</span></h2>
+            <p className="mt-4 text-muted-foreground">One real flight from Bardufoss to Alta, and everything that follows once it counts: the money, the aircraft, the other airlines and the world you share with them.</p>
+            <a href={YOUTUBE_CHANNEL_URL} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex items-center gap-1.5 text-sm text-primary hover:text-amber"><Youtube className="h-4 w-4" aria-hidden="true" />SmoothSky on YouTube ↗</a>
+          </div>
+        </section>
+
+        <section aria-labelledby="crisis-title" className="instrument mt-16 grid items-center gap-7 border-destructive/50 p-6 md:p-8 lg:grid-cols-2">
           <div>
             <p className="readout flex items-center gap-2 text-xs uppercase text-destructive"><Siren className="h-4 w-4" />Live crisis · only in SmoothSky</p>
             <h2 id="crisis-title" className="mt-2 text-2xl font-semibold md:text-3xl">When the real world shakes, SmoothSky responds</h2>
@@ -271,7 +284,10 @@ function Index() {
             <p className="readout text-xs uppercase text-amber">Community</p>
             <h3 className="mt-2 text-xl font-semibold">Fly with us on Discord</h3>
             <p className="mt-2 text-sm text-muted-foreground">Find a relay partner, join an airline roster, report a bug or suggest the next feature.</p>
-            <a href={DISCORD_URL} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex items-center gap-1.5 text-sm text-primary hover:text-amber"><DiscordIcon className="h-4 w-4" />Join the Discord ↗</a>
+            <div className="mt-5 flex flex-wrap gap-x-6 gap-y-3">
+            <a href={DISCORD_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm text-primary hover:text-amber"><DiscordIcon className="h-4 w-4" />Join the Discord ↗</a>
+            <a href={YOUTUBE_CHANNEL_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm text-primary hover:text-amber"><Youtube className="h-4 w-4" aria-hidden="true" />Watch on YouTube ↗</a>
+            </div>
           </div>
         </section>
         <footer className="readout mt-16 flex flex-wrap justify-between gap-3 border-t border-border pt-5 text-xs text-muted-foreground"><span>SmoothSky · Persistent Aviation World</span><span>MSFS 2020 / 2024 · X-Plane 12</span><span>Company · Career · Flight</span>{donationsEnabled ? <a href={KOFI_URL} target="_blank" rel="noopener noreferrer" className="hover:text-amber">Free to fly · Support on Ko-fi ↗</a> : <span>Free to fly</span>}</footer>

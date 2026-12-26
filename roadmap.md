@@ -972,3 +972,11 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `DispatchGuide.tsx`, `dispatch-guide.ts`; targets are marked with `data-guide="<step>"` in `dispatch.tsx`, `FuelTankPanel.tsx`, `WeightBalancePanel.tsx`. Frontend only: no SQL, no new queries, no polling.
 - [x] PROD (2026-12-26): merged (PR #6), production build passed.
 - [x] Follow-up (Maciek, 2026-12-26): the fuel step also highlights the minimum-fuel warning and says that unused fuel is not lost.
+
+## CR-109 — "What is SmoothSky" film on the landing page, YouTube channel links
+- [x] Request (Maciek, 2026-12-26): link the new film (2:50, English, on the SmoothSky YouTube channel) from the site and link the channel. The CR-104 film stays on R2.
+- [x] `IntroVideo.tsx` on `/` under the traffic board, hero button "Watch the film". Own poster in `public/`; the YouTube player (privacy-enhanced mode) loads only after Play. Ids and channel in `src/lib/youtube.ts`, plus schema.org `VideoObject`.
+- [x] Channel link: film section, Community card and the legal footer (also inside the game).
+- [x] Privacy Policy and Cookies mention YouTube; version `2026-12-26`, editorial, no re-acceptance (`docs/sql/0206_cr109_privacy_youtube.sql`, manual, replayable; requires 0182).
+- [x] No Supabase reads, no polling.
+- [ ] PROD: run 0206, then push the frontend.
