@@ -989,4 +989,4 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Fixed: relay weight ignored fuel already in the tanks, so a full aircraft could take a load above MTOW. New quotes and dispatches only; frozen quotes and flights in progress untouched.
 - [x] Local PostgreSQL 16: 20/20 (3x replay; limits, funds, airport stock, owner checks, rental, retrofit). Browser check of all three windows with test data.
 - [ ] Not included: Crew pilots still fly with automatic fuel (the airline owner pays), a separate decision.
-- [ ] PROD: run 0207, then push the frontend.
+- [x] PROD (2026-12-26): 0207 run by Maciek, checks as expected; frontend merged to main.
