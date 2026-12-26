@@ -970,4 +970,5 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] ON by default for everyone once (new key `smoothsky_dispatch_guide`; the old "hide tips" choice is not carried over), stays ON until switched off, per browser.
 - [x] Cargo step shows how much "Auto-load best mix" would add, from the quote already on screen (`cargoAdvice` → `bestPayloadMix`). The planner itself still opens with 0 kg of cargo on passenger aircraft.
 - [x] `DispatchGuide.tsx`, `dispatch-guide.ts`; targets are marked with `data-guide="<step>"` in `dispatch.tsx`, `FuelTankPanel.tsx`, `WeightBalancePanel.tsx`. Frontend only: no SQL, no new queries, no polling.
-- [ ] PROD: push the frontend files.
+- [x] PROD (2026-12-26): merged (PR #6), production build passed.
+- [x] Follow-up (Maciek, 2026-12-26): the fuel step also highlights the minimum-fuel warning and says that unused fuel is not lost.
