@@ -110,7 +110,7 @@ export function PrivacyContent() {
       "Resend (Plus Five Five, Inc.) — delivery of transactional e-mails.",
       "Google LLC — web fonts loaded from Google servers (your IP address is visible to Google).",
     ]} />
-    <P>Independent controllers, under their own privacy policies: Ko-fi and PayPal or Stripe (payments you make on Ko-fi), Discord (if you join our server; feed posts are published there), Navigraph/SimBrief (our server requests your latest flight plan with the username you saved). Public game data is visible to other players.</P>
+    <P>Independent controllers, under their own privacy policies: Ko-fi and PayPal or Stripe (payments you make on Ko-fi), Discord (if you join our server; feed posts are published there), Google (YouTube: if you press Play on the film on our landing page, your browser loads it from YouTube, which sees your IP address and browser data), Navigraph/SimBrief (our server requests your latest flight plan with the username you saved). Public game data is visible to other players.</P>
     <H>5. Transfers outside the EEA</H>
     <P>Some providers are based in the USA. Transfers rely on the EU–US Data Privacy Framework where the provider is certified, otherwise on the European Commission’s Standard Contractual Clauses. You can ask us for a copy of the safeguards.</P>
     <H>6. How long we keep data</H>
@@ -165,7 +165,8 @@ export function CookiesContent() {
     <L items={[
       "Web fonts are loaded from Google’s servers, which see your IP address.",
       "The beta request page loads the Cloudflare Turnstile bot check from Cloudflare’s servers, which may set a technical cookie or token to tell people from bots.",
-      "Links to Ko-fi, Discord and SimBrief take you to sites with their own cookie policies.",
+      "The film on the landing page is played by YouTube (Google) in its privacy-enhanced mode. Nothing is loaded from YouTube until you press Play; after that YouTube may store data in your browser under its own policy.",
+      "Links to Ko-fi, Discord, YouTube and SimBrief take you to sites with their own cookie policies.",
     ]} />
     <P>If we ever add analytics or other non-essential cookies, we will ask for your consent first.</P>
   </>;
