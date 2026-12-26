@@ -52,7 +52,7 @@ export function FuelTankPanel({ tank, value, onChange, kgPerLitre, market, reser
           <UnitToggle<VolumeUnit> label="Fuel volume unit" options={["gal", "ltr"]} value={vu} onChange={(v) => setUnits({ volume: v })} />
         </div>
       </div>
-      <div className="readout mt-2 flex flex-wrap items-baseline justify-between gap-2 text-sm">
+      <div {...(readOnly ? {} : { "data-guide": "fuel" })} className="readout mt-2 flex flex-wrap items-baseline justify-between gap-2 text-sm">
         <span>Target {vol(current)} <span className="text-xs text-muted-foreground">· {alt(current)}</span></span>
         {rental
           ? <span className="text-primary">0 SC now · billed after landing</span>
@@ -60,12 +60,12 @@ export function FuelTankPanel({ tank, value, onChange, kgPerLitre, market, reser
       </div>
       {!readOnly && <><Slider aria-label={`Target fuel (${vu})`} className="mt-3" min={min} max={max} step={1} value={[current]} onValueChange={(v) => onChange(v[0] ?? min)} disabled={max <= min} />
       <div className="readout mt-1 flex justify-between text-[10px] text-muted-foreground"><span>Min {vol(min)}</span><span>Max {vol(max)}</span></div>
-      <div className="mt-2 flex gap-2">
+      <div data-guide="fuel" className="mt-2 flex gap-2">
         {presets.map(([label, v]) => <Button key={label} size="sm" variant={v === current ? "secondary" : "outline"} className="flex-1" onClick={() => onChange(v)}>{label}</Button>)}
       </div></>}
-      <p className="readout mt-3 border border-amber/40 bg-background/40 px-2 py-1.5 text-xs text-amber">Sim load: {n(load.gal)} gal · {n(load.gal * LITRES_PER_GAL)} ltr · {n(load.lbs)} lbs · {n(load.kg)} kg</p>
+      <p {...(readOnly ? {} : { "data-guide": "fuel" })} className="readout mt-3 border border-amber/40 bg-background/40 px-2 py-1.5 text-xs text-amber">Sim load: {n(load.gal)} gal · {n(load.gal * LITRES_PER_GAL)} ltr · {n(load.lbs)} lbs · {n(load.kg)} kg</p>
       {atMinimum && !readOnly && <p role="status" className="mt-2 border-l-2 border-amber bg-amber/10 px-2 py-2 text-xs text-amber">Minimum legal fuel only (trip + reserve). Any headwind, holding or go-around can force a divert right after departure — add margin or import your SimBrief plan.</p>}
-      <FuelMarket market={market} persistent={!rental} unit={vu} />
+      {readOnly ? <FuelMarket market={market} persistent={!rental} unit={vu} /> : <div data-guide="prices"><FuelMarket market={market} persistent={!rental} unit={vu} /></div>}
     </section>
   );
 }

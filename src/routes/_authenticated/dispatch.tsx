@@ -4,7 +4,7 @@ import { useMutation, useQuery, useSuspenseQuery, useQueryClient } from "@tansta
 import { useServerFn } from "@tanstack/react-start";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import type { RouteWaypoint } from "@/lib/route-waypoints";
-import { Plane, Play, Check, X, Radar, Navigation, Diamond, Package, Droplet, CircleHelp, RefreshCw } from "lucide-react";
+import { Plane, Play, Check, X, Radar, Navigation, Diamond, Package, Droplet, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/game/AppShell";
 import { Button } from "@/components/ui/button";
@@ -39,6 +39,8 @@ import { WeightBalancePanel } from "@/components/game/WeightBalancePanel";
 import { AirliftDispatchHint } from "@/components/game/AirliftDispatchHint";
 import { HubFlightHint } from "@/components/game/HubFlightHint";
 import { InfoHint } from "@/components/game/InfoHint";
+import { DispatchGuide, DispatchGuideToggle, useDispatchGuide } from "@/components/game/DispatchGuide";
+import { cargoAdvice } from "@/lib/dispatch-guide";
 import { QuoteSupplyBadge, SupplyZoneWarning } from "@/components/game/SupplyNotice";
 import { CorridorSaturationBadge } from "@/components/game/CorridorSaturationBadge";
 import { QuoteReputationBadge } from "@/components/game/ReputationBadge";
@@ -48,21 +50,6 @@ import { ContinuationFuelNotice } from '@/components/game/ContinuationFuelNotice
 import { RecallFlightButton } from '@/components/game/RecallFlightButton';
 const RoutePreviewMap = lazy(() => import("@/components/game/RoutePreviewMap"));
 const DispatchMiniMap = lazy(() => import("@/components/game/DispatchMiniMap"));
-const DISPATCH_TIPS_KEY = "smoothsky_dispatch_tips_hidden";
-const DISPATCH_GUIDE_STEPS = [
-  {
-    title: "Choose a Mode",
-    body: "Choose Route Board for contracts or Ad-hoc for a specific destination ICAO.",
-  },
-  {
-    title: "Select a Route",
-    body: "Click an airport on the left (or the map) to open its detailed planning panel.",
-  },
-  {
-    title: "Fine-tune & Dispatch",
-    body: "Adjust PAX, cargo and fuel sliders (updates only this specific flight), then dispatch.",
-  },
-] as const;
 import { dispatchMaintenanceBlock, groundedInfo, maintenanceDueConfig } from '@/lib/maintenance';
 import { economyQuery } from '@/lib/game';
 import { bizHubSet } from '@/lib/biz-hubs';
@@ -258,8 +245,7 @@ function Dispatch() {
     const t = setTimeout(() => setHourBucket(utcHourBucket(Date.now())), msUntilNextUtcHour(Date.now()) + 500);
     return () => clearTimeout(t);
   }, [hourBucket]);
-  const [tipsHidden, setTipsHidden] = useState(true);
-  const [guideStep, setGuideStep] = useState(1);
+  const [guideOn, setGuideOn] = useDispatchGuide();
   const [quoteResult, setQuoteResult] = useState<{ key: string; context: string; value: Quote } | null>(null);
   const [busy, setBusy] = useState(false);
   const [opsLimit, setOpsLimit] = useState(10);
@@ -307,6 +293,8 @@ function Dispatch() {
   const confirmedQuote = quoteResult?.context === quoteContext ? quoteResult.value : null;
   const planning = confirmedQuote ? payloadPlanning(confirmedQuote, flightMode, passengers, cargoKg, targetFuel) : null;
   const quote = planning?.quote ?? confirmedQuote;
+  // CR-108: computed in the browser from the quote already on screen, only while the guide is on.
+  const guideCargo = useMemo(() => guideOn ? cargoAdvice(confirmedQuote, flightMode, passengers, cargoKg, targetFuel) : null, [guideOn, confirmedQuote, flightMode, passengers, cargoKg, targetFuel]);
   useEffect(() => {
     if (adhocRequested && confirmedQuote && destination === adhocRequested) {
       toast.success("Calculation finished — check and adjust PAX/cargo and fuel load in the right panel below. Optionally you can import your Simbrief flight plan. Confirm/dispatch mission and have a great flight!");
@@ -358,33 +346,6 @@ function Dispatch() {
     if (isFreighter && next === "cargo") { setCargoKg(cargoCapacity); setCargoQuoteKg(cargoCapacity); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.id, isFreighter]);
-  useEffect(() => {
-    try {
-      setTipsHidden(localStorage.getItem(DISPATCH_TIPS_KEY) === "true");
-    } catch {
-      setTipsHidden(false);
-    }
-  }, []);
-  useEffect(() => {
-    if (destination) setGuideStep(3);
-  }, [destination]);
-  const handleHideTips = () => {
-    setTipsHidden(true);
-    try {
-      localStorage.setItem(DISPATCH_TIPS_KEY, "true");
-    } catch {
-      // The guide can still be dismissed for this visit when browser storage is unavailable.
-    }
-  };
-  const handleShowTips = () => {
-    setGuideStep(destination ? 3 : 1);
-    setTipsHidden(false);
-    try {
-      localStorage.removeItem(DISPATCH_TIPS_KEY);
-    } catch {
-      // Showing the guide does not depend on browser storage being available.
-    }
-  };
   useEffect(() => {
     if (!pendingRamp || !quote?.tank) return;
     const gal = simbriefRampToGallons(pendingRamp.value, pendingRamp.unit, fuelDensity);
@@ -557,50 +518,21 @@ function Dispatch() {
               Open radar
             </Link>
           </Button>
-          <Button
-  type="button"
-  variant="outline"
-  aria-label={tipsHidden ? "Show Dispatch Quick Guide" : "Hide Dispatch Quick Guide"}
-  title={tipsHidden ? "Show Dispatch Quick Guide" : "Hide Dispatch Quick Guide"}
-  className="border-amber/60 bg-amber/10 text-amber hover:bg-amber/20 hover:text-amber"
-  onClick={() => (tipsHidden ? handleShowTips() : handleHideTips())}
->
-  <CircleHelp className="h-4 w-4" />
-  <span className="readout text-xs font-semibold tracking-wider">GUIDE</span>
-</Button>
+          <DispatchGuideToggle on={guideOn} onChange={setGuideOn} />
         </div>
       </div>
-      {!tipsHidden && (
-        <section aria-label="Dispatch Quick Guide" aria-live="polite" className="mt-5 border border-primary/30 bg-panel px-4 py-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="readout text-xs uppercase text-primary">Dispatch Quick Guide</p>
-                <span className="readout text-[10px] uppercase text-muted-foreground">Step {guideStep} of {DISPATCH_GUIDE_STEPS.length}</span>
-              </div>
-              <p className="mt-2 text-sm"><span className="readout text-amber">{guideStep}. {DISPATCH_GUIDE_STEPS[guideStep - 1]?.title}</span> — {DISPATCH_GUIDE_STEPS[guideStep - 1]?.body}</p>
-            </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              {guideStep < DISPATCH_GUIDE_STEPS.length ? (
-                <Button size="sm" variant="outline" onClick={() => setGuideStep(step => Math.min(DISPATCH_GUIDE_STEPS.length, step + 1))}>Next</Button>
-              ) : (
-                <Button size="sm" variant="outline" onClick={handleHideTips}>Done</Button>
-              )}
-              <Button size="sm" variant="ghost" onClick={handleHideTips}>Hide tips</Button>
-            </div>
-          </div>
-          <div className="mt-3 flex gap-1.5" aria-hidden="true">
-            {DISPATCH_GUIDE_STEPS.map((step, index) => (
-              <span key={step.title} className={`h-0.5 w-8 ${index + 1 === guideStep ? "bg-primary" : "bg-border"}`} />
-            ))}
-          </div>
-        </section>
-      )}
+      {guideOn && <DispatchGuide onClose={() => setGuideOn(false)} context={{
+        aircraftId: selected?.status === "AVAILABLE" ? selected.id : null,
+        aircraftLabel: `${selected?.type?.model ?? "aircraft"}, ${selected?.registration ?? ""}`,
+        originIcao: origin?.icao ?? selected?.location_icao ?? "",
+        fleetAvailable: d.fleet.some(f => f.status === "AVAILABLE"),
+        destination, boardMode, isFreighter, isRental: selectedIsRental, mode: flightMode, quote, quoteError, cargo: guideCargo, webTest: simulationEnabled,
+      }} />}
       {simulationControlsVisible(webSimAllowed, isAdmin) && <div className="mt-5 flex flex-wrap items-center gap-4 border-y border-border py-3">
         <label className="flex items-center gap-2 text-sm"><Switch checked={simulationEnabled} onCheckedChange={setSimulation} disabled={!webSimAllowed} />Simulation without ACARS</label>
         <span className="readout text-xs text-amber">{!webSimAllowed ? "ACARS LIVE MODE · web simulation disabled by administrator" : simulationEnabled ? `WEB TEST · ${String(d.rules["simulation_time_scale"])}×` : "ACARS LIVE MODE"}</span>
       </div>}
-      <section className="mt-6 border-y border-border py-5">
+      <section data-guide="aircraft" className="mt-6 border-y border-border py-5">
         <label className="text-xs uppercase text-muted-foreground" htmlFor="dispatch-aircraft">
           Aircraft
         </label>
@@ -660,12 +592,12 @@ function Dispatch() {
             <section>
               <div className="mb-3 flex flex-wrap items-center gap-2" role="tablist" aria-label="Dispatch mode">
                 <Button size="sm" role="tab" aria-selected={boardMode === "board"} variant={boardMode === "board" ? "default" : "outline"} onClick={() => setBoardMode("board")}>Route Board ({boardMode === "board" && deals.data ? deals.data.length : 30})</Button>
-                <Button size="sm" role="tab" aria-selected={boardMode === "adhoc"} variant={boardMode === "adhoc" ? "default" : "outline"} onClick={() => setBoardMode("adhoc")}>Ad-hoc / Custom ICAO</Button>
+                <Button size="sm" role="tab" data-guide="adhoc" aria-selected={boardMode === "adhoc"} variant={boardMode === "adhoc" ? "default" : "outline"} onClick={() => setBoardMode("adhoc")}>Ad-hoc / Custom ICAO</Button>
                 {boardMode === "board" && <BoardCountdown />}
               </div>
               {boardMode === "board" && <p className="mb-3 text-xs text-muted-foreground">Contracts for this aircraft, sorted by real Ⓢ/BH with automatic load. Your selected route and its price stay frozen when the board rotates.</p>}
               {boardMode === "adhoc" && <>
-              <form onSubmit={(e) => { e.preventDefault(); const icao = adhocIcao.trim().toUpperCase(); if (icao) { setAdhocIcao(icao); setDestination(icao); setAdhocConfirmed(null); setAdhocRequested(icao); } }}>
+              <form data-guide="adhoc" onSubmit={(e) => { e.preventDefault(); const icao = adhocIcao.trim().toUpperCase(); if (icao) { setAdhocIcao(icao); setDestination(icao); setAdhocConfirmed(null); setAdhocRequested(icao); } }}>
                 <label htmlFor="destination-icao" className="mb-2 block text-xs uppercase text-muted-foreground">Destination ICAO</label>
                 <div className="flex gap-2">
                   <Input id="destination-icao" aria-label="Destination ICAO" className="readout min-w-0 flex-1" value={adhocIcao} onChange={(e) => setAdhocIcao(e.target.value.toUpperCase())} placeholder="e.g. EPWA" autoComplete="off" spellCheck={false} />
@@ -677,7 +609,7 @@ function Dispatch() {
                   <p className="font-medium">Calculation finished — check and adjust PAX/cargo and fuel load in the right panel below. Optionally you can import your Simbrief flight plan. Confirm/dispatch mission and have a great flight!</p>
                 </div>
               )}
-              {adhocConfirmed && adhocConfirmed === destination && quote && <div className="mt-3 border border-border">{renderRouteTile({
+              {adhocConfirmed && adhocConfirmed === destination && quote && <div data-guide="signals" className="mt-3 border border-border">{renderRouteTile({
                 icao: destination,
                 size: selectedDestination?.size ?? 0,
                 name: selectedDestination?.name ?? destination,
@@ -696,13 +628,13 @@ function Dispatch() {
               </div>}
               <p className="mt-2 text-xs text-amber">Ad-hoc routes use the same pricing. Hops under the short-hop threshold for this aircraft tier earn a linearly reduced fare.</p>
               </>}
-              <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Income metric">
+              <div data-guide="board" className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Income metric">
                 <Button size="sm" variant={metric === "total" ? "default" : "outline"} aria-pressed={metric === "total"} onClick={() => setMetric("total")}>Ⓢ Total Net</Button>
                 <Button size="sm" variant={metric === "bh" ? "default" : "outline"} aria-pressed={metric === "bh"} onClick={() => setMetric("bh")}>Ⓢ/BH</Button>
                 <InfoHint label="Block hour estimate">Estimated contribution margin per block hour: airborne estimate + 18 min for ground operations. Weekly lease costs are excluded.</InfoHint>
               </div>
               {boardMode === "board" && <>
-              <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Freight filter">
+              <div data-guide="signals" className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Freight filter">
                 <Button size="sm" variant={industryOnly ? "default" : "outline"} aria-pressed={industryOnly} onClick={() => setIndustryOnly(value => !value)}><Package className="h-3 w-3" />Industry Match</Button>
                 <Button size="sm" variant={pavedOnly ? "default" : "outline"} aria-pressed={pavedOnly} onClick={() => setPavedOnly(value => !value)}>Paved only</Button>
                 <Button size="sm" variant={t2Plus ? "default" : "outline"} aria-pressed={t2Plus} onClick={() => setT2Plus(value => !value)}>T2+</Button>
@@ -720,7 +652,7 @@ function Dispatch() {
                 </div>
               </div>
 
-              <div aria-label="Destination results" aria-busy={deals.isFetching} className="mt-3 max-h-[800px] lg:max-h-[880px] overflow-y-auto divide-y divide-border">
+              <div data-guide="board signals" aria-label="Destination results" aria-busy={deals.isFetching} className="mt-3 max-h-[800px] lg:max-h-[880px] overflow-y-auto divide-y divide-border">
                 {destinations.map((a) => renderRouteTile(a))}
                 {deals.error && <p role="alert" className="py-4 text-destructive">Airport search unavailable. Please try again.</p>}
                 {destinations.length === 0 && (
@@ -730,7 +662,7 @@ function Dispatch() {
               </>}
             </section>
             <section className="border-t border-border pt-4 lg:border-t-0 lg:pt-0">
-              <SimbriefImport
+              <div data-guide="simbrief"><SimbriefImport
                 origin={origin?.icao ?? ""}
                 onImport={(plan) => {
                   if (plan.flightNumber && flightNumberSchema.safeParse(plan.flightNumber.slice(0, 8)).success) setFlightNumber(plan.flightNumber.slice(0, 8));
@@ -738,7 +670,7 @@ function Dispatch() {
                   setRoute(plan.route); setRouteMode("route");
                   setPendingRamp(plan.rampFuel);
                 }}
-              />
+              /></div>
               {activeRoute && <div className="mb-5">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <p className="readout text-xs uppercase text-muted-foreground">{routeMode === "route" ? `SimBrief route · ${activeRoute.length - 2} fixes` : "Direct great circle"}</p>
@@ -756,6 +688,7 @@ function Dispatch() {
               </ClientOnly>
                </div>}
                {origin && <FreightProfileCard origin={origin} destination={selectedDestination} market={quote?.freight_market ?? null} frozen={selectedDestination?.freight_branch !== undefined ? { branch: String(selectedDestination.freight_branch), match: selectedDestination.industry_match } : undefined} />}
+              <div data-guide="mode">
               <label htmlFor="flight-number" className="block text-xs uppercase text-muted-foreground">Flight number</label>
               <Input id="flight-number" className="mb-5 mt-2 readout" value={flightNumber ?? d.nextFlightNumber ?? ""} maxLength={8} onChange={(e) => setFlightNumber(e.target.value.toUpperCase())} aria-invalid={!numberValid} />
               {!numberValid ? <p role="alert" className="mb-4 text-sm text-destructive">Flight number must contain 3–8 letters or digits and start with a letter.</p> : numberTaken ? <p role="alert" className="mb-4 text-sm text-destructive">A flight with this number is already dispatched. Change the flight number.</p> : <p className="-mt-4 mb-5 text-xs text-muted-foreground">You can reuse a number, e.g. the same route every day. Only one active flight per number.</p>}
@@ -766,6 +699,7 @@ function Dispatch() {
                   <p className="mt-2">No revenue · fuel, airport fees and maintenance only.</p>
                   <p className="readout mt-2 text-xs">Full range: {Math.floor(rangeNm)} NM (100%)</p>
                 </div> : allCargo ? <p className="mt-3 text-xs text-muted-foreground">Dedicated freighter: main deck + lower hold {cargoCapacity.toLocaleString()} kg · freighter terminal stock · −{Math.round(Number(overview.rules.cargo_airport_fee_discount ?? 0.4) * 100)}% airport fees{quote?.freighter_rate ? ` · ${Math.round(quote.freighter_rate.degressive_factor * 100)}% rate above ${Math.round(quote.freighter_rate.degressive_threshold_kg / 1000)} t` : ""}</p> : null}
+              </div>
               </div>
               <p className="readout text-xs uppercase text-amber">Pre-flight estimate</p>
               <h2 className="readout mt-2 flex flex-wrap items-center gap-2 border-y border-border bg-panel py-3 text-2xl text-primary">
@@ -809,7 +743,7 @@ function Dispatch() {
                   {quote.runway_unpaved && <p className="mt-1 text-xs text-amber">[UNPAVED] No paved runway nearby — remote strip fallback</p>}
                   {quote.runway_gravel && <p className="mt-1 text-xs text-amber">[GRAVEL] Gravel runway — gravel kit{Number(quote.gravel_wear ?? 0) > 0 ? ` · wear ${formatCr(Number(quote.gravel_wear))} (${quote.gravel_cycles ?? 1} gravel cycle${(quote.gravel_cycles ?? 1) > 1 ? "s" : ""})` : ""}</p>}
                   {quote.remote_boost && <p className="mt-1 text-xs text-primary"><span className="readout rounded-sm border border-primary/60 bg-primary/10 px-1 text-[10px]">{remoteBoostLabel(quote.remote_boost_pct).toUpperCase()}</span> Isolated airport incentive included in revenue{(quote.remote_bonus ?? 0) > 0 ? `: +${formatCr(Number(quote.remote_bonus))}` : ""}.</p>}
-                  <dl className="readout mt-5 space-y-3">
+                  <dl data-guide="review" className="readout mt-5 space-y-3">
                     {[
                       ...(isFreighter ? [] : [["Ticket revenue", quote.ticket_revenue ?? quote.revenue]]),
                       ...((quote.cargo_kg ?? 0) > 0 ? [[`Cargo revenue (${quote.cargo_kg} kg)`, quote.cargo_revenue ?? 0]] : []),
@@ -852,6 +786,7 @@ function Dispatch() {
                    {quote.fob_discounts && quote.fob_discounts.savings > 0 && <div className="mt-4 border-y border-border py-3 text-xs text-primary"><p className="readout">FBO savings included · {formatCr(quote.fob_discounts.savings)}</p><p className="mt-1">Fuel {quote.fob_discounts.fuel * 100}% · Landing {quote.fob_discounts.landing * 100}% · Handling {quote.fob_discounts.handling_origin * 100}% origin / {quote.fob_discounts.handling_destination * 100}% destination · Maintenance {quote.fob_discounts.maintenance * 100}%</p></div>}
                   {mxBlock && <p className="mt-4 border-y border-destructive/40 py-3 text-xs text-destructive">{mxBlock}</p>}
                   <Button
+                    data-guide="dispatch"
                     className="mt-5 w-full"
                     disabled={
                       !!myActiveFlight || (mxStatus === "AOG" || (mxStatus === "MAJOR_DEFECT" && !ferry) || (mxGrounded !== null && !ferry)) || busy || payloadPending || rangeError || !canDispatchPayload(flightMode, quote.passengers, quote.cargo_kg ?? 0) || !numberValid || numberTaken

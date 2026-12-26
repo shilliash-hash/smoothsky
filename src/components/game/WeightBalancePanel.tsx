@@ -38,7 +38,7 @@ export function WeightBalancePanel({ budget, passengers, cargoKg, canAutoLoad, o
     ["Payload", payload, "bg-primary"],
   ] as const;
   return (
-    <section aria-label="Weight and balance" className="mt-4 border-y border-border bg-panel px-3 py-3">
+    <section data-guide="cargo" aria-label="Weight and balance" className="mt-4 border-y border-border bg-panel px-3 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <p className="readout text-xs uppercase text-primary">Weight &amp; Balance</p>

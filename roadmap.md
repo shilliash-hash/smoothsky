@@ -964,3 +964,10 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Frontend: tab `Airport Special Ops (n)` (airlines only, hidden until 0205 is deployed), `SpecialOpsBoard.tsx` reusing the relay rows and the active leg; the radar card links to `?tab=OPS&op=<id>`. One read, staleTime 10 min, refreshed after the player's own relay action or Refresh, no polling.
 - [ ] PROD: run 0205, then push the frontend.
 
+## CR-108 — Guided dispatch (switch on /dispatch)
+- [x] Request (Maciek, 2026-12-26): testers did not read the 3-step guideline; after 10+ flights one of them still flew with an empty hold.
+- [x] `GUIDE` switch replaces the old Quick Guide. ON: the page is dimmed, the part to use is highlighted, a card explains it. 11 steps: aircraft, Route Board (Total Net or per block hour), Ad-hoc, icons, SimBrief (optional), flight number and mode, fuel amount, fuel prices, cargo, result, dispatch + ACARS. Clicks pass through the dimming, so nothing is blocked.
+- [x] ON by default for everyone once (new key `smoothsky_dispatch_guide`; the old "hide tips" choice is not carried over), stays ON until switched off, per browser.
+- [x] Cargo step shows how much "Auto-load best mix" would add, from the quote already on screen (`cargoAdvice` → `bestPayloadMix`). The planner itself still opens with 0 kg of cargo on passenger aircraft.
+- [x] `DispatchGuide.tsx`, `dispatch-guide.ts`; targets are marked with `data-guide="<step>"` in `dispatch.tsx`, `FuelTankPanel.tsx`, `WeightBalancePanel.tsx`. Frontend only: no SQL, no new queries, no polling.
+- [ ] PROD: push the frontend files.
