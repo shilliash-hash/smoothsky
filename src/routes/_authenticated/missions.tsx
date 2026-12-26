@@ -29,13 +29,17 @@ import { CrisisBadge } from "@/components/game/CrisisBadge";
 import { AirliftPanel } from "@/components/game/AirliftPanel";
 import { crisisTagOf } from "@/lib/crisis";
 import { HubConnections } from "@/components/game/HubConnections";
+import { SpecialOpsBoard } from "@/components/game/SpecialOpsBoard";
+import { opsOpenShipments, specialOpsBoardQuery } from "@/lib/airport-development";
 
 export const Route = createFileRoute("/_authenticated/missions")({
   // CR-50: the Dashboard community board deep-links one offer (?mission=<uuid>); it is highlighted and opened in place.
-  // CR-49: ?tab=AIRLIFT opens the Airlift tab (Dashboard strip, dispatch hint). CR-65: ?tab=RELAY (radar Special Ops card).
-  validateSearch: (search: Record<string, unknown>): { mission?: string; tab?: "AIRLIFT" | "RELAY" } => ({
+  // CR-49: ?tab=AIRLIFT opens the Airlift tab (Dashboard strip, dispatch hint). ?tab=RELAY opens Relay Freight.
+  // CR-107: ?tab=OPS&op=<uuid> opens one Airport Special Op (radar Special Ops card).
+  validateSearch: (search: Record<string, unknown>): { mission?: string; tab?: "AIRLIFT" | "RELAY" | "OPS"; op?: string } => ({
     ...(typeof search["mission"] === "string" && /^[0-9a-f-]{36}$/i.test(search["mission"]) ? { mission: search["mission"] } : {}),
-    ...(search["tab"] === "AIRLIFT" ? { tab: "AIRLIFT" as const } : search["tab"] === "RELAY" ? { tab: "RELAY" as const } : {}),
+    ...(search["tab"] === "AIRLIFT" || search["tab"] === "RELAY" || search["tab"] === "OPS" ? { tab: search["tab"] } : {}),
+    ...(typeof search["op"] === "string" && /^[0-9a-f-]{36}$/i.test(search["op"]) ? { op: search["op"] } : {}),
   }),
   loader: async ({ context }) => {
     await Promise.all([
@@ -67,7 +71,7 @@ function countdown(to: string | null, now: number) {
 }
 
 function Missions() {
-  const { mission: focusId, tab: initialTab } = Route.useSearch();
+  const { mission: focusId, tab: initialTab, op: focusOp } = Route.useSearch();
   const { data: airlift } = useQuery(airliftBoardQuery);
   const airliftLive = airlift?.status === "ACTIVE";
   const { data } = useSuspenseQuery(missionsQuery);
@@ -93,6 +97,10 @@ function Missions() {
   const freelancer = isFreelancer(company); // CR-97: relay legs and Hub Connections need an airline
   const relay = tab === "RELAY" && !freelancer;
   const airliftTab = tab === "AIRLIFT";
+  const opsTab = tab === "OPS"; // CR-107: one cached read, also feeds the counter on the tab
+  const { data: specialOps } = useQuery({ ...specialOpsBoardQuery, enabled: !!company && !freelancer });
+  const openOps = specialOps?.filter((o) => opsOpenShipments(o).length > 0).length;
+  const missionList = !relay && !airliftTab && !opsTab;
   const shown = open.filter((m) => (tab === "ALL" || m.category === tab) && (pill === "ALL" || m.aircraft_class === pill) && (!readyOnly || (fitOf(m).atOrigin && !missionUnflyable(m))));
   return (
     <AppShell company={company ?? null}>
@@ -124,16 +132,17 @@ function Missions() {
               <TabsTrigger value="MEDEVAC">MEDEVAC ({count("MEDEVAC")})</TabsTrigger>
               <TabsTrigger value="RELIEF">Relief ({count("RELIEF")})</TabsTrigger>
               {!freelancer && <TabsTrigger value="RELAY">Relay Freight</TabsTrigger>}
+              {!freelancer && specialOps !== null && <TabsTrigger value="OPS">Airport Special Ops{openOps === undefined ? "" : ` (${openOps})`}</TabsTrigger>}
               <TabsTrigger value="AIRLIFT" className={airliftLive ? "text-amber" : undefined}>Airlift{airliftLive ? ` · LIVE ${Math.floor((airlift.delivered / Math.max(airlift.goal, 1)) * 100)}%` : ""}</TabsTrigger>
             </TabsList>
           </Tabs>
-          {!relay && !airliftTab && (
+          {missionList && (
             <label className="flex items-center gap-2 text-sm text-muted-foreground">
               <Switch checked={readyOnly} onCheckedChange={setReadyOnly} />Ready at my airports
             </label>
           )}
         </div>
-        {!relay && !airliftTab && pills.length > 1 && (
+        {missionList && pills.length > 1 && (
           <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by mission category">
             <span className="text-xs uppercase text-muted-foreground">Category</span>
             <Button size="sm" variant={pill === "ALL" ? "default" : "outline"} className="h-7 rounded-full px-3 text-xs" aria-pressed={pill === "ALL"} onClick={() => setPill("ALL")}>All ({open.length})</Button>
@@ -142,7 +151,7 @@ function Missions() {
             ))}
           </div>
         )}
-        {airliftTab ? <AirliftPanel now={now} /> : relay ? <RelayBoard fleet={airlineFleet} bonus={bonus} hasAirline={!!company} /> : (
+        {airliftTab ? <AirliftPanel now={now} /> : opsTab ? <SpecialOpsBoard fleet={airlineFleet} bonus={bonus} hasAirline={!!company && !freelancer} focusId={focusOp} now={now} /> : relay ? <RelayBoard fleet={airlineFleet} bonus={bonus} hasAirline={!!company} /> : (
           <div className="mt-3 divide-y divide-border border-y border-border">
             {shown.map((m) => <MissionRow key={m.id} mission={m} now={now} canAccept={active.length === 0} fit={fitOf(m)} fleet={airlineFleet} bonus={bonus} focused={m.id === focusId} />)}
             {shown.length === 0 && <p className="py-8 text-muted-foreground">{open.length === 0 ? "No open missions right now." : "No missions match this filter."}</p>}

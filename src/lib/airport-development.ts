@@ -5,6 +5,7 @@
  */
 import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import type { CoopBoardRow } from "./coop";
 
 export type AirportDevCard = {
   icao: string;
@@ -123,6 +124,34 @@ export const specialOpsDetailQuery = (id: string | null) =>
     refetchInterval: false,
     refetchOnWindowFocus: false,
   });
+
+/** CR-107 (docs/sql/0205): one Airport Special Op with its live shipments in the relay-board shape. */
+export type SpecialOpsBoardRow = Omit<SpecialOpsDetail, "status" | "created_at" | "contracts"> & {
+  delivered: number;
+  contracts: CoopBoardRow[];
+};
+
+/** One read (<= 60 ops) for the Missions tab and its counter. null before 0205 is deployed: the tab stays hidden. */
+export const specialOpsBoardQuery = queryOptions({
+  queryKey: ["special-ops-board"],
+  queryFn: async () => {
+    const { data, error } = await supabase.rpc("get_special_ops_board" as never);
+    if (error) {
+      if (missingFn(error)) return null;
+      throw new Error(error.message);
+    }
+    return (data ?? []) as unknown as SpecialOpsBoardRow[];
+  },
+  staleTime: 10 * 60_000,
+  gcTime: 30 * 60_000,
+  refetchInterval: false,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+});
+
+/** Shipments this airline can reserve now: free ones, plus those waiting for its own first refusal. */
+export const opsOpenShipments = (op: Pick<SpecialOpsBoardRow, "contracts">) =>
+  op.contracts.filter((c) => c.state === "AVAILABLE" || (c.state === "ROFR" && c.rofr_mine));
 
 /** "L3" — level 1 is the starting state of every airport. */
 export const devLevelLabel = (level: number | null | undefined) => `L${Math.max(1, Math.round(level ?? 1))}`;

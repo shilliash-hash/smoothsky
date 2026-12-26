@@ -179,7 +179,8 @@ export const myCoopQuery = queryOptions({
   ...NO_REFETCH,
 });
 
-export const COOP_KEYS = [["coop-board"], ["coop-my"]] as const;
+/** CR-107: Airport Special Ops shipments are relay contracts, so every relay action refreshes both boards. */
+export const COOP_KEYS = [["coop-board"], ["coop-my"], ["special-ops-board"], ["special-ops-detail"]] as const;
 
 export const cargoLabel: Record<string, string> = {
   MINING_OFFSHORE: "Mining & offshore equipment",

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { devCapRoom, devLevelLabel, devProgressLabel, opsShipmentsSummary, timeLeft } from "./airport-development";
+import { devCapRoom, devLevelLabel, devProgressLabel, opsOpenShipments, opsShipmentsSummary, specialOpsBoardQuery, timeLeft } from "./airport-development";
 import { radarImportance } from "./radar-cells";
 import { readFileSync } from "node:fs";
 
@@ -70,4 +70,19 @@ describe("CR-74 home base panel helpers", () => {
     expect(myBaseToday(dev, { icao: "ENGM", level: 1, progress_pct: 12, frozen: false, my_today_pct: 20, target_pax: 1, target_cargo_kg: 1 }, new Date("2026-12-15T10:00:00Z")).full).toBe(true);
   });
   it("counts down to 00:00 UTC", () => { expect(untilUtcMidnight(new Date("2026-12-15T18:24:00Z"))).toBe("5 h 36 min"); });
+});
+
+describe("CR-107 Airport Special Ops tab", () => {
+  it("counts only shipments this airline can reserve", () => {
+    const rows = [
+      { state: "AVAILABLE", rofr_mine: false }, { state: "ROFR", rofr_mine: true }, { state: "ROFR", rofr_mine: false },
+      { state: "RESERVED", rofr_mine: false }, { state: "IN_FLIGHT", rofr_mine: false },
+    ] as never;
+    expect(opsOpenShipments({ contracts: rows })).toHaveLength(2);
+  });
+  it("reads once and never polls", () => {
+    expect(specialOpsBoardQuery.staleTime).toBe(600_000);
+    expect(specialOpsBoardQuery.refetchInterval).toBe(false);
+    expect(specialOpsBoardQuery.refetchOnWindowFocus).toBe(false);
+  });
 });
