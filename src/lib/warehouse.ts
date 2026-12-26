@@ -5,6 +5,8 @@
  * Every rule and every SC is decided in SQL; this file only formats.
  */
 import { queryOptions } from "@tanstack/react-query";
+import type { FuelQuote } from "@/lib/mission-fuel";
+import type { RouteWaypoint } from "@/lib/route-waypoints";
 import { supabase } from "@/integrations/supabase/client";
 import { FREIGHT_CATEGORIES, type FreightCategory } from "@/lib/freight-matrix";
 
@@ -56,7 +58,9 @@ export type WarehouseHub = {
 };
 export type WarehouseShipment = { id: string; category: FreightCategory; kg: number; lines?: LoadLine[] | null; market_kg?: number; destination: string; status: "PENDING" | "IN_FLIGHT" | "DELIVERED" | "RETURNED" | "LOST"; flight_id: string | null; created_at: string };
 export type WarehouseAircraft = { id: string; registration: string; model: string; is_freighter: boolean; cargo_kg: number; pax: number };
-export type ShipmentQuote = {
+/** CR-110: tank, fuel_market, weight_budget and fuel_cost arrive with docs/sql/0207; without them the fuel panel stays hidden. */
+export type ShipmentQuote = FuelQuote & {
+  fuel_cost?: number;
   error: string | null;
   passengers?: number;
   cargo_kg?: number;
@@ -171,12 +175,12 @@ export async function installWarehouse(base: string) {
 
 export type LoadLine = { category: FreightCategory; kg: number };
 /** marketKg: kg from the airport pool on top of the goods; null (quote only) = as much as fits. */
-export type ShipmentInput = { aircraft: string; destination: string; lines: LoadLine[]; marketKg: number | null; passengers: number | null; flightNumber: string };
+export type ShipmentInput = { aircraft: string; destination: string; lines: LoadLine[]; marketKg: number | null; passengers: number | null; flightNumber: string; targetFuelGal: number | null; routeWaypoints?: RouteWaypoint[] | undefined };
 
 /** Exact price of a warehouse load with an optional top-up from the airport pool (same SQL pricing as the dispatch, nothing is written). */
 export async function quoteShipment(i: ShipmentInput) {
   const { data, error } = await supabase.rpc("warehouse_load_quote" as never, {
-    p_aircraft: i.aircraft, p_destination: i.destination, p_lines: i.lines, p_market_kg: i.marketKg, p_target_fuel_gal: null, p_passengers: i.passengers,
+    p_aircraft: i.aircraft, p_destination: i.destination, p_lines: i.lines, p_market_kg: i.marketKg, p_target_fuel_gal: i.targetFuelGal, p_passengers: i.passengers,
   } as never);
   if (error) throw new Error(error.message);
   return data as unknown as ShipmentQuote;
@@ -188,10 +192,12 @@ export async function dispatchShipment(i: ShipmentInput) {
   if (sync.error) throw new Error(sync.error.message);
   const { data, error } = await supabase.rpc("dispatch_warehouse_load" as never, {
     p_aircraft: i.aircraft, p_destination: i.destination, p_flight_number: i.flightNumber, p_lines: i.lines, p_market_kg: i.marketKg ?? 0,
-    p_target_fuel_gal: null, p_passengers: i.passengers,
+    p_target_fuel_gal: i.targetFuelGal, p_passengers: i.passengers,
   } as never);
   if (error) throw new Error(error.message);
   const fid = data as unknown as string;
+  // Visual-only SimBrief route; a failure here must not undo a successful dispatch.
+  if (i.routeWaypoints) await supabase.rpc("set_flight_route", { p_flight: fid, p_waypoints: i.routeWaypoints as never });
   const mark = await supabase.rpc("mark_flight_acars" as never, { p_flight: fid } as never);
   // The flight exists already; /dispatch would surface this, here the warehouse window reports it without undoing the dispatch.
   if (mark.error) console.warn("mark_flight_acars", mark.error.message);

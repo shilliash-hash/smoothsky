@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Factory, Package, PlaneTakeoff, RefreshCw, Warehouse as WarehouseIcon, Info } from "lucide-react";
 import { toast } from "sonner";
@@ -9,6 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { displayTerminology } from "@/lib/display-terminology";
 import { formatCr } from "@/lib/rules";
+import { fuelErrorHint, maxFuelWithoutMarketCargo, NO_FUEL_CHOICE, tankWithTarget, type FuelChoice } from "@/lib/mission-fuel";
+import { MissionFuelPanel } from "./MissionFuelPanel";
 import { routeBetween, routePledgesQuery, type ScheduledRoute } from "@/lib/route-pledges";
 import type { FreightCategory } from "@/lib/freight-matrix";
 import {
@@ -210,6 +212,12 @@ function ShipDialog({ hub, dest, route, onClose }: { hub: WarehouseHub; dest: Wa
   const [numEdit, setNum] = useState<string | null>(null);
   const num = numEdit ?? route?.flight_number ?? "";
   const [quote, setQuote] = useState<ShipmentQuote | null>(null);
+  const [fuel, setFuel] = useState<FuelChoice>(NO_FUEL_CHOICE);
+  /** Fuel weight changes how much market cargo fits, so this window prices the load again once the slider rests. */
+  const [repricing, setRepricing] = useState(false);
+  const repriceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const repriceRun = useRef(0);
+  useEffect(() => () => clearTimeout(repriceTimer.current), []);
   const [busy, setBusy] = useState(false);
   const ac = aircraft.find(a => a.id === acId) ?? aircraft[0];
   const wanted = stored.filter(c => c.wanted);
@@ -220,25 +228,49 @@ function ShipDialog({ hub, dest, route, onClose }: { hub: WarehouseHub; dest: Wa
   const p = ac?.is_freighter ? null : pax === "" ? null : Number(pax);
   const numOk = num === "" || /^[A-Z][A-Z0-9]{2,7}$/.test(num);
   const valid = !!ac && !!dest && load.lines.length > 0 && !load.error && numOk && (p === null || (Number.isInteger(p) && p >= 0 && p <= ac.pax));
-  const input = (marketKg: number | null) => ({ aircraft: ac!.id, destination: dest!.icao, lines: load.lines, marketKg, passengers: p, flightNumber: num });
-  const reset = () => { setQuote(null); };
+  const input = (marketKg: number | null, targetFuelGal: number | null) => ({ aircraft: ac!.id, destination: dest!.icao, lines: load.lines, marketKg, passengers: p, flightNumber: num, targetFuelGal });
+  const maxFuel = quote && !quote.error ? maxFuelWithoutMarketCargo(quote, quote.warehouse?.market_kg ?? 0) : undefined;
+  const tank = quote?.tank ? tankWithTarget(quote.tank, fuel.targetGal, maxFuel) : null;
+  const stopReprice = () => { clearTimeout(repriceTimer.current); repriceRun.current++; setRepricing(false); };
+  const reset = () => { stopReprice(); setQuote(null); setFuel(NO_FUEL_CHOICE); };
+  const changeFuel = (next: FuelChoice) => {
+    // A scheduled route keeps its own flight number; otherwise the SimBrief number fills the field, as in /dispatch.
+    if (next.simbrief?.flightNumber && next.simbrief !== fuel.simbrief && !route) setNum(next.simbrief.flightNumber);
+    setFuel(next);
+    if (!fill || next.targetGal === fuel.targetGal) return;
+    stopReprice(); setRepricing(true);
+    const run = repriceRun.current;
+    repriceTimer.current = setTimeout(async () => {
+      try {
+        const q = await quoteShipment(input(null, next.targetGal));
+        if (run !== repriceRun.current) return;
+        if (q.error) { toast.error(displayTerminology(q.error)); setFuel({ ...next, targetGal: quote?.tank?.target_fuel_gal ?? null }); } else setQuote(q);
+      } catch (e) {
+        if (run !== repriceRun.current) return;
+        toast.error(e instanceof Error ? displayTerminology(e.message) : "Something went wrong");
+        setFuel({ ...next, targetGal: quote?.tank?.target_fuel_gal ?? null });
+      }
+      setRepricing(false);
+    }, 400);
+  };
   const pick = (c: FreightCategory, v: Partial<{ on: boolean; kg: string }>) => { setPicked(s => ({ ...s, [c]: { ...choice(c), ...v } })); reset(); };
-  const close = () => { if (!busy) { onClose(); setQuote(null); setPicked(NO_CHOICE); setFill(true); setPax(""); setNum(null); } };
+  const close = () => { if (!busy) { onClose(); reset(); setPicked(NO_CHOICE); setFill(true); setPax(""); setNum(null); } };
   const getQuote = async () => {
     if (!valid) return;
+    stopReprice(); setFuel(NO_FUEL_CHOICE);
     setBusy(true);
-    try { setQuote(await quoteShipment(input(fill ? null : 0))); } catch (e) { toast.error(e instanceof Error ? displayTerminology(e.message) : "Something went wrong"); } finally { setBusy(false); }
+    try { setQuote(await quoteShipment(input(fill ? null : 0, null))); } catch (e) { toast.error(e instanceof Error ? displayTerminology(e.message) : "Something went wrong"); } finally { setBusy(false); }
   };
   const send = async () => {
-    if (!valid || !quote) return;
+    if (!valid || !quote || repricing) return;
     setBusy(true);
     try {
       const market = quote.warehouse?.market_kg ?? 0;
-      await dispatchShipment(input(market));
+      await dispatchShipment({ ...input(market, fuel.targetGal !== null && tank ? tank.target_fuel_gal : null), routeWaypoints: fuel.simbrief?.route ?? undefined });
       await qc.invalidateQueries({ refetchType: "none" });
       await qc.invalidateQueries({ queryKey: WAREHOUSE_KEY });
       toast.success(`${ac!.registration} dispatched to ${dest!.icao} with ${kgLabel(load.total)} from the warehouse${market > 0 ? ` and up to ${kgLabel(market)} from the airport` : ""}`);
-      setBusy(false); onClose(); setQuote(null); setPicked(NO_CHOICE); setFill(true); setPax(""); setNum(null);
+      setBusy(false); onClose(); reset(); setPicked(NO_CHOICE); setFill(true); setPax(""); setNum(null);
     } catch (e) { toast.error(e instanceof Error ? displayTerminology(e.message) : "Something went wrong"); setBusy(false); }
   };
   const w = quote?.warehouse;
@@ -274,7 +306,7 @@ function ShipDialog({ hub, dest, route, onClose }: { hub: WarehouseHub; dest: Wa
           : route.week.frozen ? `Your scheduled route ${route.flight_number} is frozen this week, so this flight does not count.`
           : ac?.is_freighter || p === 0 ? `Your scheduled route ${route.flight_number} counts passengers, so a flight without them does not count.`
           : `Counts towards your scheduled route ${route.flight_number}: ${route.week.pax} of ${route.week.target} PAX this week.`}</p>}
-        {quote && (quote.error ? <p role="alert" className="text-sm text-destructive">{displayTerminology(quote.error)}</p>
+        {quote && (quote.error ? <p role="alert" className="text-sm text-destructive">{fuelErrorHint(displayTerminology(quote.error))}</p>
           : <dl className="readout grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 rounded bg-panel p-3 text-sm">
             {w?.lines.map(l => <Fragment key={l.category}><dt className="text-muted-foreground">{categoryShort(l.category)} · {kgFmt(l.kg)} kg · +{pct(l.bonus_pct)} {l.live_pct > l.locked_pct ? "live" : "locked"}</dt><dd className="text-right">{formatCr(l.revenue)}</dd></Fragment>)}
             {fill && <><dt className="text-muted-foreground">Market cargo · {kgFmt(w?.market_kg ?? 0)} kg</dt><dd className="text-right">{formatCr(w?.market_revenue ?? 0)}</dd></>}
@@ -283,10 +315,11 @@ function ShipDialog({ hub, dest, route, onClose }: { hub: WarehouseHub; dest: Wa
             <dt className="text-muted-foreground">Total revenue</dt><dd className="text-right">{formatCr(quote.revenue ?? 0)}</dd>
             <dt className="font-semibold">Estimated margin</dt><dd className={`text-right font-semibold ${(quote.net ?? 0) >= 0 ? "text-primary" : "text-destructive"}`}>{formatCr(quote.net ?? 0)}</dd>
           </dl>)}
-        <p className="text-xs text-muted-foreground">Fuel is planned automatically (trip + reserve). For tankering or a custom fuel load use /dispatch for normal cargo. The flight is tracked by ACARS like any other.</p>
+        {quote && !quote.error && <MissionFuelPanel quote={quote} origin={hub.icao} destination={dest?.icao ?? ""} choice={fuel} onChange={changeFuel} maxGal={maxFuel} showNumber={false} />}
+        <p className="text-xs text-muted-foreground">{quote?.tank ? `More fuel leaves less room for market cargo.${tank?.persistent ? ` Fuel paid at dispatch: ${formatCr(tank.uplift_cost)}.` : ""} ` : quote ? "" : "Get the price first, then choose your fuel. "}The flight is tracked by ACARS like any other.</p>
         <div className="flex justify-end gap-2">
           <Button variant="outline" disabled={busy || !valid} onClick={getQuote}>Get price</Button>
-          <Button disabled={busy || !valid || !quote || !!quote.error} onClick={send}><PlaneTakeoff className="h-4 w-4" />Dispatch</Button>
+          <Button disabled={busy || repricing || !valid || !quote || !!quote.error} onClick={send}><PlaneTakeoff className="h-4 w-4" />Dispatch</Button>
         </div>
       </div>}
     </DialogContent>

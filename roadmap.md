@@ -980,3 +980,13 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Privacy Policy and Cookies mention YouTube; version `2026-12-26`, editorial, no re-acceptance (`docs/sql/0206_cr109_privacy_youtube.sql`, manual, replayable; requires 0182).
 - [x] No Supabase reads, no polling.
 - [ ] PROD: run 0206, then push the frontend.
+
+## CR-110 — Fuel choice and SimBrief for missions, relay and warehouse shipments
+- [x] Request (Maciek, 2026-12-26): missions were dispatched with automatic (mostly minimum) fuel, no prices and no SimBrief. Decision: the /dispatch fuel panel in all three windows: Special Missions, Relay Freight (with Airport Special Ops) and warehouse shipments.
+- [x] `MissionFuelPanel.tsx` (reuses `FuelTankPanel` + `SimbriefImport`), `mission-fuel.ts`: slider, Min safe / Comfort / Tanker max, prices at both ends, uplift paid at dispatch, OFP ramp fuel, flight number and route. Route and load are fixed, so an OFP to another airport is refused.
+- [x] Egress: moving the slider sends no request in missions and relay. The warehouse window prices again 400 ms after the slider rests, only with market cargo on (fuel takes its place). No polling. A mission dispatch no longer refetches every cached query, only the missions and the fleet.
+- [x] `docs/sql/0207_cr110_mission_fuel_choice.sql` (manual, replayable; requires 0057, 0076, 0117, 0127, 0203): `coop_sector_preview` returns tank / fuel_market / weight_budget and uses the ownership terms; new `dispatch_coop_sector_fueled`; `warehouse_load_quote` returns the tank data. Special Missions need no SQL.
+- [x] Fixed: relay weight ignored fuel already in the tanks, so a full aircraft could take a load above MTOW. New quotes and dispatches only; frozen quotes and flights in progress untouched.
+- [x] Local PostgreSQL 16: 20/20 (3x replay; limits, funds, airport stock, owner checks, rental, retrofit). Browser check of all three windows with test data.
+- [ ] Not included: Crew pilots still fly with automatic fuel (the airline owner pays), a separate decision.
+- [ ] PROD: run 0207, then push the frontend.

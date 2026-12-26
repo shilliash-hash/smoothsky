@@ -24,6 +24,8 @@ import { acceptMission, cancelMission } from "@/lib/missions.functions";
 import { flightAction } from "@/lib/operations.functions";
 import type { Quote } from "@/lib/operations";
 import { formatCr } from "@/lib/rules";
+import { fuelErrorHint, NO_FUEL_CHOICE, tankWithTarget, type FuelChoice } from "@/lib/mission-fuel";
+import { MissionFuelPanel } from "@/components/game/MissionFuelPanel";
 import { RelayBoard } from "@/components/game/RelayBoard";
 import { CrisisBadge } from "@/components/game/CrisisBadge";
 import { AirliftPanel } from "@/components/game/AirliftPanel";
@@ -283,15 +285,17 @@ function ActiveMission({ mission: m, now, companyId }: { mission: Mission; now: 
   );
   const [aircraft, setAircraft] = useState("");
   const [quote, setQuote] = useState<Quote | null>(null);
+  const [fuel, setFuel] = useState<FuelChoice>(NO_FUEL_CHOICE);
+  const tank = quote?.tank ? tankWithTarget(quote.tank, fuel.targetGal) : null;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pay = missionPayout(Number(m.payout), m.deadline_at, now);
   useEffect(() => {
-    setQuote(null); setError("");
+    setQuote(null); setError(""); setFuel(NO_FUEL_CHOICE);
     if (!aircraft) return;
     let live = true;
     action({ data: { action: "quote", aircraft, destination: m.destination_icao, mission: m.id } })
-      .then((q) => live && setQuote(q as Quote)).catch((e) => live && setError(e.message));
+      .then((q) => live && setQuote(q as Quote)).catch((e) => live && setError(fuelErrorHint(e.message)));
     return () => { live = false; };
   }, [aircraft, m.id, m.destination_icao, action]);
   return (
@@ -320,12 +324,20 @@ function ActiveMission({ mission: m, now, companyId }: { mission: Mission; now: 
           </label>
           <Button disabled={busy || !quote} onClick={async () => {
             setBusy(true);
-            try { await action({ data: { action: "dispatch", aircraft, destination: m.destination_icao, mission: m.id } }); await qc.invalidateQueries(); toast.success("Mission flight dispatched"); }
-            catch (e) { toast.error(e instanceof Error ? e.message : "Dispatch failed"); }
+            try { await action({ data: { action: "dispatch", aircraft, destination: m.destination_icao, mission: m.id,
+                ...(fuel.targetGal !== null && tank ? { targetFuelGal: tank.target_fuel_gal } : {}),
+                ...(fuel.simbrief?.flightNumber ? { flightNumber: fuel.simbrief.flightNumber } : {}),
+                ...(fuel.simbrief?.route ? { routeWaypoints: fuel.simbrief.route } : {}) } });
+              // Everything is stale after a dispatch, but only the data on this page is read again now.
+              await qc.invalidateQueries({ refetchType: "none" });
+              await Promise.all([qc.invalidateQueries({ queryKey: ["missions"] }), qc.invalidateQueries({ queryKey: ["fleet-overview"] })]);
+              toast.success("Mission flight dispatched"); }
+            catch (e) { toast.error(e instanceof Error ? fuelErrorHint(e.message) : "Dispatch failed"); }
             finally { setBusy(false); }
           }}><Plane className="h-4 w-4" />Dispatch mission</Button>
           {error && <p role="alert" className="text-sm text-destructive md:col-span-2">{error}</p>}
-          {quote && <p className="readout text-xs text-muted-foreground md:col-span-2">Payout {formatCr(quote.revenue)} · fuel {formatCr(-quote.fuel_cost)} · fees {formatCr(-(quote.landing_fee + quote.handling_fee))} · maintenance {formatCr(-quote.maintenance)} · net {formatCr(quote.net)}</p>}
+          {quote && <p className="readout text-xs text-muted-foreground md:col-span-2">Payout {formatCr(quote.revenue)} · trip fuel burn {formatCr(-quote.fuel_cost)} · fees {formatCr(-(quote.landing_fee + quote.handling_fee))} · maintenance {formatCr(-quote.maintenance)} · net {formatCr(quote.net)}{tank?.persistent ? ` · fuel paid at dispatch ${formatCr(-tank.uplift_cost)}` : ""}</p>}
+          {quote && <div className="md:col-span-2"><MissionFuelPanel quote={quote} origin={m.origin_icao} destination={m.destination_icao} choice={fuel} onChange={setFuel} /></div>}
         </div>
       ) : <p className="mt-4 text-sm text-muted-foreground">Missions are flown on airline aircraft. <Link to="/onboarding" className="text-primary underline">Found an airline</Link> to dispatch it.</p>)}
       <div className="mt-4 flex flex-wrap items-center gap-3">
