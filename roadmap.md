@@ -1036,3 +1036,11 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `AdminActivationFunnel.tsx`, `admin-funnel.ts`, `admin-funnel.functions.ts`; Admin -> Players & moderation -> Activation funnel.
 - [x] Egress: one small reply for all periods, only when the section is open, `staleTime` 15 min, no polling. No new table, trigger, cron or write.
 - [ ] PROD: run 0213, then push the frontend.
+
+## CR-120 — ACARS printer on the Dashboard (daily report about other airlines at my bases)
+- [x] Request (Maciek, 2026-12-27): a small cockpit printer under the notice board; paper hangs from it until the report of the previous UTC day is torn off.
+- [x] `docs/sql/0214_cr120_acars_daily_report.sql` (manual, replayable; requires 0115, 0117, 0130): ONE read-only function `acars_daily_report(p_company)`: home base + open FBOs (<= 3), COMPLETED flights of other owners by settlement time. Per airline: ARR / DEP, relay cargo handed off or delivered, and uplift of at least 10 % of a pool's capacity (fuel type, belly cargo, freighter) from the frozen estimate. Max 5 lines per airport and section.
+- [x] Privacy as in 0130: airline name / code and daily totals only; private aircraft of other players are one PRIVATE line. Nothing about flight numbers, routes, aircraft or money.
+- [x] Egress: one RPC per airline, browser and UTC day (reply kept in `localStorage`, also survives a reload), `staleTime` Infinity, no polling, no timer, not in `dashboardRefreshKeys`. "Torn off" is stored only in `localStorage` by report date; no database write.
+- [x] Frontend: `AcarsPrinter.tsx`, `acars-daily-report.ts` (+ test), `dashboard.tsx`, `guide.tsx`. No rival traffic = `OWN TRAFFIC: n FLIGHTS`; 0 / 0 = no paper. Hidden for freelancers. Works (idle) before 0214.
+- [x] PROD (2026-12-27): 0214 run by Maciek; frontend merged to main.

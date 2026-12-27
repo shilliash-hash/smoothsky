@@ -25,6 +25,7 @@ import { DashboardAtmosphere } from "@/components/game/DashboardAtmosphere";
 import { DashboardFlightSync } from "@/components/game/DashboardFlightSync";
 import { CrisisHeadlines } from "@/components/game/CrisisHeadlines";
 import { CommunityBoard } from "@/components/game/CommunityBoard";
+import { AcarsPrinter } from "@/components/game/AcarsPrinter";
 import { MaintenanceStrip, MaintenanceTag } from "@/components/game/MaintenanceTag";
 import { dueLabel, maintenanceDue, maintenanceDueConfig } from "@/lib/maintenance";
 import { FreelancerCard } from "@/components/game/FreelancerCard";
@@ -98,7 +99,7 @@ function Dashboard() {
 
       {/* CR-50 UI: notice board (2/3) beside Operational flights (1/3); Fleet (1/3) beside Transaction history (2/3). */}
       <div className="mt-6 grid items-stretch gap-8 lg:grid-cols-3">
-        <div className="relative min-w-0 lg:col-span-2"><CommunityBoard /><MaintenanceTag due={due} onShowInFleet={showInFleet} onHover={setDueHover} /></div>
+        <div className="relative flex min-w-0 flex-col lg:col-span-2 lg:block"><CommunityBoard /><MaintenanceTag due={due} onShowInFleet={showInFleet} onHover={setDueHover} />{/* CR-120 */}{!freelancer && <AcarsPrinter key={c.id} companyId={c.id} />}</div>
         <OperationalFlightsBoard companyId={c.id} />
       </div>
 
