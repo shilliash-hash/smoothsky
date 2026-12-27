@@ -246,8 +246,15 @@ const MANUAL: ChapterDef[] = [
         <>The card on your <L to="/dashboard">dashboard</L> shows two goals: net earnings and the number of flights. Only your own ACARS flights count.</>,
         <>At the goal your airline gets the normal starting capital and keeps half of your cash. The other half goes to your pilot wallet.</>,
         <>You may convert earlier. The airline then gets only the normal starting capital, and the cash above your freelancer start goes to your wallet.</>,
-        <>The conversion happens once and cannot be undone. Your logbook, ratings and private aircraft stay with you. Contracts with other airlines end.</>,
+        <>The conversion cannot be undone on the spot. Your logbook, ratings and private aircraft stay with you. Contracts with other airlines end.</>,
       ] },
+      { heading: "Closing your airline", points: [
+        <>An airline owner can go back to freelancing with <K>Close the airline</K> in <L to="/profile">/profile</L>, when the option is open. The window shows every amount before you confirm.</>,
+        <>Owned aircraft are sold to the broker, leases end under their normal terms and rentals are returned. FBO bases, warehouses, routes, pilot contracts and your alliance membership end. Stakeholders get their share of the cash.</>,
+        <>The starting capital goes back. Part of the profit goes to your pilot wallet now, up to a limit, and the rest is frozen until you start an airline again. You begin with the freelancer capital.</>,
+        <>Finish your flights first. A new or leased aircraft that cannot be sold or returned yet, an open PIREP review or leading an alliance also has to be sorted out before.</>,
+        <>A new airline needs a waiting time and the full freelancer goal. There is no early start after closing.</>,
+      ], warning: <>If the airline is in debt, the debt is written off, but your private aircraft and pilot wallet are lost.</> },
       { heading: "Private aircraft", points: [
         <>Buy one small aircraft from your pilot wallet in <L to="/profile">/profile</L>, or pick a used one on the <L to="/used-market">used market</L>. Only you can fly it.</>,
         <>Fly it from <L to="/crew">/crew</L>. Your wallet pays the costs and receives the profit.</>,

@@ -31,6 +31,7 @@ export function FreelancerCard() {
   const [restarting, setRestarting] = useState(false);
   const [busy, setBusy] = useState(false);
   if (!s?.active) return null;
+  const returnFrom = s.return_at ? `${s.return_at.slice(0, 16).replace("T", " ")} UTC` : null;
 
   async function freshStart() {
     if (busy) return;
@@ -55,10 +56,11 @@ export function FreelancerCard() {
         <p className="mt-3 text-sm text-muted-foreground">{s.ready
           ? <>Your airline would start with <strong className="text-foreground">{formatCr(s.full.company)}</strong> and {formatCr(s.full.wallet)} would go to your pilot wallet.</>
           : <>At the goal your airline starts with {formatCr(s.airline_capital)} plus half of your cash. The other half goes to your pilot wallet.</>}</p>
+        {s.returner && <p className="mt-2 text-sm text-muted-foreground">{Number(s.frozen) > 0 && <>Your frozen <strong className="text-foreground">{formatCr(Number(s.frozen))}</strong> from the closed airline comes back with the new one. </>}{returnFrom ? <>The earliest date is {returnFrom}.</> : null}</p>}
         {s.blocker && <p role="status" className="mt-2 text-xs text-amber">{blockerText[s.blocker]}</p>}
       </div>
       <div className="flex flex-col items-stretch gap-2 lg:justify-center">
-        <Button disabled={s.blocker !== null} variant={s.ready ? "default" : "outline"} onClick={() => setConverting(true)}>{s.ready ? "Start your airline" : "Start an airline early"}</Button>
+        {(!s.returner || s.ready) && <Button disabled={s.blocker !== null || returnFrom !== null} variant={s.ready ? "default" : "outline"} onClick={() => setConverting(true)}>{s.ready ? "Start your airline" : "Start an airline early"}</Button>}
         <Button asChild variant="outline"><Link to="/profile">Freeze account · private aircraft</Link></Button>
         {s.restart.available && <Button variant="outline" onClick={() => setRestarting(true)}>Fresh start</Button>}
         {!s.restart.available && s.restart.next_at && s.cash < s.restart.max_cash && <p className="text-xs text-muted-foreground">Next fresh start from {s.restart.next_at.slice(0, 10)}.</p>}
@@ -111,7 +113,7 @@ function ConvertDialog({ s, onClose }: { s: ActiveFreelancer; onClose: () => voi
 
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}><DialogContent className="max-h-[90vh] overflow-y-auto">
     <DialogTitle>{s.ready ? "Start your airline" : "Start an airline early"}</DialogTitle>
-    <DialogDescription>This happens once and cannot be undone. Your work aircraft, logbook, ratings and private aircraft stay with you.</DialogDescription>
+    <DialogDescription>{s.returner ? "This" : "This happens once and"} cannot be undone. Your work aircraft, logbook, ratings and private aircraft stay with you.{Number(s.frozen) > 0 ? ` The airline cash includes your frozen ${formatCr(Number(s.frozen))}.` : ""}</DialogDescription>
     <dl className="readout space-y-2 border-y border-border py-3 text-sm">
       <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Your cash now</dt><dd>{formatCr(s.cash)}</dd></div>
       <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Airline cash after</dt><dd className="text-primary">{formatCr(terms.company)}</dd></div>

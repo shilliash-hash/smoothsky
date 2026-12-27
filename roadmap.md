@@ -1008,3 +1008,11 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `docs/sql/0208_cr113_beta_discord_name.sql` (manual, replayable; requires 0185): `beta_access.discord_name`, `beta_request_submit(..., p_discord)` (old signature dropped), flag `DISCORD_DUP`, `admin_beta_list` returns the name, privacy version `2026-12-27` (editorial).
 - [x] `/request-access`: the rule is stated up front, required "Your Discord name"; Admin -> Beta access shows it under the e-mail. No new requests, no polling.
 - [ ] PROD: run 0208, then push the frontend.
+
+## CR-115 — Closing an airline and going back to freelancing
+- [x] Request (Maciek, 2026-12-27): an airline owner who wants to be a freelancer or fly for others needs a way back that is neither broken nor a money exploit. Decision: half of the profit now, the rest frozen.
+- [x] `docs/sql/0210_cr115_airline_exit.sql` (manual, replayable; requires 0174/0175, 0192, 0194–0196, 0207). The same company flips AIRLINE -> FREELANCER (no second company, no new airline grant). `airline_exit_quote()` = the real run rolled back; `airline_exit(ICAO)`.
+- [x] Money: fleet returned (broker price / lease termination rules / rental deposit), stakes paid pct x cash, starting capital back to the system, wallet = min(50% of profit, 350 000) minus company money spent on a private aircraft, rest frozen (`freelancer_careers.frozen_sc`), 1 500 to the freelancer. Account not eligible for SC flow: whole profit frozen. Debt: written off, wallet and private aircraft forfeited.
+- [x] Blocks: active flight, account freeze, aircraft that cannot be sold/returned (14-day cooldown), alliance lead with members, open flagged PIREP review, 90 days after a return. Return after 30 days at the full threshold only; no stake purchases for 90 days.
+- [x] UI: `CloseAirline.tsx` on /profile (read only when opened, no polling), FreelancerCard shows frozen money and return date, guide chapter 06, ledger label, admin section keys `airline_exit_*`.
+- [ ] PROD: run 0210, push the files, test on a test account, then switch on `airline_exit_enabled`.

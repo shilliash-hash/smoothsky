@@ -8,6 +8,7 @@ import { BadgeCheck, Briefcase, Lock, Plane, UserRound, PieChart, Warehouse } fr
 import { AppShell } from "@/components/game/AppShell";
 import { AcarsConnection } from "@/components/game/AcarsConnection";
 import { FreelancerCard } from "@/components/game/FreelancerCard";
+import { CloseAirline } from "@/components/game/CloseAirline";
 import { freelancerQuery, isFreelancer } from "@/lib/freelancer";
 import { OwnerPrivateHangar, PrivateAircraftCard } from "@/components/game/PrivateHangar";
 import { privateHangarQuery } from "@/lib/private-hangar";
@@ -92,8 +93,8 @@ function Profile() {
   };
 
   const freelancer = isFreelancer(company);
-  // CR-97: also tells an existing pilot whether the freelancer start is open to them.
-  const { data: freelance } = useQuery({ ...freelancerQuery, enabled: freelancer || c?.career_role === "PILOT_ONLY" });
+  // CR-97: also tells an existing pilot whether the freelancer start is open to them. CR-115: and an owner whether closing is.
+  const { data: freelance } = useQuery({ ...freelancerQuery, enabled: freelancer || c?.career_role === "PILOT_ONLY" || c?.career_role === "ENTREPRENEUR" });
   const role = c?.career_role ?? (company ? "ENTREPRENEUR" : null);
   const trainingCompany = c?.training_company;
   const trainingBalance = Number(trainingCompany?.balance ?? c?.balance ?? 0);
@@ -172,6 +173,8 @@ function Profile() {
     {role === "PILOT_ONLY" && c && <PilotRecruitment career={c} hiring={hiring} onChanged={async () => { await Promise.all([refetch(), qc.invalidateQueries({ queryKey: ["hiring"] }), qc.invalidateQueries({ queryKey: ["pilot-ops"] })]); }} />}
 
     <StakesAndHangar role={role} companyOffer={company && !freelancer ? Number(company.stake_offer_pct ?? 0) : null} />
+
+    {role === "ENTREPRENEUR" && company && !freelancer && freelance?.exit_enabled && <CloseAirline />}
 
     {/* CR-86: GDPR export + account deletion (docs/sql/0182). Reuses the cached legal_status read. */}
     <PrivacyPanel />
