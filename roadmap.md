@@ -1029,3 +1029,10 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `AdminPlayers.tsx`, `admin-players.functions.ts`: Active / Deleted buttons, type filters, Type column, "Flies for", scheduled deletion date. Deleted rows have no Reset or Delete; only an unfinished sign-in deletion can be finished.
 - [x] Egress: the whole player list is no longer read on every admin visit and save, only 50 rows when the section is open. `staleTime` 5 min, no polling. `admin_players()` and `admin_company_supporters()` stay in the database but are unused.
 - [ ] PROD: run 0212, then push the frontend.
+
+## CR-118 — Admin: activation funnel (beta analytics, stage 1)
+- [x] Request (Maciek, 2026-12-27): light activity analytics for the beta. Decision: stage 1 = funnel from existing data; stage 2 (time per tab, key actions) is not built and needs the player's consent first, as promised on /cookies.
+- [x] `docs/sql/0213_cr118_admin_activation_funnel.sql` (manual, replayable; requires 0128, 0157, 0182, 0192): read-only `admin_activation_funnel()`: registered -> career -> first dispatch -> ACARS connected -> 1st -> 2nd PIREP for accounts from the last 7 / 30 days and all time, medians since sign-up, approved beta e-mails without an account. Counts only; deleted accounts and admins left out.
+- [x] `AdminActivationFunnel.tsx`, `admin-funnel.ts`, `admin-funnel.functions.ts`; Admin -> Players & moderation -> Activation funnel.
+- [x] Egress: one small reply for all periods, only when the section is open, `staleTime` 15 min, no polling. No new table, trigger, cron or write.
+- [ ] PROD: run 0213, then push the frontend.

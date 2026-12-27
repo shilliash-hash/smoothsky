@@ -50,6 +50,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
   ] },
   { id: "players", label: "Players & moderation", sections: [
     { id: "users", label: "Users & companies" },
+    { id: "funnel", label: "Activation funnel" },
     { id: "player-rules", label: "Anti-abuse & limits", generic: true, blurb: "SC-flow guard between players and company vacation pool." },
     { id: "beta", label: "Beta access" },
     { id: "freelancer", label: "Freelancer & private aircraft", generic: true, blurb: "Opens the freelancer start and sets its capital, limits, conversion goal, freeze and fresh start (CR-97). Private aircraft for airline owners (CR-99). Closing an airline and going back to freelancing (CR-115)." },
