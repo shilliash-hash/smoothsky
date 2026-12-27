@@ -935,7 +935,7 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Request (Maciek, 2026-12-22): a short film that shows a new pilot the way to the first settled flight. English, plus a version with Polish subtitles (95 s, 1080p, no sound). Remotion source: project files, `film-jak-zaczac/`.
 - [x] Hosting: public R2 bucket `smoothsky-media`, folder `onboarding`, custom domain `media.smoothsky.net`. Files are cached by name: the current cut is `-v2`, a new cut is a new `-v3` file plus `VERSION` in `src/lib/how-to-start-video.ts`.
 - [x] Frontend: `HowToStartVideo.tsx` on `/` (First flight section) and in guide chapter 01. Only the poster loads with the page, the film after Play. No Supabase reads, no Worker route, no polling.
-- [ ] PROD: upload both files and connect the domain FIRST, then push the frontend.
+- [x] PROD: upload both files and connect the domain FIRST, then push the frontend.
 
 ## CR-105 — Aircraft side profiles in the market and the fleet
 - [x] Request (Maciek, 2026-12-23): own side-view drawings instead of a plain table. Outline only, SmoothSky mark on the fin, no web photos.
@@ -956,7 +956,7 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] The Scheduled routes strip (CR-100) is gone. Operational flights has a 4th tab `Routes · n`: flight number, pair, PAX / target bar, zone, routes that need passengers first. The dot on the tab shows the worst zone of the week (red at risk, amber neutral, green met). Footer: time to settlement and a link to Bases. Hidden for freelancers and when the feature is off. The full-size board (Expand) is unchanged.
 - [x] `CrisisHeadlines` moved into the page heading, right of "Operations Center": one line per event with a short impact; a click opens the full text. Below 1024 px it sits under the title.
 - [x] Notice board 227 px higher at 1600 px width with 3 events (1054 → 827 px). Frontend only: no SQL, no new queries, no polling, same caches.
-- [ ] PROD: push the frontend files.
+- [x] PROD: push the frontend files.
 
 ## CR-107 — Airport Special Ops tab on /missions
 - [x] Request (Maciek, 2026-12-26): the special missions of developed airports were visible on the radar only. Decision: a tab of their own on /missions.
@@ -979,7 +979,7 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Channel link: film section, Community card and the legal footer (also inside the game).
 - [x] Privacy Policy and Cookies mention YouTube; version `2026-12-26`, editorial, no re-acceptance (`docs/sql/0206_cr109_privacy_youtube.sql`, manual, replayable; requires 0182).
 - [x] No Supabase reads, no polling.
-- [ ] PROD: run 0206, then push the frontend.
+- [x] PROD: run 0206, then push the frontend.
 
 ## CR-110 — Fuel choice and SimBrief for missions, relay and warehouse shipments
 - [x] Request (Maciek, 2026-12-26): missions were dispatched with automatic (mostly minimum) fuel, no prices and no SimBrief. Decision: the /dispatch fuel panel in all three windows: Special Missions, Relay Freight (with Airport Special Ops) and warehouse shipments.
@@ -988,26 +988,26 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `docs/sql/0207_cr110_mission_fuel_choice.sql` (manual, replayable; requires 0057, 0076, 0117, 0127, 0203): `coop_sector_preview` returns tank / fuel_market / weight_budget and uses the ownership terms; new `dispatch_coop_sector_fueled`; `warehouse_load_quote` returns the tank data. Special Missions need no SQL.
 - [x] Fixed: relay weight ignored fuel already in the tanks, so a full aircraft could take a load above MTOW. New quotes and dispatches only; frozen quotes and flights in progress untouched.
 - [x] Local PostgreSQL 16: 20/20 (3x replay; limits, funds, airport stock, owner checks, rental, retrofit). Browser check of all three windows with test data.
-- [ ] Not included: Crew pilots still fly with automatic fuel (the airline owner pays), a separate decision.
+- [x] Not included: Crew pilots still fly with automatic fuel (the airline owner pays), a separate decision.
 - [x] PROD (2026-12-26): 0207 run by Maciek, checks as expected; frontend merged to main.
 
 ## CR-111 — Discord as a stated condition of the beta (invitation e-mail, request form)
 - [x] Request (Maciek, 2026-12-26): an approved tester created an account but never joined Discord and had no ACARS. The invitation mentioned Discord only under "Questions?" and did not mention ACARS.
 - [x] `beta-mail.server.ts`: new subject and text; Discord is required and is step 1, English on Discord and a request for feedback, then the account, a server nickname matching the callsign or airline name, ACARS (from Discord) and the ACARS key. `/request-access`: "Discord is required" box with the link, a mandatory checkbox, a reminder after sending, and a note that repeating a request does not move it up the list.
 - [x] Declaration only: the site does not check Discord membership. No SQL, no new data stored, no new requests.
-- [ ] PROD: push the files; paste the new "Confirm sign up" template in Supabase.
+- [x] PROD: push the files; paste the new "Confirm sign up" template in Supabase.
 
 ## CR-112 — Captcha on sign-in, sign-up and password reset
 - [x] Reason (2026-12-26): "Forgot your password?" had no bot check, so one person could use up the daily 100 e-mails of the free Resend plan (Supabase allows 30 e-mails/h) and block invitations for everyone.
 - [x] `/auth`: one Turnstile widget (same site key as `/request-access`), token passed as `captchaToken`; Supabase Auth verifies it. A token is single-use, so the widget is renewed after an error or a reset. `auth-captcha.ts` + tests. Privacy Policy and Cookies wording updated.
 - [x] ACARS is not affected (own key, no Supabase sign-in). No SQL, no polling.
-- [ ] PROD, in this order: push the files, check that sign-in works, only then switch on CAPTCHA protection in Supabase (Turnstile secret key). Rollback: switch it off in Supabase.
+- [x] PROD, in this order: push the files, check that sign-in works, only then switch on CAPTCHA protection in Supabase (Turnstile secret key). Rollback: switch it off in Supabase.
 
 ## CR-113 — Beta requests: Discord name, approval only for people who talk to us
 - [x] Decision (Maciek, 2026-12-26): a request is approved only if the person joined Discord and said something there. The admin checks this by hand; the site cannot verify it.
 - [x] `docs/sql/0208_cr113_beta_discord_name.sql` (manual, replayable; requires 0185): `beta_access.discord_name`, `beta_request_submit(..., p_discord)` (old signature dropped), flag `DISCORD_DUP`, `admin_beta_list` returns the name, privacy version `2026-12-27` (editorial).
 - [x] `/request-access`: the rule is stated up front, required "Your Discord name"; Admin -> Beta access shows it under the e-mail. No new requests, no polling.
-- [ ] PROD: run 0208, then push the frontend.
+- [x] PROD: run 0208, then push the frontend.
 
 ## CR-115 — Closing an airline and going back to freelancing
 - [x] Request (Maciek, 2026-12-27): an airline owner who wants to be a freelancer or fly for others needs a way back that is neither broken nor a money exploit. Decision: half of the profit now, the rest frozen.
@@ -1015,4 +1015,4 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Money: fleet returned (broker price / lease termination rules / rental deposit), stakes paid pct x cash, starting capital back to the system, wallet = min(50% of profit, 350 000) minus company money spent on a private aircraft, rest frozen (`freelancer_careers.frozen_sc`), 1 500 to the freelancer. Account not eligible for SC flow: whole profit frozen. Debt: written off, wallet and private aircraft forfeited.
 - [x] Blocks: active flight, account freeze, aircraft that cannot be sold/returned (14-day cooldown), alliance lead with members, open flagged PIREP review, 90 days after a return. Return after 30 days at the full threshold only; no stake purchases for 90 days.
 - [x] UI: `CloseAirline.tsx` on /profile (read only when opened, no polling), FreelancerCard shows frozen money and return date, guide chapter 06, ledger label, admin section keys `airline_exit_*`.
-- [ ] PROD: run 0210, push the files, test on a test account, then switch on `airline_exit_enabled`.
+- [x] PROD: run 0210, push the files, test on a test account, then switch on `airline_exit_enabled`.
