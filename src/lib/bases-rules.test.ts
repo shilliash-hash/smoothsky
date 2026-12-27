@@ -7,7 +7,7 @@ describe("FOB ownership and recovery", () => {
   it("blocks investments with overdue debt", () => { expect(canInvest("DELINQUENT")).toBe(false); expect(canInvest("INSOLVENT")).toBe(false); expect(canInvest("CONSTRAINED")).toBe(true); });
   it("requires explicit restructuring confirmation", () => { expect(baseActionSchema.safeParse({ action: "restructure", confirmation: "" }).success).toBe(false); expect(baseActionSchema.safeParse({ action: "restructure", confirmation: "RESTRUCTURE" }).success).toBe(true); });
 });
-import { fboScaledCost as scaledCost } from "./bases-rules";
+import { fboScaledCost as scaledCost, fboWeeklyUpkeep } from "./bases-rules";
 describe("FBO size multipliers", () => {
   const m = [0.7, 0.85, 1, 1.25, 1.6, 2, 2.5];
   it("Size 3 keeps the base price", () => expect(scaledCost(5000, m, 3)).toBe(5000));
@@ -63,5 +63,16 @@ describe("CR-44/46 HQ relocation hints", () => {
     expect(hqRelocationHint(sat("EPGD"), "EPWA", bases, null)).toBeNull();
     expect(hqRelocationHint(sat("EPGD", true), "EPWA", bases, null)).toContain("decommissioned");
     expect(hqRelocationHint(sat("EPKK"), "EPKK", bases, block)).toBeNull(); // HQ moved onto a satellite airport: nothing to explain
+  });
+});
+
+describe("CR-123 fboWeeklyUpkeep", () => {
+  const rules = { fob_main_upkeep: 250, fob_satellite_upkeep: 125, fob_fuel_upkeep: 50, fob_handling_upkeep: 35, fob_maintenance_upkeep: 25, fob_warehouse_upkeep: 50, fob_size_multipliers: [0.7, 0.85, 1, 1.25, 1.6, 2, 3] };
+  it("scales the base part with airport size, as fob_weekly_cost does", () => {
+    expect([1, 3, 4, 7].map((size) => fboWeeklyUpkeep(rules, { base_type: "MAIN" }, size))).toEqual([175, 250, 312.5, 750]);
+    expect(fboWeeklyUpkeep(rules, { base_type: "SATELLITE" }, 6)).toBe(250);
+  });
+  it("adds modules at a flat price", () => {
+    expect(fboWeeklyUpkeep(rules, { base_type: "MAIN", has_fuel_contract: true, has_handling_desk: true, has_maintenance_bay: true, has_warehouse: true }, 7)).toBe(910);
   });
 });

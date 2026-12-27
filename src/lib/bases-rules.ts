@@ -71,3 +71,11 @@ export function fboSizeMultiplier(multipliers: unknown, size: number | null | un
 export function fboScaledCost(base: number, multipliers: unknown, size: number | null | undefined): number {
   return Math.round(base * fboSizeMultiplier(multipliers, size) * 100) / 100;
 }
+type UpkeepBase = { base_type: string; has_fuel_contract?: boolean | null; has_handling_desk?: boolean | null; has_maintenance_bay?: boolean | null; has_warehouse?: boolean | null };
+/** Weekly upkeep of one base without its commercial tier. Mirrors SQL fob_weekly_cost: only the Main / Satellite part scales with airport size, modules are flat. */
+export function fboWeeklyUpkeep(rules: Record<string, unknown>, base: UpkeepBase, size: number | null | undefined): number {
+  const n = (key: string) => Number(rules[key] ?? 0);
+  return fboScaledCost(n(base.base_type === "MAIN" ? "fob_main_upkeep" : "fob_satellite_upkeep"), rules["fob_size_multipliers"], size)
+    + (base.has_fuel_contract ? n("fob_fuel_upkeep") : 0) + (base.has_handling_desk ? n("fob_handling_upkeep") : 0)
+    + (base.has_maintenance_bay ? n("fob_maintenance_upkeep") : 0) + (base.has_warehouse ? n("fob_warehouse_upkeep") : 0);
+}

@@ -1052,3 +1052,8 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `docs/sql/0215b_cr122_reliability_refresh.sql` (manual, once, after 0215): replays each aircraft's flights and checks with the new wear, only raises reliability, clears defects caused by wear; previous values in `mx_wear_refresh_cr122`. No refunds, ledger and counters untouched.
 - [x] PROD (2026-12-27): 0215 and 0215b run by Maciek (LN-VAF 46.69 -> 99.48 %, OPERATIONAL).
 - [ ] PROD: push the frontend.
+
+## CR-123 — Bases: weekly upkeep on the base card includes the airport size multiplier
+- [x] Finding (2026-12-27): the card on /bases showed `fob_main_upkeep` / `fob_satellite_upkeep` without `fob_size_multipliers`, while `fob_weekly_cost` (0051) charges them scaled: a Main FBO without modules at T4 showed 250 SC and cost 312.50 SC, at T7 250 and 750 SC. The "Open an FBO" form was already right.
+- [x] Frontend only: `fboWeeklyUpkeep` in `bases-rules.ts` (+ test), used by `bases.tsx`. Base part scaled, modules flat, commercial tier as before. No SQL, no new query, charges unchanged.
+- [ ] PROD: push the frontend.
