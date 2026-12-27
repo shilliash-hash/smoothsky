@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueLabel, maintenanceDue, maintenanceDueConfig, warnWindow } from "./maintenance";
+import { dueLabel, maintenanceDue, maintenanceDueConfig, reliabilityAfter, warnWindow } from "./maintenance";
 
 const cfg = maintenanceDueConfig({ maintenance_a_check_interval_hours: 100, maintenance_c_check_interval_hours: 600, maintenance_d_check_interval_hours: 2400 });
 const row = (id: string, a: number, c = 0, d = 0, extra: Record<string, unknown> = {}) => ({
@@ -51,5 +51,15 @@ describe("CR-53 maintenanceDue", () => {
     expect(due.map((d) => [d.id, d.tone])).toEqual([["over", "red"], ["aog", "red"], ["amber", "amber"], ["minor", "amber"]]);
     expect(dueLabel(due[0]!)).toBe("A-check overdue 30 FH · ferry only");
     expect(dueLabel(due[1]!)).toBe("AOG · A-check");
+  });
+
+  it("CR-122: a minor defect far from any check is a defect, not a check due (LN-VAF)", () => {
+    const [d] = maintenanceDue([row("vaf", 8.61, 86.42, 86.42, { maintenance_status: "MINOR_DEFECT", reliability_pct: 46.69 })], "co", cfg);
+    expect(d).toMatchObject({ reason: "DEFECT", tone: "amber", remaining: 91.4, reliability: 46.7 });
+    expect(dueLabel(d!)).toBe("Minor defect · reliability 46.7%");
+    const [c] = maintenanceDue([row("a", 97, 0, 0, { maintenance_status: "MINOR_DEFECT" })], "co", cfg);
+    expect(c!.reason).toBe("CHECK");
+    expect(dueLabel(c!)).toBe("A-check in 3 FH");
+    expect((["A", "MECHANIC", "C", "D"] as const).map((k) => reliabilityAfter(k, 46.7))).toEqual([56.7, 50, 95, 100]);
   });
 });

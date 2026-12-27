@@ -121,7 +121,7 @@ const MANUAL: ChapterDef[] = [
         <>Plan enough fuel for the trip plus a sensible reserve. The flight debrief compares your planned and actual burn: efficient flying saves money, an overburn costs it.</>,
       ] },
       { heading: "Maintenance and the A / C / D checks", points: [
-        <>Reliability drops with flight hours and rough landings. Keep an eye on it in the aircraft details.</>,
+        <>Reliability drops slowly with flight hours and drops sharply after hard landings (above 600 fpm). Regular A-checks (+10%) keep a well-flown aircraft healthy until its C-check. Below 50% a minor defect opens, even if no check is due.</>,
         <><K>A-check</K> is the light, frequent service. <K>C-check</K> is the heavy one. <K>D-check</K> is the full overhaul that restores the airframe completely.</>,
         <>Book checks before they are overdue. A hard landing can cause a defect; a severe one grounds the aircraft as <K>AOG</K> until it is repaired.</>,
         <>Not every airport can perform every check; larger airports and your own Maintenance Bay offer more.</>,

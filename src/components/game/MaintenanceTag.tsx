@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { maintenancePlanQuery } from "@/lib/fleet";
 import type { MaintenancePlan, MaintenancePlanPlace } from "@/lib/fleet.functions";
-import { dueLabel, type MaintenanceDueAircraft } from "@/lib/maintenance";
+import { defectLabel, dueLabel, reliabilityAfter, type MaintenanceDueAircraft } from "@/lib/maintenance";
 import { formatCr } from "@/lib/rules";
 
 // CR-53 · "MRO · CHECK DUE" tag clipped to a telescopic desk arm under the bottom-left corner of the community board.
@@ -63,6 +63,14 @@ function PlanDetails({ due, plan, isPending, error, onShowInFleet }: { due: Main
         {due.nextIcao ? `In flight to ${due.nextIcao} · this leg ${due.legHours} FH` : `On the ground at ${due.location_icao}`}
         {due.kind === "C" ? " · also resets the A-check" : due.kind === "D" ? " · resets A and C" : ""}
       </p>
+      {due.reason === "DEFECT" && (
+        <div className="mt-1.5 text-xs text-[#5f3a1c]">
+          <p>Not a scheduled check: the next A-check is due in {due.remaining} FH. Reliability below 50% or a hard landing opened a defect.</p>
+          {due.reliability != null && <p className="mt-1">Reliability after repair: A-check {reliabilityAfter("A", due.reliability)}% · Fly-in Mechanic {reliabilityAfter("MECHANIC", due.reliability)}% · C-check {reliabilityAfter("C", due.reliability)}%.</p>}
+          {due.defect === "MINOR_DEFECT" && <p className="mt-1">Left open for 10 FH it becomes a major defect (empty ferry flights only).</p>}
+          <p className="mt-1.5 font-semibold">A-check prices (the cheapest check that clears the defect):</p>
+        </div>
+      )}
       {isPending ? <p className="mt-3 text-xs">Pricing the check…</p> : error ? <p className="mt-3 text-xs text-[#991b1b]">{error.message}</p> : plan && (
         <table className="mt-2.5 w-full text-xs">
           <tbody>
@@ -121,7 +129,7 @@ function TagPopover({ due, onShowInFleet, children }: { due: MaintenanceDueAircr
             {due.map((d) => (
               <button key={d.id} type="button" aria-pressed={d.id === current.id} onClick={() => setPick(d.id)}
                 className={`readout rounded-sm px-1.5 py-0.5 text-[11px] ${d.id === current.id ? "bg-[#13221b] text-[#f0c060]" : d.tone === "red" ? "bg-[#fecaca] text-[#7f1d1d]" : "bg-[#fed7aa] text-[#7c2d12]"}`}>
-                {d.registration} · {d.kind}
+                {d.registration} · {d.reason === "CHECK" ? d.kind : "Defect"}
               </button>
             ))}
           </div>
@@ -132,11 +140,15 @@ function TagPopover({ due, onShowInFleet, children }: { due: MaintenanceDueAircr
   );
 }
 
+/** CR-122: an open defect with no check coming up is not a "check due". */
+const topic = (d: MaintenanceDueAircraft) => (d.reason === "CHECK" ? `${d.kind}-check` : d.defect === "MINOR_DEFECT" ? "Defect" : "Repair");
+
 /** Second line of the tag (the check kind is already in the title). */
 function faceLine(d: MaintenanceDueAircraft) {
   if (d.defect === "AOG") return "AOG · grounded";
   if (d.defect === "MAJOR_DEFECT") return "Major defect · ferry only";
   if (d.grounded) return `${d.grounded.kind}-check +${d.grounded.over.toLocaleString("en-US")} FH · ferry only`;
+  if (d.reason === "DEFECT") return defectLabel(d);
   const h = d.remainingAfterLeg;
   return h <= 0 ? `Overdue ${Math.abs(h).toLocaleString("en-US")} FH` : `${h.toLocaleString("en-US")} FH left${d.legHours > 0 ? " after landing" : ""}`;
 }
@@ -147,14 +159,14 @@ function TagFace({ due }: { due: MaintenanceDueAircraft[] }) {
   return (
     <>
       <span className="flex items-center justify-between px-2.5 py-0.5 text-[10px] font-bold tracking-[0.08em] text-[#fff7ed]" style={{ background: BAND[red ? "red" : "amber"] }}>
-        <span>{due.some((d) => d.grounded) ? "MRO · GROUNDED / AOG" : red ? "MRO · OVERDUE / AOG" : "MRO · CHECK DUE"}</span>
+        <span>{due.some((d) => d.grounded) ? "MRO · GROUNDED / AOG" : red ? "MRO · OVERDUE / AOG" : top.reason === "DEFECT" ? "MRO · DEFECT" : "MRO · CHECK DUE"}</span>
         {due.length > 1 && <span className="readout">1 / {due.length}</span>}
       </span>
       <span className="block px-2.5 pb-2 pt-1.5">
-        <span className="readout block truncate text-sm font-bold">{top.registration} · {top.typeLabel} · {top.kind}-check</span>
+        <span className="readout block truncate text-sm font-bold">{top.registration} · {top.typeLabel} · {topic(top)}</span>
         <span className="block truncate text-[11px]">{faceLine(top)} · {top.nextIcao ? `→ ${top.nextIcao}` : `at ${top.location_icao}`}</span>
-        <span className="block truncate text-[11px] font-semibold underline-offset-2 group-hover:underline">Where is it cheaper? Open</span>
-        {due.length > 1 && <span className="block truncate text-[10px] text-[#7c2d12]">+{due.length - 1} more · {due.slice(1, 3).map((d) => `${d.registration} ${d.kind}`).join(", ")}</span>}
+        <span className="block truncate text-[11px] font-semibold underline-offset-2 group-hover:underline">{top.reason === "DEFECT" ? "How to repair it? Open" : "Where is it cheaper? Open"}</span>
+        {due.length > 1 && <span className="block truncate text-[10px] text-[#7c2d12]">+{due.length - 1} more · {due.slice(1, 3).map((d) => `${d.registration} ${d.reason === "CHECK" ? d.kind : "defect"}`).join(", ")}</span>}
       </span>
     </>
   );

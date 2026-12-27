@@ -12,7 +12,7 @@ export function dispatchMaintenanceBlock(status: string | null | undefined, grou
 export function landingMaintenanceNote(fpm: number, rental: boolean) {
   const a = Math.abs(fpm);
   if (rental) return a > 900 ? "Severe landing: Spot Rental deposit forfeited." : a > 600 ? "Hard landing: +25% Spot Rental surcharge." : "Gear and airframe within limits.";
-  return a > 900 ? "Severe landing: −15 reliability, aircraft grounded (AOG)." : a > 600 ? "Hard landing: −5 reliability, gear inspection (minor defect)." : a > 300 ? "Firm landing: −1 reliability." : "Gear and airframe within limits.";
+  return a > 900 ? "Severe landing: −15 reliability, aircraft grounded (AOG)." : a > 600 ? "Hard landing: −5 reliability, gear inspection (minor defect)." : "Gear and airframe within limits.";
 }
 
 // CR-53 · Dashboard "MRO · CHECK DUE" tag. Pure functions over data the Dashboard already caches (["fleet-overview"],
@@ -29,6 +29,8 @@ export type GroundedInfo = { kind: CheckKind; over: number };
 export type MaintenanceDueAircraft = {
   id: string; registration: string; typeLabel: string; ownership: string; status: string; location_icao: string;
   nextIcao: string | null; kind: CheckKind; remaining: number; remainingAfterLeg: number; legHours: number;
+  /** CR-122: DEFECT = no scheduled check is close, the aircraft is listed only because of an open defect / AOG (kind stays "A": the cheapest check that clears it). */
+  reason: "CHECK" | "DEFECT"; reliability: number | null;
   defect: string | null; tone: "amber" | "red";
   /** CR-54: zone of the shown check by the current counters, FH past the interval, the aircraft's grounding (any check) and the price surcharge. */
   zone: OverdueZone; over: number; grounded: GroundedInfo | null; surchargePct: number;
@@ -105,7 +107,8 @@ export function maintenanceDue(fleet: DueRow[], companyId: string | null | undef
       D: cfg.interval.D - Number(f.hours_since_d_check ?? 0),
     };
     const status = f.maintenance_status ?? "OPERATIONAL";
-    const kind = (["D", "C", "A"] as const).find((k) => rem[k] - legHours <= warnWindow(cfg, k)) ?? (status !== "OPERATIONAL" ? "A" : null);
+    const scheduled = (["D", "C", "A"] as const).find((k) => rem[k] - legHours <= warnWindow(cfg, k));
+    const kind = scheduled ?? (status !== "OPERATIONAL" ? "A" : null);
     if (!kind) continue;
     const after = rem[kind] - legHours;
     const defect = status !== "OPERATIONAL" ? status : null;
@@ -117,6 +120,7 @@ export function maintenanceDue(fleet: DueRow[], companyId: string | null | undef
       id: f.id, registration: f.registration, typeLabel: f.type?.id ?? f.type?.model ?? "", ownership: f.ownership, status: f.status,
       location_icao: f.location_icao, nextIcao: leg?.destination_icao ?? null, kind, remaining: round1(rem[kind]),
       remainingAfterLeg: round1(after), legHours: round1(legHours), defect,
+      reason: scheduled ? "CHECK" : "DEFECT", reliability: f.reliability_pct == null ? null : round1(Number(f.reliability_pct)),
       tone: after <= 0 || zone !== "OK" || grounded !== null || defect === "AOG" || defect === "MAJOR_DEFECT" ? "red" : "amber",
       zone, over: round1(over), grounded, surchargePct,
     });
@@ -124,10 +128,21 @@ export function maintenanceDue(fleet: DueRow[], companyId: string | null | undef
   return out.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "red" ? -1 : 1) || a.remainingAfterLeg - b.remainingAfterLeg);
 }
 
-/** Short line for the tag and the fleet card: "C-check in 3.2 FH", "A-check overdue 4 FH", "AOG · A-check". */
+/** CR-122: "Minor defect · reliability 46.7%". */
+export function defectLabel(d: MaintenanceDueAircraft) {
+  return `Minor defect${d.reliability == null ? "" : ` · reliability ${d.reliability}%`}`;
+}
+
+/** Reliability after a check, as in public.mx_perform (docs/sql/0138). */
+export function reliabilityAfter(kind: CheckKind | "MECHANIC", pct: number) {
+  return round1(kind === "A" ? Math.min(100, pct + 10) : kind === "C" ? Math.max(pct, 95) : kind === "D" ? 100 : Math.max(pct, 50));
+}
+
+/** Short line for the tag and the fleet card: "C-check in 3.2 FH", "A-check overdue 4 FH", "AOG · A-check", "Minor defect · reliability 46.7%". */
 export function dueLabel(d: MaintenanceDueAircraft) {
   if (d.defect === "AOG" || d.defect === "MAJOR_DEFECT") return `${d.defect === "AOG" ? "AOG" : "Major defect"} · ${d.kind}-check`;
   if (d.grounded) return `${d.grounded.kind}-check overdue ${d.grounded.over.toLocaleString("en-US")} FH · ferry only`;
+  if (d.reason === "DEFECT") return defectLabel(d);
   const h = d.remainingAfterLeg;
   return h <= 0 ? `${d.kind}-check overdue ${Math.abs(h).toLocaleString("en-US")} FH` : `${d.kind}-check in ${h.toLocaleString("en-US")} FH${d.legHours > 0 ? " after landing" : ""}`;
 }

@@ -1044,3 +1044,11 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Egress: one RPC per airline, browser and UTC day (reply kept in `localStorage`, also survives a reload), `staleTime` Infinity, no polling, no timer, not in `dashboardRefreshKeys`. "Torn off" is stored only in `localStorage` by report date; no database write.
 - [x] Frontend: `AcarsPrinter.tsx`, `acars-daily-report.ts` (+ test), `dashboard.tsx`, `guide.tsx`. No rival traffic = `OWN TRAFFIC: n FLIGHTS`; 0 / 0 = no paper. Hidden for freelancers. Works (idle) before 0214.
 - [x] PROD (2026-12-27): 0214 run by Maciek; frontend merged to main.
+
+## CR-122 — Maintenance: defect tag, readable check counters, slower reliability wear
+- [x] Finding (2026-12-27, LN-VAF, confirmed on PROD): counters were correct (A 8.61 FH since the A-check of 12/23, C = D = 86.42 FH). The "CHECK DUE · 91.4 FH left" tag came from a MINOR_DEFECT (reliability 46.69 %) shown as an A-check. Old wear (0.2 / 0.8 / 1.8 / 3 points per FH) took an aircraft without hard landings below 50 % after ~87 FH, while the C-check is due at 600 FH.
+- [x] Frontend: `maintenanceDue` returns `reason` CHECK / DEFECT; tag "MRO · DEFECT", "Minor defect · reliability x%", popover with reliability after A / Mechanic / C; fleet card "Flown since check: A 8.6/100 · C 86.4/600 · D 86.4/2400 FH"; check dialog shows reliability now -> after. Intervals from the cached ["economy"]; no new request, no polling.
+- [x] `docs/sql/0215_cr122_maintenance_wear.sql` (manual, replayable; requires 0090; replaying 0090 requires 0215 again): wear 0.06 / 0.10 / 0.15 / 0.25 in `maintenance_wear_*` (Admin -> Maintenance & MRO). A landing of 300-600 fpm (graded NORMAL) no longer costs 1 point; above 600 (-5) and 900 fpm (-15, AOG), check prices, intervals and grounding unchanged.
+- [x] `docs/sql/0215b_cr122_reliability_refresh.sql` (manual, once, after 0215): replays each aircraft's flights and checks with the new wear, only raises reliability, clears defects caused by wear; previous values in `mx_wear_refresh_cr122`. No refunds, ledger and counters untouched.
+- [x] PROD (2026-12-27): 0215 and 0215b run by Maciek (LN-VAF 46.69 -> 99.48 %, OPERATIONAL).
+- [ ] PROD: push the frontend.
