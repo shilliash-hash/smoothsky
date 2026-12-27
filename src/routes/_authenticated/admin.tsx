@@ -3,16 +3,15 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
-import { Plus, Save, Shield, X, RotateCcw, Trash2, Loader2 } from "lucide-react";
+import { Plus, Save, Shield, X } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/game/AppShell";
-import { SupporterBadge } from "@/components/game/SupporterBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { adminAccessQuery, adminDataQuery } from "@/lib/admin";
-import { saveAdminData, resetAirports, resetAdminCompany, deleteAdminAccount } from "@/lib/admin.functions";
+import { saveAdminData, resetAirports } from "@/lib/admin.functions";
 import { companyQuery } from "@/lib/game";
 import { formatCr } from "@/lib/rules";
 import { routeSaturationFields, specialMissionFields, isMaintenanceKey, maintenanceFields, freightMarketFields, isReputationKey, reputationFields, reputationSwitches, isSupplyKey, supplyFields, supplySwitches, isAirportDevKey, airportDevFields, airportDevSwitches, type AircraftEdit } from "@/lib/admin-rules";
@@ -29,6 +28,7 @@ import { AdminAccountDeletions } from "@/components/game/AdminAccountDeletions";
 import { recruitmentSettings } from "@/lib/recruitment-rules";
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { saveOperatingRules } from "@/lib/fleet.functions";
+import { AdminPlayers } from "@/components/game/AdminPlayers";
 import { AdminDonations } from "@/components/game/AdminDonations";
 import { adminAttentionQuery, attentionBySection, attentionLabel } from "@/lib/admin-attention";
 import { ADMIN_GROUPS, DEFAULT_SECTION, findSection, groupOfSection, isSectionId, keySection } from "@/lib/admin-sections";
@@ -104,36 +104,10 @@ function Admin() {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<AircraftEdit | null>(null);
   const [creating, setCreating] = useState(false);
-  const [search, setSearch] = useState("");
   const reset = useServerFn(resetAirports);
   const [resetOpen, setResetOpen] = useState(false);
   const [resetConfirmation, setResetConfirmation] = useState("");
-  const resetCompany = useServerFn(resetAdminCompany);
-  const deleteAccount = useServerFn(deleteAdminAccount);
-  const [playerAction, setPlayerAction] = useState<{ kind: "reset" | "delete"; player: (typeof data.users)[number] } | null>(null);
-  const [playerConfirmation, setPlayerConfirmation] = useState("");
   const startingCapital = Number(data.economy.find(row => row.key === "starting_capital")?.value ?? 0);
-  async function confirmPlayerAction() {
-    if (!playerAction || busy) return;
-    setBusy(true);
-    try {
-      if (playerAction.kind === "reset") {
-        if (!playerAction.player.company_id) throw new Error("Company not found");
-        await resetCompany({ data: { companyId: playerAction.player.company_id, confirmation: "RESET" } });
-        toast.success("Company reset to a fresh start");
-      } else {
-        await deleteAccount({ data: { userId: playerAction.player.user_id, confirmation: "DELETE" } });
-        toast.success("Player account permanently deleted");
-      }
-      setPlayerAction(null);
-      setPlayerConfirmation("");
-    } catch (error) {
-      toast.error(error instanceof Error ? displayTerminology(error.message) : "Action failed");
-    } finally {
-      await qc.invalidateQueries();
-      setBusy(false);
-    }
-  }
   async function persist(payload: Parameters<typeof save>[0]) {
     setBusy(true);
     try {
@@ -487,75 +461,8 @@ function Admin() {
           </div>
         </TabsContent>
         <TabsContent value="users" className="mt-6">
-          <div className="flex flex-wrap justify-between gap-3">
-            <h2 className="text-xl font-semibold">Registered players · {data.users.length}</h2>
-            <Input
-              aria-label="Search players"
-              placeholder="Search players or companies"
-              className="max-w-sm"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-          <div className="mt-5 overflow-x-auto">
-            <table className="w-full min-w-[1000px] text-left text-sm [&_th]:pr-4 [&_td]:pr-4">
-              <thead className="text-muted-foreground">
-                <tr>
-                  <th className="py-3">Player</th>
-                  <th>Company</th>
-                  <th>ICAO</th>
-                  <th>Balance</th>
-                  <th>Fleet</th>
-                  <th>Joined</th>
-                  <th className="px-3">Supporter</th>
-                  <th className="pl-3">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.users
-                  .filter((u) =>
-                    `${u.username} ${u.email} ${u.company_name} ${u.icao_code}`
-                      .toLowerCase()
-                      .includes(search.toLowerCase()),
-                  )
-                  .map((u) => (
-                    <tr key={u.user_id} className="border-t border-border">
-                      <td className="py-4">
-                        {u.username}
-                        <div className="text-xs text-muted-foreground">{u.email}</div>
-                      </td>
-                      <td>{u.company_name ?? "No company"}</td>
-                      <td className="readout">{u.icao_code ?? "—"}</td>
-                      <td className="readout whitespace-nowrap">{formatCr(Number(u.balance))}</td>
-                      <td>{u.fleet_count}</td>
-                      <td className="whitespace-nowrap">
-                        {new Date(u.joined_at).toLocaleDateString("en-US")}
-                      </td>
-                      <td className="px-3"><div className="flex items-center gap-2"><Switch aria-label={`Supporter ${u.icao_code ?? u.username}`} checked={u.is_supporter} disabled={busy || !u.company_id} onCheckedChange={supporter => { if (u.company_id) void persist({ data: { kind: "supporter", company: u.company_id, supporter } }); }} />{u.is_supporter && <SupporterBadge />}</div></td>
-                      <td className="pl-3">
-                        {u.user_id === data.viewerUserId ? <span className="whitespace-nowrap text-xs text-muted-foreground">Your account</span> : <div className="flex gap-2">
-                          {u.company_id && <Button variant="outline" size="sm" className="border-amber/50 text-amber hover:bg-amber/10 hover:text-amber" disabled={busy} aria-label={`Reset company ${u.icao_code}`} onClick={() => { setPlayerAction({ kind: "reset", player: u }); setPlayerConfirmation(""); }}><RotateCcw />Reset</Button>}
-                          <Button variant="destructive" size="sm" disabled={busy} aria-label={`Delete player ${u.username}`} onClick={() => { setPlayerAction({ kind: "delete", player: u }); setPlayerConfirmation(""); }}><Trash2 />Delete</Button>
-                        </div>}
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
-          <Dialog open={playerAction !== null} onOpenChange={open => { if (!open && !busy) { setPlayerAction(null); setPlayerConfirmation(""); } }}>
-            <DialogContent>
-              <DialogTitle>{playerAction?.kind === "reset" ? "Reset company?" : "Permanently delete player?"}</DialogTitle>
-              <DialogDescription>
-                {playerAction?.kind === "reset" ? <>Reset {playerAction.player.company_name} ({playerAction.player.icao_code}) to {formatCr(startingCapital)}. All company aircraft, leases, FBOs, stakes, flights and financial history will be permanently removed. When private aircraft for owners are on, the private aircraft and private account are lost too. The company name, ICAO code, home base and player account remain.</> : <>Permanently delete {playerAction?.player.username} ({playerAction?.player.email}), their companies, personal hangar, pilot records and sign-in account. This cannot be undone.</>}
-              </DialogDescription>
-              <label className="text-sm">Type {playerAction?.kind === "reset" ? "RESET" : "DELETE"} to confirm<Input aria-label="Player action confirmation" autoComplete="off" value={playerConfirmation} disabled={busy} onChange={e => setPlayerConfirmation(e.target.value)} className="mt-2" /></label>
-              <div className="flex justify-end gap-3">
-                <Button variant="outline" disabled={busy} onClick={() => { setPlayerAction(null); setPlayerConfirmation(""); }}>Cancel</Button>
-                <Button variant={playerAction?.kind === "reset" ? "outline" : "destructive"} className={playerAction?.kind === "reset" ? "border-amber/50 text-amber hover:bg-amber/10 hover:text-amber" : ""} disabled={busy || playerConfirmation !== (playerAction?.kind === "reset" ? "RESET" : "DELETE")} onClick={() => void confirmPlayerAction()}>{busy && <Loader2 className="animate-spin" />}{playerAction?.kind === "reset" ? "Confirm company reset" : "Confirm account deletion"}</Button>
-              </div>
-            </DialogContent>
-          </Dialog>
+          {/* CR-117: mounted only while this tab is open — keyset pages, staleTime 5 min, no polling (docs/sql/0212). */}
+          <AdminPlayers viewerUserId={data.viewerUserId} startingCapital={startingCapital} />
         </TabsContent>
         <TabsContent value="pireps" className="mt-6">
           {/* CR-60: mounted only while this tab is open — the queue is read on demand (docs/sql/0146). */}

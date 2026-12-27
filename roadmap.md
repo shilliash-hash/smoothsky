@@ -1022,3 +1022,10 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `docs/sql/0211_cr116_local_ops_variety.sql` (manual, replayable; requires 0132, 0151, 0163, 0177): `local_ops_templates.aircraft_class`; 32 new templates (48 total: T1 7, T2-T3 4, Bizjet T4 8, Regional T5 13); `local_ops_spawn` picks only templates the pilot's last ACARS aircraft can fly and clamps PAX / kg / distance to it (T6/T7 keep the old small-job behaviour); never-used templates first; `local_ops_region_days` 3 -> 7. T4/T5 pay like world missions of the same class. Caps and expiry unchanged.
 - [x] Frontend: `lib/mission-flavour.ts` gives world missions a title and story (display only, from the mission id, no query); used on /missions and the Community Board.
 - [ ] PROD: run 0211, push the files.
+
+## CR-117 — Admin: deleted accounts apart, account type filters
+- [x] Request (Maciek, 2026-12-27): deleted accounts clutter Users & companies; filters for freelancers, airlines and contract pilots.
+- [x] `docs/sql/0212_cr117_admin_players_page.sql` (manual, replayable; requires 0182, 0192): read-only `admin_players_page` with Active / Deleted, account type, search, counts and keyset pages of 50. Contract pilot = Pilot Only career without an own company (a private hangar does not count). Deleted = same rule as the leaderboards (0187).
+- [x] `AdminPlayers.tsx`, `admin-players.functions.ts`: Active / Deleted buttons, type filters, Type column, "Flies for", scheduled deletion date. Deleted rows have no Reset or Delete; only an unfinished sign-in deletion can be finished.
+- [x] Egress: the whole player list is no longer read on every admin visit and save, only 50 rows when the section is open. `staleTime` 5 min, no polling. `admin_players()` and `admin_company_supporters()` stay in the database but are unused.
+- [ ] PROD: run 0212, then push the frontend.

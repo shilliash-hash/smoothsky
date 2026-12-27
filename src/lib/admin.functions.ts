@@ -31,14 +31,12 @@ export const getAdminData = createServerFn({ method: "GET" })
     const db = context.supabase;
     const access = await db.rpc("is_admin");
     if (access.error || !access.data) throw new Error("Administrator access required");
-    const [economy, aircraft, users, fuel, supporters] = await Promise.all([
+    const [economy, aircraft, fuel] = await Promise.all([
       db.from("economy_config").select("*").order("key"),
       db.from("aircraft_types").select("*").order("tier").order("id"),
-      db.rpc("admin_players"),
       db.from("airport_fuel_rules").select("*").order("size").order("fuel_type"),
-      db.rpc("admin_company_supporters"),
     ]);
-    for (const result of [economy, aircraft, users, fuel, supporters])
+    for (const result of [economy, aircraft, fuel])
       if (result.error) throw new Error(result.error.message);
     return {
       viewerUserId: context.userId,
@@ -52,10 +50,6 @@ export const getAdminData = createServerFn({ method: "GET" })
         ...(economy.data?.some(row => row.key === "spot_rental_multiplier") ? [] : [{ key: "spot_rental_multiplier", value: DEFAULT_SPOT_RENTAL_MULTIPLIER, description: "Single-flight rental as a fraction of the weekly rate (0.20 = 20%). No deposit or weekly commitments." }]),
       ],
       aircraft: aircraft.data ?? [],
-      users: (users.data ?? []).map(user => {
-        const company = supporters.data?.find(row => row.user_id === user.user_id);
-        return { ...user, company_id: company?.company_id, is_supporter: company?.is_supporter ?? false };
-      }),
       fuel: fuel.data ?? [],
     };
   });
