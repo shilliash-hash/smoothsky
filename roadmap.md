@@ -1016,3 +1016,9 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Blocks: active flight, account freeze, aircraft that cannot be sold/returned (14-day cooldown), alliance lead with members, open flagged PIREP review, 90 days after a return. Return after 30 days at the full threshold only; no stake purchases for 90 days.
 - [x] UI: `CloseAirline.tsx` on /profile (read only when opened, no polling), FreelancerCard shows frozen money and return date, guide chapter 06, ledger label, admin section keys `airline_exit_*`.
 - [x] PROD: run 0210, push the files, test on a test account, then switch on `airline_exit_enabled`.
+
+## CR-116 — More mission variety and Local Ops for higher tiers
+- [x] Request (Maciek, 2026-12-27): the same missions kept coming back. Decision: more templates, jobs fitting the pilot's aircraft, extended to higher tiers (replaces the CR-71 "Local Ops stay small" rule).
+- [x] `docs/sql/0211_cr116_local_ops_variety.sql` (manual, replayable; requires 0132, 0151, 0163, 0177): `local_ops_templates.aircraft_class`; 32 new templates (48 total: T1 7, T2-T3 4, Bizjet T4 8, Regional T5 13); `local_ops_spawn` picks only templates the pilot's last ACARS aircraft can fly and clamps PAX / kg / distance to it (T6/T7 keep the old small-job behaviour); never-used templates first; `local_ops_region_days` 3 -> 7. T4/T5 pay like world missions of the same class. Caps and expiry unchanged.
+- [x] Frontend: `lib/mission-flavour.ts` gives world missions a title and story (display only, from the mission id, no query); used on /missions and the Community Board.
+- [ ] PROD: run 0211, push the files.

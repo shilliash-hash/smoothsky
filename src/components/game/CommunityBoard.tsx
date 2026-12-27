@@ -7,6 +7,7 @@ import { communityBoardNotes, charterKind, missionsQuery, type BoardFit, type Mi
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { companyQuery } from "@/lib/game";
 import { formatCr } from "@/lib/rules";
+import { missionFlavour } from "@/lib/mission-flavour";
 import { MissionClassPill } from "@/components/game/MissionClassPill";
 
 // CR-50 Local Ops — "LOCAL DISPATCH · COMMUNITY BOARD" on the Dashboard.
@@ -52,6 +53,8 @@ function kindLabel(m: Mission) {
 
 function noteTitle(m: Mission) {
   if (m.local_title) return m.local_title;
+  const flavour = missionFlavour(m);
+  if (flavour) return flavour.title;
   if (m.category === "CHARTER") return charterKind(Number(m.passengers ?? 0)) === "VIP" ? "VIP charter" : "Group charter";
   return m.category === "MEDEVAC" ? "MEDEVAC / Transplant" : "AOG / Industrial freight";
 }
@@ -315,6 +318,7 @@ export function CommunityBoard() {
               {row.map(({ mission: m, fit: boardFit }) => {
                 const pin = pinLayout(m.id);
                 const fit = fleetReady ? boardFit : null;
+                const story = m.local_story ?? missionFlavour(m)?.story;
                 return (
                   <Popover key={m.id}>
                     <PopoverTrigger asChild>
@@ -337,7 +341,7 @@ export function CommunityBoard() {
                       <MissionClassPill value={m.aircraft_class} paper className="mt-1" />
                       <p className="mt-1 text-lg font-semibold leading-tight">{noteTitle(m)}</p>
                       <p className="readout mt-1 text-xs">{m.origin_icao} → {m.destination_icao}{m.destination_biz_hub && <span className="ml-1 inline-flex align-middle"><BizHubIcon paper /></span>} · {Math.round(Number(m.distance_nm))} NM</p>
-                      {m.local_story && <p className="mt-2 text-sm leading-snug">{m.local_story}</p>}
+                      {story && <p className="mt-2 text-sm leading-snug">{story}</p>}
                       <p className="mt-2 text-xs text-[#5f584b]"><span className={`font-semibold ${nearTone(fit)}`}>{near(fit)}</span> · load {load(m)} · payout {formatCr(Number(m.payout))}</p>
                       <Link
                         to="/missions"

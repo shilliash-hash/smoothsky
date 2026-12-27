@@ -16,6 +16,7 @@ import { companyQuery } from "@/lib/game";
 import { isFreelancer } from "@/lib/freelancer";
 import { fleetOverviewQuery } from "@/lib/fleet";
 import { missionsQuery, missionPayout, missionFleetFit, missionFleetFitFor, missionBoardFit, missionBlockReason, missionUnflyable, aircraftFitsMission, missionCargoCapacity, charterFleetFit, charterKind, missionPax, MISSION_CLASSES, MISSION_CLASS_ORDER, type Mission, type MissionClass, type MissionTab } from "@/lib/missions";
+import { missionFlavour } from "@/lib/mission-flavour";
 import { MissionClassPill } from "@/components/game/MissionClassPill";
 import { BizHubIcon } from "@/components/game/BizHubIcon";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -221,6 +222,10 @@ function MissionRow({ mission: m, now, canAccept, fit, fleet, bonus, focused = f
   // Same server verdict as the Dashboard board (CR-62): "X NM from <REG>" only when that aircraft can actually fly the
   // mission (load, range, both runways); otherwise the row says why and Accept stays off (the RPC enforces it too).
   const near = missionBoardFit(m, fleet);
+  // CR-116: Local Ops carry frozen server texts, world missions get a display-only flavour.
+  const flavour = missionFlavour(m);
+  const title = m.is_local ? m.local_title : flavour?.title;
+  const story = m.is_local ? m.local_story : flavour?.story;
   const blocked = fit.capable && missionUnflyable(m) ? missionBlockReason(m) : null;
   const accept = useServerFn(acceptMission);
   const qc = useQueryClient();
@@ -233,14 +238,14 @@ function MissionRow({ mission: m, now, canAccept, fit, fleet, bonus, focused = f
       <div className="flex items-start gap-3">
         <Icon category={m.category} pax={pax} />
         <div>
-          {m.is_local && m.local_title && (
+          {title && (
             <p className="mb-1 flex flex-wrap items-center gap-2 text-sm">
-              <span className="readout rounded-sm border border-amber/50 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-amber">Local ops</span>
-              <span className="font-medium text-foreground">{m.local_title}</span>
+              {m.is_local && <span className="readout rounded-sm border border-amber/50 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-amber">Local ops</span>}
+              <span className="font-medium text-foreground">{title}</span>
             </p>
           )}
           <p className="readout flex flex-wrap items-center gap-2 text-primary">{missionTitle(m)} · <MissionRoute m={m} /><MissionClassPill value={m.aircraft_class} /></p>
-          {m.is_local && m.local_story && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{m.local_story}</p>}
+          {story && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{story}</p>}
           <p className="mt-1 text-xs text-muted-foreground">
             {Math.round(Number(m.distance_nm))} NM · {charter ? `${pax} PAX + ${m.cargo_kg} kg baggage · exclusive cabin` : `${m.cargo_kg} kg`} · deadline {Number(m.deadline_hours)} h after acceptance{m.category === "MEDEVAC" ? " · airport fees 0 SC" : ""} · board expires in {countdown(m.expires_at, now)}
           </p>
