@@ -340,6 +340,7 @@ export function RelayRow({
                 );
               } catch (err) {
                 toast.error(err instanceof Error ? err.message : "Unable to reserve");
+                void refresh(); // taken or expired: drop it from the list
               } finally {
                 setBusy(false);
               }

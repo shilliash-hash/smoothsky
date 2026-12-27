@@ -8,7 +8,7 @@ export const getRouter = () => {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
-        // A visible-tab resume is coordinated with session recovery in the root route.
+        // A visible-tab resume is coordinated with session recovery in the root route (rules: lib/window-resume.ts).
         refetchOnWindowFocus: false,
         refetchOnReconnect: true,
         refetchIntervalInBackground: false,

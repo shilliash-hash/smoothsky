@@ -17,6 +17,7 @@ import { supabase } from "@/integrations/supabase/client";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { useUserIdle } from "@/lib/use-user-idle";
+import { authCacheAction, shouldRefetchOnResume } from "@/lib/window-resume";
 
 function NotFoundComponent() {
   return (
@@ -141,9 +142,13 @@ function RootComponent() {
     focusManager.setFocused(!isIdle && !document.hidden);
   }, [isIdle]);
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
-      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
-      if (event === "SIGNED_OUT") {
+    let userId: string | null | undefined;
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      const nextUserId = session?.user.id ?? null;
+      const cacheAction = authCacheAction(event, userId, nextUserId);
+      userId = nextUserId;
+      if (cacheAction === "none") return;
+      if (cacheAction === "clear") {
         queryClient.clear();
         void router.invalidate();
         return;
@@ -165,11 +170,16 @@ function RootComponent() {
       lastAttempt = now;
       recovering = true;
       // getSession refreshes an expired token through the auth client's shared lock.
-      // Only after it settles do active queries refetch, avoiding an expired-token storm.
+      // Only after it settles do outdated active queries refetch, avoiding an expired-token storm.
       void supabase.auth.getSession()
         .then(({ data, error }) => {
-          if (!disposed && !error && data.session) return queryClient.invalidateQueries({ refetchType: "active" });
-          return undefined;
+          if (disposed || error || !data.session) return undefined;
+          const refetchAt = Date.now();
+          const boardActive = queryClient.getQueryCache().findAll({ queryKey: ["operational-board"], type: "active" }).length > 0;
+          return queryClient.refetchQueries(
+            { type: "active", predicate: query => shouldRefetchOnResume(query, refetchAt, boardActive) },
+            { cancelRefetch: false },
+          );
         })
         .catch(() => undefined)
         .finally(() => { recovering = false; });

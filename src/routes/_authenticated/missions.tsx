@@ -268,7 +268,10 @@ function MissionRow({ mission: m, now, canAccept, fit, fleet, bonus, focused = f
         <Button size="sm" disabled={busy || !canAccept || !fit.capable || !!blocked || !fit.atOrigin} title={!fit.capable ? (charter ? "No aircraft in your fleet can seat this charter" : "No aircraft in your fleet can carry this cargo") : blocked ? blocked : !fit.atOrigin ? `Park an available aircraft at ${m.origin_icao} to accept` : canAccept ? undefined : "Complete or abandon your current mission first"} onClick={async () => {
           setBusy(true);
           try { await accept({ data: { mission: m.id } }); await qc.invalidateQueries({ queryKey: ["missions"] }); toast.success("Mission accepted — the clock is running"); }
-          catch (e) { toast.error(e instanceof Error ? e.message : "Unable to accept mission"); }
+          catch (e) {
+            toast.error(e instanceof Error ? e.message : "Unable to accept mission");
+            void qc.invalidateQueries({ queryKey: ["missions"] }); // taken or expired: drop it from the list
+          }
           finally { setBusy(false); }
         }}>Accept</Button>
       </div>
