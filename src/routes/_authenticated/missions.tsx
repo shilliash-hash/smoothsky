@@ -344,7 +344,7 @@ function ActiveMission({ mission: m, now, companyId }: { mission: Mission; now: 
             finally { setBusy(false); }
           }}><Plane className="h-4 w-4" />Dispatch mission</Button>
           {error && <p role="alert" className="text-sm text-destructive md:col-span-2">{error}</p>}
-          {quote && <p className="readout text-xs text-muted-foreground md:col-span-2">Payout {formatCr(quote.revenue)} · trip fuel burn {formatCr(-quote.fuel_cost)} · fees {formatCr(-(quote.landing_fee + quote.handling_fee))} · maintenance {formatCr(-quote.maintenance)} · net {formatCr(quote.net)}{tank?.persistent ? ` · fuel paid at dispatch ${formatCr(-tank.uplift_cost)}` : ""}</p>}
+          {quote && <p className="readout text-xs text-muted-foreground md:col-span-2">Payout {formatCr(quote.revenue)} · trip fuel burn {formatCr(-quote.fuel_cost)} · fees {formatCr(-(quote.landing_fee + quote.handling_fee))} · maintenance {formatCr(-quote.maintenance)}{Number(quote.lease_insurance ?? 0) > 0 ? ` · lessor insurance ${formatCr(-Number(quote.lease_insurance))}` : ""} · net {formatCr(quote.net)}{tank?.persistent ? ` · fuel paid at dispatch ${formatCr(-tank.uplift_cost)}` : ""}</p>}
           {quote && <div className="md:col-span-2"><MissionFuelPanel quote={quote} origin={m.origin_icao} destination={m.destination_icao} choice={fuel} onChange={setFuel} /></div>}
         </div>
       ) : <p className="mt-4 text-sm text-muted-foreground">Missions are flown on airline aircraft. <Link to="/onboarding" className="text-primary underline">Found an airline</Link> to dispatch it.</p>)}

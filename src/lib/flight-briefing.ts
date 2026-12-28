@@ -71,6 +71,7 @@ export function flightBriefing({ estimate, divertState, passengers: fallbackPass
     landingFee: num(e["landing_fee"]),
     handlingFee: num(e["handling_fee"]),
     maintenance: num(e["maintenance"]),
+    leaseInsurance: num(e["lease_insurance"]) ?? 0,
     fboSavings: num(fob["savings"]) ?? 0,
     net: num(e["net"]),
   };

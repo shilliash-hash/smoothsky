@@ -1057,3 +1057,10 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Finding (2026-12-27): the card on /bases showed `fob_main_upkeep` / `fob_satellite_upkeep` without `fob_size_multipliers`, while `fob_weekly_cost` (0051) charges them scaled: a Main FBO without modules at T4 showed 250 SC and cost 312.50 SC, at T7 250 and 750 SC. The "Open an FBO" form was already right.
 - [x] Frontend only: `fboWeeklyUpkeep` in `bases-rules.ts` (+ test), used by `bases.tsx`. Base part scaled, modules flat, commercial tier as before. No SQL, no new query, charges unchanged.
 - [ ] PROD: push the frontend.
+
+## CR-124 — Lessor hull insurance visible and counted everywhere
+- [x] Finding (2026-12-28, FJO1001 BIAR-ENVA, LN-ODA leased): briefing and debrief lines were 271.30 SC above the result, exactly 4 % of revenue. The charge (CR-48, `LEASE_INSURANCE`) is correct; the line was missing in `FlightBriefing` and `FlightDebrief`.
+- [x] Finding: `payloadPlanning` recomputed the Dispatch margin without the insurance, so the right panel showed a leased flight about 4 % of revenue too high (the Route Board and the server quote were right).
+- [x] Frontend: insurance line in briefing, debrief and mission quote; in Dispatch it follows the sliders and is part of the margin. No new query, no cache change.
+- [x] `docs/sql/0216_cr124_divert_lease_insurance.sql` (manual, replayable; requires 0064, 0127): the continuation quote after a divert subtracts the insurance too. Before, `settlement.net` and the contract pilot commission were too high on leased aircraft; company cash was right. Settled flights and frozen quotes unchanged.
+- [ ] PROD: run 0216, push the frontend.

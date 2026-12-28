@@ -45,6 +45,7 @@ export function FlightDebrief({ flightNumber, route, flightId, ...baseFlight }: 
     ["Landing", comparison.finalLandingFee === null ? null : -comparison.finalLandingFee],
     ["Handling", number("handling_fee") === null ? null : -(number("handling_fee") ?? 0)],
     ["Maintenance reserve", number("maintenance") === null ? null : -(number("maintenance") ?? 0)],
+    ...((number("lease_insurance") ?? 0) > 0 ? [["Lessor hull insurance (leased)", -(number("lease_insurance") ?? 0)] as [string, number]] : []),
   ];
   return <>
     <Button size="sm" variant="outline" onClick={() => setOpen(true)} aria-label={`Flight debrief ${flightNumber ?? route}`}><ClipboardList className="h-4 w-4" />Debrief</Button>

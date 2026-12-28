@@ -51,6 +51,14 @@ describe("flight briefing snapshot", () => {
     expect(flightBriefing({ estimate: { passengers: 0, cargo_kg: 200, all_cargo: true, mission_category: "MEDEVAC" } }).mode).toBe("mission");
   });
 
+  it("lists the lessor insurance so the lines add up to the margin (CR-124)", () => {
+    const f = flightBriefing({ estimate: { passengers: 9, cargo_kg: 578, ticket_revenue: 4840.53, cargo_revenue: 1942.02, revenue: 6782.55, fuel_cost: 2131.59, landing_fee: 24.56, handling_fee: 0, maintenance: 4.66, lease_insurance: 271.3, net: 4350.44 } }).finance;
+    expect(f.leaseInsurance).toBe(271.3);
+    const sum = (f.ticketRevenue ?? 0) + f.cargoRevenue - (f.fuelCost ?? 0) - (f.landingFee ?? 0) - (f.handlingFee ?? 0) - (f.maintenance ?? 0) - f.leaseInsurance;
+    expect(sum).toBeCloseTo(f.net ?? 0, 2);
+    expect(flightBriefing({ estimate: { passengers: 1, net: 10 } }).finance.leaseInsurance).toBe(0);
+  });
+
   it("keeps the original contract visible on a continuation leg", () => {
     const b = flightBriefing({ estimate: { passengers: 3, net: -40 }, divertState: { airport: "ENBN", original_origin: "ENVA", contract: { passengers: 3, revenue: 900, net: 610 }, legs: [] } });
     expect(b.divert?.airport).toBe("ENBN");

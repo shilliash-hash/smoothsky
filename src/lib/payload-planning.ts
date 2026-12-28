@@ -22,10 +22,12 @@ export function payloadPlanning(q: Quote, mode: FlightMode, passengers: number |
   const cargoRevenue = freightLoad ? freightLoadRevenue(freightLoad) : money(cargo * limits.cargo_unit_revenue * degressiveScale(cargo, limits.degressive_threshold_kg, limits.degressive_factor));
   const revenue = ticket + cargoRevenue;
   const handling = money(revenue * limits.handling_rate_effective);
+  // CR-124: the lessor insurance is a share of revenue, so it follows the sliders and stays inside the margin (server: cr48_ownership_terms).
+  const insurance = Number(q.lease_insurance ?? 0) > 0 && q.revenue > 0 ? money(revenue * Number(q.lease_insurance) / q.revenue) : 0;
   const payload = pax * paxWeight + cargo;
   const budget = { ...wb, planned_fuel_gal: fuelGal, planned_fuel_kg: fuelKg, available_payload_kg: capacity, payload_kg: payload, takeoff_weight_kg: wb.empty_weight_kg + fuelKg + payload, remaining_payload_kg: capacity - payload };
   const tank = q.tank ? { ...q.tank, target_fuel_gal: fuelGal, max_target_gal: Math.max(fuelGal, Math.min(Number(wb.fuel_capacity_gal ?? fuelGal), (wb.mtow_kg - wb.empty_weight_kg - payload) / Number(wb.fuel_kg_per_gal))), added_fuel_gal: Math.max(0, fuelGal - q.tank.current_fuel_gal), uplift_cost: q.tank.persistent ? money(Math.max(0, fuelGal - q.tank.current_fuel_gal) * q.tank.fuel_price_effective_per_gal) : 0 } : undefined;
-  const quote: Quote = { ...q, passengers: pax, cargo_kg: cargo, ticket_revenue: ticket, cargo_revenue: cargoRevenue, revenue, handling_fee: handling, net: money(revenue - q.fuel_cost - q.landing_fee - handling - q.maintenance), weight_budget: budget, ...(freightLoad ? { freight_load: freightLoad } : {}), ...(tank ? { tank } : {}) };
+  const quote: Quote = { ...q, passengers: pax, cargo_kg: cargo, ticket_revenue: ticket, cargo_revenue: cargoRevenue, revenue, handling_fee: handling, net: money(revenue - q.fuel_cost - q.landing_fee - handling - q.maintenance - insurance), weight_budget: budget, ...(q.lease_insurance !== undefined ? { lease_insurance: insurance } : {}), ...(freightLoad ? { freight_load: freightLoad } : {}), ...(tank ? { tank } : {}) };
   return { quote, passengers: pax, cargoKg: cargo, maxPax, maxCargo, capacity, paxLimit, cargoLimit, remaining: capacity - payload };
 }
 

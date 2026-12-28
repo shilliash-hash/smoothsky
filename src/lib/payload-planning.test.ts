@@ -46,6 +46,15 @@ describe('live payload planning', () => {
     const p = payloadPlanning(q, 'commercial', 4, 200, null);
     expect([p?.quote.ticket_revenue, p?.quote.cargo_revenue, p?.quote.handling_fee, p?.quote.net]).toEqual([400, 120, 52, -142]);
   });
+  it('keeps the lessor insurance in the margin and scales it with the load (CR-124)', () => {
+    const leased = { ...q, ownership: 'LEASED' as const, lease_insurance: 32, net: 78 };
+    const same = payloadPlanning(leased, 'commercial', 8, 0, null)?.quote;
+    expect([same?.lease_insurance, same?.net]).toEqual([32, 78]);
+    const other = payloadPlanning(leased, 'commercial', 4, 200, null)?.quote;
+    expect([other?.lease_insurance, other?.net]).toEqual([20.8, -162.8]);
+    expect(payloadPlanning(leased, 'ferry', 0, 0, null)?.quote.lease_insurance).toBe(0);
+    expect(payloadPlanning(q, 'commercial', 8, 0, null)?.quote).not.toHaveProperty('lease_insurance');
+  });
   it('limits to airport availability rather than the full hold and seats', () => {
     const limited = { ...q, payload_limits: { max_passengers: 2, max_cargo_kg: 55, ticket_unit_revenue: 100, cargo_unit_revenue: 0.6, handling_rate_effective: 0.1 } };
     const p = payloadPlanning(limited, 'commercial', 8, 350, null);

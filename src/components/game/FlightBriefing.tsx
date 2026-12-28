@@ -62,6 +62,7 @@ function BriefingBody({ flightId }: { flightId: string }) {
     ["Landing fee", f.landingFee],
     ["Handling", f.handlingFee],
     ["Maintenance reserve", f.maintenance],
+    ...(f.leaseInsurance > 0 ? [["Lessor hull insurance (leased)", f.leaseInsurance] as [string, number]] : []),
   ];
 
   return <>
