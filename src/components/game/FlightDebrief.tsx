@@ -14,7 +14,7 @@ import { ShareFlightCard } from "./ShareFlightCard";
 import { RouteDebriefLine } from "./ScheduledRoutesCard";
 import { ConnectionsDebrief } from "./ConnectingPassengers";
 
-export function FlightDebrief({ flightNumber, route, flightId, ...baseFlight }: DebriefFlight & { flightNumber: string | null; route: string; flightId?: string }) {
+export function FlightDebrief({ flightNumber, route, flightId, label = "Debrief", className, ...baseFlight }: DebriefFlight & { flightNumber: string | null; route: string; flightId?: string; label?: string; className?: string }) {
   const [open, setOpen] = useState(false);
   const { data: details, isPending, error } = useQuery({
     ...flightDebriefQuery(flightId ?? ""),
@@ -49,7 +49,7 @@ export function FlightDebrief({ flightNumber, route, flightId, ...baseFlight }: 
     ...((number("lease_insurance") ?? 0) > 0 ? [["Lessor hull insurance (leased)", -(number("lease_insurance") ?? 0)] as [string, number]] : []),
   ];
   return <>
-    <Button size="sm" variant="outline" onClick={() => setOpen(true)} aria-label={`Flight debrief ${flightNumber ?? route}`}><ClipboardList className="h-4 w-4" />Debrief</Button>
+    <Button size="sm" variant="outline" className={className} onClick={() => setOpen(true)} aria-label={`Flight debrief ${flightNumber ?? route}`}><ClipboardList className="h-4 w-4" />{label}</Button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
         <DialogTitle>Flight Debrief</DialogTitle>

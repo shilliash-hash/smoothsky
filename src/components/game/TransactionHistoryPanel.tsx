@@ -6,8 +6,9 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { accountLabel, cleanLedgerDescription, entryTypeLabel } from "@/lib/ledger-format";
 import { displayTerminology } from "@/lib/display-terminology";
-import { flightTransactionContext } from "@/lib/transaction-history";
+import { flightTransactionContext, transactionRowLayout } from "@/lib/transaction-history";
 import { formatCr } from "@/lib/rules";
+import { FlightDebrief } from "./FlightDebrief";
 import {
   ledgerAircraftQuery,
   transactionPageQuery,
@@ -18,6 +19,7 @@ import {
 
 // Dashboard transaction history: a short preview (TRANSACTION_PREVIEW_SIZE rows, one small keyset read) and a modal
 // that walks the ledger page by page with a cursor stack. The modal reads nothing until it is opened.
+// CR-129: entries of one flight form a block; "Details" opens the Flight Debrief, which is read only on click.
 
 const pad = (n: number) => String(n).padStart(2, "0");
 /** Compact one-line stamp for the table (local time, 24 h); the full timestamp is in the cell's tooltip. */
@@ -28,21 +30,32 @@ function compactStamp(iso: string) {
 
 function Rows({ rows, pending, error, accounts }: { rows: TransactionHistoryRow[]; pending: boolean; error: unknown; accounts: boolean }) {
   const cols = accounts ? 6 : 5;
+  const layout = transactionRowLayout(rows);
   return (
     <tbody className="readout">
       {(pending || error || rows.length === 0) && (
         <tr><td colSpan={cols} className="p-6 text-center text-muted-foreground">{pending ? "Loading transactions…" : error ? "Unable to load transactions." : "No transactions yet."}</td></tr>
       )}
-      {!pending && !error && rows.map((e) => (
-        <tr key={e.id} className="border-b border-border/50 last:border-0">
-          <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground" title={new Date(e.created_at).toLocaleString("en-US")}>{compactStamp(e.created_at)}</td>
-          <td className="whitespace-nowrap px-3 py-2">{entryTypeLabel(e.entry_type)}</td>
-          <td className={`px-3 py-2 font-sans ${accounts ? "" : "w-full max-w-0 truncate"}`} title={accounts ? undefined : displayTerminology(cleanLedgerDescription(e.description))}>{flightTransactionContext(e) ? <span className="readout text-primary">{flightTransactionContext(e)}</span> : displayTerminology(cleanLedgerDescription(e.description))}</td>
-          {accounts && <td className="px-3 py-2 text-xs text-muted-foreground">{accountLabel(e.debit_account)} / {accountLabel(e.credit_account)}</td>}
-          <td className={`whitespace-nowrap px-3 py-2 text-right ${e.company_delta >= 0 ? "text-success" : "text-destructive"}`}>{e.company_delta >= 0 ? "+" : ""}{formatCr(e.company_delta)}</td>
-          <td className="whitespace-nowrap px-3 py-2 text-right">{formatCr(e.balance_after)}</td>
-        </tr>
-      ))}
+      {!pending && !error && rows.map((e, i) => {
+        const { startsBlock, showDetails } = layout[i]!;
+        const flight = flightTransactionContext(e);
+        const text = displayTerminology(cleanLedgerDescription(e.description));
+        return (
+          <tr key={e.id} className={i === 0 ? "" : startsBlock ? "border-t-2 border-primary/40" : "border-t border-border/40"}>
+            <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground" title={new Date(e.created_at).toLocaleString("en-US")}>{compactStamp(e.created_at)}</td>
+            <td className="whitespace-nowrap px-3 py-2">{entryTypeLabel(e.entry_type)}</td>
+            <td className={`px-3 py-2 font-sans ${accounts ? "" : "w-full max-w-0"}`} title={accounts ? undefined : text}>
+              <div className="flex items-center justify-between gap-3">
+                <span className={`min-w-0 ${accounts ? "" : "truncate"} ${flight ? "readout text-primary" : ""}`}>{flight ?? text}</span>
+                {showDetails && e.flight_id && <FlightDebrief flightId={e.flight_id} flightNumber={e.flight_number} route={`${e.origin_icao} → ${e.destination_icao}`} settlement={null} label="Details" className="-my-1 h-6 shrink-0 px-2 [&_svg]:hidden 2xl:[&_svg]:block" />}
+              </div>
+            </td>
+            {accounts && <td className="px-3 py-2 text-xs text-muted-foreground">{accountLabel(e.debit_account)} / {accountLabel(e.credit_account)}</td>}
+            <td className={`whitespace-nowrap px-3 py-2 text-right ${e.company_delta >= 0 ? "text-success" : "text-destructive"}`}>{e.company_delta >= 0 ? "+" : ""}{formatCr(e.company_delta)}</td>
+            <td className="whitespace-nowrap px-3 py-2 text-right">{formatCr(e.balance_after)}</td>
+          </tr>
+        );
+      })}
     </tbody>
   );
 }
@@ -107,7 +120,7 @@ export function TransactionHistoryPanel({ companyId }: { companyId: string }) {
         </Select>
       </div>
       <div className="mt-3 overflow-x-auto border-y border-border">
-        <table className="w-full min-w-[620px] table-auto text-sm">
+        <table className="w-full min-w-[720px] table-auto text-sm">
           <Head accounts={false} />
           <Rows rows={rows} pending={preview.isPending} error={preview.error} accounts={false} />
         </table>

@@ -1091,3 +1091,10 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Hub satisfaction 50-100 over 14 days; weekly average from 70 gives +0.25 reputation, from 85 gives +0.5, inside the 3-point weekly cap shared with Scheduled Routes.
 - [x] UI: dashboard Network tab (Passengers / Routes), home base, airport card, Dispatch, flight debrief, daily ACARS report, admin section, Pilot's Guide. No polling. All hidden while the switch is off.
 - [ ] PROD: run 0219, push the files, then `connections_enabled = true` in `economy_config` (default false).
+
+## CR-129 — Flight details from Transaction history
+- [x] Request (Maciek, 2026-12-29): the arrival message on the dashboard is gone on a later visit, so the flight summary had to be looked up in the Logbook.
+- [x] `TransactionHistoryPanel.tsx`: neighbouring entries of one flight form a block with a stronger separator; the newest entry of a settled flight has a Details button that opens the existing Flight Debrief. Same in the Show more window.
+- [x] `transactionRowLayout` (`src/lib/transaction-history.ts`): works on the loaded page only. No button for flights with only fuel, airport fee or rental damage entries (not settled yet, diverted or cancelled).
+- [x] No SQL, no new list query, no polling: the debrief is read on click and cached for the session.
+- [ ] PROD: push the files.
