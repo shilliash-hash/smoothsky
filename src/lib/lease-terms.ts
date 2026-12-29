@@ -1,16 +1,26 @@
-// CR-24: lease term discounts are applied to the aircraft type's weekly_rate (never purchase_price).
+// CR-24 / CR-131: lease term discounts are applied to the aircraft type's weekly_rate (never purchase_price).
+// Same grid as lease_term_discount / lease_term_allowed in docs/sql/0220; SQL is the authority.
 export const LEASE_TERMS = [
   { weeks: 1, discount: 0 },
   { weeks: 2, discount: 0.05 },
   { weeks: 3, discount: 0.07 },
   { weeks: 4, discount: 0.09 },
+  { weeks: 10, discount: 0.12 },
+  { weeks: 26, discount: 0.16 },
 ] as const;
 
+/** Terms offered to this player (freelancers have a shorter limit). */
+export function leaseTermsUpTo(maxWeeks: number) {
+  return LEASE_TERMS.filter(t => t.weeks <= maxWeeks);
+}
+
+/** Longest offered term that is not longer than the wanted one (the admin default can be any number of weeks). */
+export function snapLeaseTerm(weeks: number, maxWeeks = Infinity) {
+  return leaseTermsUpTo(maxWeeks).reduce<number>((best, t) => (t.weeks <= weeks ? t.weeks : best), 1);
+}
+
 export function leaseTermDiscount(weeks: number) {
-  if (weeks >= 4) return 0.09;
-  if (weeks >= 3) return 0.07;
-  if (weeks >= 2) return 0.05;
-  return 0;
+  return LEASE_TERMS.reduce<number>((best, t) => (weeks >= t.weeks ? t.discount : best), 0);
 }
 
 export function leaseWeeklyRate(weeklyRate: number, weeks: number) {

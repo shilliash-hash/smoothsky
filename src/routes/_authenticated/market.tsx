@@ -9,7 +9,6 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AcquisitionConfirmation } from "@/components/game/AcquisitionConfirmation";
 import { getCareer } from "@/lib/pilot.functions";
 import { queryOptions } from "@tanstack/react-query";
-import { Input } from "@/components/ui/input";
 import { aircraftTypesQuery, companyQuery, fleetQuery, ledgerQuery } from "@/lib/game";
 import { economyQuery } from "@/lib/game";
 import { canAffordLease, formatCr, leaseUpfrontCost } from "@/lib/rules";
@@ -20,7 +19,8 @@ import { canInvest } from "@/lib/bases-rules";
 import { acquisitionBlock, acquisitionDue, canAcquireWithLicense, DEFAULT_SPOT_RENTAL_MULTIPLIER, spotRentalPrice, spotRentalBreakdown, rentalWarmupRemaining, type AcquisitionMode } from '@/lib/market-rules';
 import { registrationRule } from '@/lib/registration-rules';
 import { FREELANCER_DEFAULTS, freelancerQuery, isFreelancer } from '@/lib/freelancer';
-import { leaseTermDiscount, leaseWeeklyRate } from '@/lib/lease-terms';
+import { leaseTermDiscount, leaseWeeklyRate, snapLeaseTerm } from '@/lib/lease-terms';
+import { LeaseTermPicker } from '@/components/game/LeaseTermPicker';
 import { AircraftLineUp, AircraftProfile, hasAircraftArt, pickLineUp } from '@/components/game/AircraftProfile';
 
 const rentalCareerQuery = queryOptions({ queryKey: ["career"], queryFn: () => getCareer() });
@@ -74,7 +74,7 @@ function Market() {
   const [delivery, setDelivery] = useState<SpotDeliveryOption | null>(null);
   const [clock, setClock] = useState<number | null>(null);
   useEffect(() => { setClock(Date.now()); const timer = setInterval(() => setClock(Date.now()), 60_000); return () => clearInterval(timer); }, []);
-  const [weeks, setWeeks] = useState(overview.rules.default_lease_weeks);
+  const [weeks, setWeeks] = useState(() => snapLeaseTerm(overview.rules.default_lease_weeks));
   const { data: economy } = useSuspenseQuery(economyQuery);
   const rentalMultiplier = Number(economy['spot_rental_multiplier'] ?? DEFAULT_SPOT_RENTAL_MULTIPLIER);
   const depositRatio = Number(economy['spot_rental_deposit_ratio'] ?? 0);
@@ -91,8 +91,8 @@ function Market() {
   const freelancer = isFreelancer(c);
   const { data: freelance } = useQuery({ ...freelancerQuery, enabled: freelancer });
   const limits = freelance ?? FREELANCER_DEFAULTS;
-  const maxWeeks = freelancer ? limits.max_lease_weeks : 52;
-  useEffect(() => { setWeeks(w => Math.min(w, maxWeeks)); }, [maxWeeks]);
+  const maxWeeks = freelancer ? limits.max_lease_weeks : 26;
+  useEffect(() => { setWeeks(w => snapLeaseTerm(w, maxWeeks)); }, [maxWeeks]);
   const full = freelancer ? fleet.length >= 1 : fleet.filter(f=>f.ownership === "LEASED").length >= Number(economy?.['max_active_leases'] ?? 3);
   const fleetFull = full && (mode === 'lease' || freelancer);
   const fullText = freelancer ? 'One work aircraft at a time' : 'Fleet limit reached';
@@ -162,9 +162,10 @@ function Market() {
       {freelancer && <p className="mt-4 max-w-3xl text-sm text-muted-foreground">Freelancers use one work aircraft at a time, Tier 1–{limits.max_tier}, rented or leased for up to {limits.max_lease_weeks} weeks. To own an aircraft, buy a private one from your pilot wallet in your <Link to="/profile" className="text-primary underline">profile</Link>.</p>}
       {!invest && <p role="alert" className="mt-4 text-destructive">Outstanding obligations · Aircraft acquisitions suspended</p>}
       {invest && block && <p role="alert" className="mt-4 text-amber">{block}{!rule && ` (${c.home_base?.country ?? 'unknown'})`}</p>}
-      {mode === "lease" && <label className="mt-6 flex items-center gap-3 text-sm">Contract term (weeks)
-        <Input aria-label="Contract term (weeks)" type="number" min={1} max={maxWeeks} step={1} value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} className="w-24" />
-      </label>}
+      {mode === "lease" && <div className="mt-6 max-w-3xl space-y-2">
+        <LeaseTermPicker label="Contract term" value={weeks} maxWeeks={maxWeeks} onChange={setWeeks} />
+        <p className="text-xs text-muted-foreground">The rate is fixed for the whole contract. If you end it early, you pay the termination fee and the discount is corrected to the term you kept.{!freelancer && " You can buy the aircraft out at any time."}</p>
+      </div>}
       <div className="mt-6 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by aircraft role">
         {KIND_FILTERS.map(k => (
           <button key={k.value} type="button" aria-pressed={kindFilter === k.value} onClick={() => chooseKind(k.value)} className={`readout rounded-sm border px-3 py-1 text-xs transition-colors ${kindFilter === k.value ? 'border-primary/60 bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:border-primary/40 hover:text-foreground'}`}>{k.label} ({kindCounts[k.value]})</button>

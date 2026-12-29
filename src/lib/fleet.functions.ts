@@ -126,7 +126,9 @@ export const buyoutLease = createServerFn({ method: "POST" })
   });
 export type LeaseTerminationQuote = { return_condition?: number; deposit: number; penalty_rate: number; penalty: number; refund: number; balance_before: number; balance_after: number;
   /** CR-39: optional so the UI also works before docs/sql/0125 is applied. */
-  rent_refund?: number; remaining_days?: number; weekly_rate?: number; net_refund?: number };
+  rent_refund?: number; remaining_days?: number; weekly_rate?: number; net_refund?: number;
+  /** CR-131 (docs/sql/0220): term discount corrected to the weeks kept; absent before the migration. */
+  term_adjustment?: number; term_weeks?: number; term_discount?: number; earned_discount?: number; kept_weeks?: number };
 export const quoteLeaseTermination = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ aircraft: z.string().uuid() }))

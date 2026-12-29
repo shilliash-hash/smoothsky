@@ -31,7 +31,7 @@ export function AcquisitionConfirmation({ mode, aircraft, rentalMultiplier, depo
   const [feeAck, setFeeAck] = useState(false);
   const needsAck = mode === 'rent' && !feeAck;
   const rows: [string, string][] = [
-    ['Delivery airport', deliveryAt], ['Agreement', mode === 'lease' ? `Weekly Lease · ${weeks} weeks` : mode === 'rent' ? 'Spot Rental · 1 flight' : 'Outright Purchase'],
+    ['Delivery airport', deliveryAt], ['Agreement', mode === 'lease' ? `Weekly Lease · ${weeks} ${weeks === 1 ? 'week' : 'weeks'}` : mode === 'rent' ? 'Spot Rental · 1 flight' : 'Outright Purchase'],
     ...(mode === 'lease' ? [['Weekly rate', `${formatCr(leaseRate)}${leaseTermDiscount(weeks) > 0 ? ` (−${Math.round(leaseTermDiscount(weeks) * 100)}% term discount)` : ''}`], ['Contract total (excl. deposit)', formatCr(leaseRate * weeks)]] as [string, string][] : []),
     ['Refundable deposit', formatCr(mode === 'lease' ? aircraft.security_deposit : mode === 'rent' ? rental.deposit : 0)],
     ...(mode === 'rent' ? [['Weekly commitments', 'None'], ['Return', 'After completion or cancellation'], ['Base rental fee', formatCr(baseDue)], ['Positioning fee', fee > 0 && delivery ? `+${Math.round(delivery.fee_pct * 100)}% · ${formatCr(fee)} · ${Math.round(delivery.distance_nm)} NM from ${delivery.anchor_icao}` : 'Free']] as [string, string][] : []),
@@ -46,7 +46,7 @@ export function AcquisitionConfirmation({ mode, aircraft, rentalMultiplier, depo
     {mode === 'lease' ? <p className="readout text-xs text-muted-foreground">Registration assigned automatically · {rule.prefix}{rule.suffix_pattern}</p> : <label className="text-sm">Registration (optional)<Input aria-label="Aircraft registration" disabled={busy} className="mt-2 readout" placeholder={`${rule.prefix}${'A'.repeat(rule.suffix_length)}`} value={registration} onChange={e => onRegistration(e.target.value.toUpperCase())} /><span className="mt-2 block text-xs text-muted-foreground">{rule.prefix}{rule.suffix_pattern} · Leave empty for automatic assignment.</span></label>}
     {mode === 'rent'
       ? <SpotFeeWarning fee={rental.base + rental.positioning} checked={feeAck} disabled={busy} onChange={setFeeAck} />
-      : <p className="flex gap-2 border-l-2 border-amber bg-amber/10 p-3 text-sm text-amber"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />This decision is final. Once signed, upfront payments and lease commitments cannot be cancelled for a refund.</p>}
+      : <p className="flex gap-2 border-l-2 border-amber bg-amber/10 p-3 text-sm text-amber"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />This decision is final. {mode === 'lease' ? 'The lease can be ended early, but part of the deposit is kept as a termination fee and the term discount is corrected to the weeks you kept.' : 'The purchase cannot be cancelled for a refund.'}</p>}
     {shownBlock && <p role="alert" className="text-sm text-destructive">{shownBlock}</p>}
     <div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy || shownBlock !== null || needsAck || (mode === 'rent' && !!onDelivery && (!delivery || !delivery.runway_ok))} onClick={onConfirm}>{busy && <LoaderCircle className="h-4 w-4 animate-spin" />}{busy ? 'Signing…' : 'Confirm & Sign'}</Button></div>
   </DialogContent></Dialog>;

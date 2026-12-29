@@ -1106,3 +1106,12 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `noindex` for everything behind the login (`_authenticated/route.tsx`) and for `/reset-password`. `robots.txt` no longer blocks `/auth`, `/admin` and `/reset-password`: a blocked page cannot show its `noindex` to Google.
 - [x] `sitemap.xml`: the four legal pages added. README names the game and links the site.
 - [ ] PROD: push the files, then request indexing of `/` in Search Console and submit the sitemap.
+
+## CR-131 — Lease terms 1-2-3-4-10-26 weeks, fair early exit, buyout at any time
+- [x] Request (Maciek, 2026-12-29): discounts stopped at 4 weeks while contracts could run 52 weeks. Decision: longest term 26 weeks (52 would lock the price list for a real year and loses to buying, which breaks even after about 18-30 weeks).
+- [x] `docs/sql/0220_cr131_lease_terms.sql` (manual, replayable; requires 0101, 0111, 0127, 0138; markers `/*CR131:*/`): grid 0 / 5 / 7 / 9 / 12 / 16 %, only these terms are accepted by `sign_lease` and renewal. `lease_contracts.term_discount` freezes the discount at signing.
+- [x] Early termination = 25 % of the deposit as before + discount correction to the full weeks kept, never above the rest of the deposit; posted as a second `LEASE_TERMINATION_FEE` entry. Closes "sign long, leave early".
+- [x] Buyout during the contract: same quote, no fee, no correction. `company_daily_results` stops the lease cost on the buyout day.
+- [x] Running leases untouched: frozen rate, no correction (`term_discount` is NULL); new grid from the next renewal. Freelancers stay at 1-4 weeks.
+- [x] UI: `LeaseTermPicker.tsx` on the market and at renewal; buyout quote in aircraft details is read on click; Pilot's Guide.
+- [ ] PROD: run 0220 first, then push the files.
