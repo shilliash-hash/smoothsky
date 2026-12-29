@@ -38,6 +38,8 @@ import { FuelTankPanel } from "@/components/game/FuelTankPanel";
 import { WeightBalancePanel } from "@/components/game/WeightBalancePanel";
 import { AirliftDispatchHint } from "@/components/game/AirliftDispatchHint";
 import { HubFlightHint } from "@/components/game/HubFlightHint";
+import { ConnectingSeats } from "@/components/game/ConnectingPassengers";
+import { connectionsQuery, readFlightConnections, waitingOn } from "@/lib/connections";
 import { InfoHint } from "@/components/game/InfoHint";
 import { DispatchGuide, DispatchGuideToggle, useDispatchGuide } from "@/components/game/DispatchGuide";
 import { cargoAdvice } from "@/lib/dispatch-guide";
@@ -219,6 +221,7 @@ function Dispatch() {
   const [aircraft, setAircraft] = useState(search["aircraft"] ?? "");
   const [destination, setDestination] = useState(search["destination"] ?? "");
   useEffect(() => { if (search.aircraft) setAircraft(search.aircraft); }, [search.aircraft]);
+  useEffect(() => { if (search.destination) setDestination(search.destination); }, [search.destination]);
   useEffect(() => {
     const focused = d.flights.find(f => f.aircraft_id === search.aircraft && (f.status === "DIVERTED" || f.status === "DISPATCHED" || f.status === "EN_ROUTE"));
     if (focused) document.getElementById(`flight-${focused.id}`)?.scrollIntoView({ block: "center" });
@@ -468,7 +471,8 @@ function Dispatch() {
   async function run(kind: "dispatch" | "start" | "settle" | "cancel" | "divert", flight?: string, alternate?: string) {
     setBusy(true);
     try {
-      await action({ data: { action: kind, aircraft: selected?.id, destination: alternate ?? destination, flight, flightNumber: kind === "dispatch" ? (flightNumber ?? d.nextFlightNumber ?? "") : undefined, ...(kind === "dispatch" ? { ...payload, simulation: simulationEnabled, ...(activeRoute && routeMode === "route" ? { routeWaypoints: activeRoute } : {}) } : {}) } });
+      const expected = kind === "dispatch" && !ferry ? waitingOn(qc.getQueryData(connectionsQuery.queryKey), origin?.icao, destination, Date.now()) : null;
+      const result: unknown = await action({ data: { action: kind, aircraft: selected?.id, destination: alternate ?? destination, flight, flightNumber: kind === "dispatch" ? (flightNumber ?? d.nextFlightNumber ?? "") : undefined, ...(kind === "dispatch" ? { ...payload, simulation: simulationEnabled, ...(activeRoute && routeMode === "route" ? { routeWaypoints: activeRoute } : {}) } : {}) } });
       if (kind === "dispatch") {
         setFlightNumber(null);
         setCargoKg(0);
@@ -495,6 +499,11 @@ function Dispatch() {
               ? "Flight cancelled"
               : simulationEnabled ? "Passengers reserved — ready for departure" : "Flight dispatched — connect your ACARS client",
       );
+      if (expected && typeof result === "string") {
+        // CR-128: only when somebody was waiting. A failed read never turns a sent flight into an error.
+        const boarded = (await readFlightConnections(result).catch(() => null))?.boarded.reduce((n, b) => n + b.pax, 0) ?? null;
+        if (boarded !== null) toast.info(boarded > 0 ? `${boarded} connecting passengers are on board` : "Another airline took the connecting passengers first");
+      }
       if (kind === "dispatch") await navigate({ to: "/dashboard" });
     } catch (e) {
       if (kind === "dispatch" && e instanceof Error && commercialRangeError(e.message)) setQuoteError(displayTerminology(e.message));
@@ -710,6 +719,7 @@ function Dispatch() {
                 capacityKg={cargoCapacity} seats={Number(selected?.type?.pax ?? 0)} ferry={ferry} acars />}
               {quote && <HubFlightHint aircraftId={aircraft} origin={origin} destination={selectedDestination} distance={Number(quote.distance_nm)}
                 revenue={ferry ? 0 : Number(quote.revenue ?? 0)} ferry={ferry} />}
+              {quote && !ferry && <ConnectingSeats origin={origin?.icao} destination={destination} passengers={Number(quote.passengers ?? 0)} seats={Number(selected?.type?.pax ?? 0)} />}
               {quoteError && (
                 <p role="alert" className="mt-4 text-destructive">
                   {quoteError}

@@ -12,6 +12,7 @@ import { flightWeatherOpsQuery } from "@/lib/weather-ops";
 import { WeatherOpsPanel } from "./WeatherOpsPanel";
 import { ShareFlightCard } from "./ShareFlightCard";
 import { RouteDebriefLine } from "./ScheduledRoutesCard";
+import { ConnectionsDebrief } from "./ConnectingPassengers";
 
 export function FlightDebrief({ flightNumber, route, flightId, ...baseFlight }: DebriefFlight & { flightNumber: string | null; route: string; flightId?: string }) {
   const [open, setOpen] = useState(false);
@@ -82,6 +83,7 @@ export function FlightDebrief({ flightNumber, route, flightId, ...baseFlight }: 
           </p>}
         </div>}
         <RouteDebriefLine estimate={flight.estimate} divertState={flight.divertState} open={open} />
+        {flightId && <ConnectionsDebrief flightId={flightId} aircraftId={details?.aircraft_id} open={open} onLeave={() => setOpen(false)} />}
         <p className="text-xs uppercase text-amber">Financial Breakdown{flight.estimate ? " · Planned vs Final" : ""}</p>
         <dl className="readout space-y-3 text-sm">
           {rows.map(([label, value]) => <div key={label}>

@@ -11,6 +11,7 @@ import { HubConnectionIcon } from "@/components/game/HubConnectionIcon";
 import { airportBoomsQuery, boomState, boomText } from "@/lib/airport-booms";
 import { economyQuery } from "@/lib/game";
 import { bizHubSet } from "@/lib/biz-hubs";
+import { AirportConnections } from "@/components/game/ConnectingPassengers";
 import { BizHubIcon } from "@/components/game/BizHubIcon";
 import type { RadarMapAirport } from "./RadarMap";
 
@@ -179,6 +180,8 @@ export function RadarAirportCard({
           )}
         </div>
       )}
+      {/* CR-128: shared 10-min cache, no request per airport. */}
+      <AirportConnections icao={icao} />
       <div className="mt-3 flex flex-wrap gap-2">
         {selectedAircraftId && (
           <Link

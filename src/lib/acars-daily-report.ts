@@ -14,6 +14,12 @@ export type AcarsDailyAirport = {
   more: number; more_arr: number; more_dep: number;
   relay: { code: string; kind: "handoff" | "final"; kg: number }[];
   uplift: { code: string; pool: string; qty: number }[];
+  /** CR-128 (docs/sql/0219); missing or null when nothing connected through this hub that day. */
+  connections?: AcarsDailyConnections | null;
+};
+export type AcarsDailyConnections = {
+  arrived: number; own: number; missed: number; satisfaction: number; before: number;
+  took: { name: string; to: string; pax: number; ally: boolean }[];
 };
 export type AcarsDailyReport = { day: string; own_flights: number; airports: AcarsDailyAirport[] };
 /** `asked`: the UTC day this browser asked for, `read`: date of the last report torn off. */
@@ -62,7 +68,8 @@ export const acarsDailyReportQuery = (companyId: string, day: string) =>
 
 export const hasRivalTraffic = (r: AcarsDailyReport) => r.airports.some((a) => a.traffic.length > 0);
 /** Nothing flown by anyone: the printer stays silent. */
-export const isPrintable = (r: AcarsDailyReport | null | undefined): r is AcarsDailyReport => !!r && (r.own_flights > 0 || hasRivalTraffic(r));
+export const isPrintable = (r: AcarsDailyReport | null | undefined): r is AcarsDailyReport =>
+  !!r && (r.own_flights > 0 || hasRivalTraffic(r) || r.airports.some((a) => !!a.connections));
 
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 export const reportDate = (day: string) => `${day.slice(8, 10)} ${MONTHS[Number(day.slice(5, 7)) - 1] ?? ""} ${day.slice(0, 4)}`;
@@ -85,9 +92,22 @@ function airportLines(a: AcarsDailyAirport, units: UnitPreferences): string[] {
   return out;
 }
 
+/** CR-128: passengers who changed planes at this hub, and who carried them. */
+function connectionLines(a: AcarsDailyAirport): string[] {
+  const c = a.connections;
+  if (!c) return [];
+  const count = (n: number) => `${n} PAX`;
+  const change = Math.round(c.satisfaction) - Math.round(c.before);
+  const out = [`${a.icao}  CONNECTIONS`, row(" ARRIVED FOR TRANSFER", count(c.arrived)), row(" YOUR FLIGHTS", count(c.own))];
+  for (const t of c.took) out.push(row(` ${t.name.toUpperCase()}`, t.ally ? "ALLIANCE" : ""), row(`  TOOK YOUR PAX TO ${t.to}`, count(t.pax)));
+  if (c.missed > 0) out.push(row(" MISSED, TIME RAN OUT", count(c.missed)));
+  return [...out, row(" HUB SATISFACTION", `${Math.round(c.satisfaction)}${change ? ` ${change > 0 ? "UP" : "DOWN"} ${Math.abs(change)}` : ""}`), ""].map((l) => l.trimEnd());
+}
+
 /** Body of the printout. Without rival traffic it is one dry line about the player's own flying. */
 export function telexLines(r: AcarsDailyReport, units: UnitPreferences): string[] {
   const own = `OWN TRAFFIC: ${r.own_flights} FLIGHT${r.own_flights === 1 ? "" : "S"}`;
-  if (!hasRivalTraffic(r)) return [own];
-  return [...r.airports.flatMap((a) => [...airportLines(a, units), ""]), own];
+  const connections = r.airports.flatMap(connectionLines);
+  if (!hasRivalTraffic(r)) return [...connections, own];
+  return [...r.airports.flatMap((a) => [...airportLines(a, units), ""]), ...connections, own];
 }

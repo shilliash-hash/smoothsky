@@ -1083,3 +1083,11 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `docs/sql/0218_cr127_bae146_avro_rj.sql` (manual, replayable; requires 0127, 0150, 0164): 7 rows in `aircraft_types`, all T5: B461, B463, RJ70, RJ1H, B462F, B463F, RJ1HF. B462 and RJ85 unchanged. Price = 260 weeks, deposit = 2 weeks. No load moves to a lower tier (B732C already lifts more in T5).
 - [x] `src/lib/aircraft-art-types.ts`: one shared layout, real lengths 26.2 / 28.6 / 31.0 m, height 8.6 m; fin, wing and engines keep their size, only the fuselage grows ahead of and behind the wing. QT: no windows, freight door aft of the wing. B462 and RJ85 drawings unchanged.
 - [ ] PROD: run 0218, push the files.
+
+## CR-128 — Connecting passengers (hub transfer traffic)
+- [x] Request (Maciek, 2026-12-29): passengers landing at a hub create demand to the player's other hubs, alliance hubs and other airlines' hubs. Transfer traffic, multiplayer contact, a reason to open hubs.
+- [x] `docs/sql/0219_cr128_connecting_passengers.sql` (manual, replayable, rollback notes in the header): part of the passengers an ACARS flight leaves in a hub's pool get a destination and 48 h to depart; an ordinary dispatch on that pair boards them, earliest deadline first, at the normal fare. Labels only: quotes, pools, `settle_flight` and the ledger are unchanged. Cron `smoothsky-connections` every 6 h.
+- [x] Split 60 % own hubs and Scheduled Routes, 25 % alliance, 15 % other airlines (at most 2 per hub). While alliances are off, their 25 % goes to other airlines.
+- [x] Hub satisfaction 50-100 over 14 days; weekly average from 70 gives +0.25 reputation, from 85 gives +0.5, inside the 3-point weekly cap shared with Scheduled Routes.
+- [x] UI: dashboard Network tab (Passengers / Routes), home base, airport card, Dispatch, flight debrief, daily ACARS report, admin section, Pilot's Guide. No polling. All hidden while the switch is off.
+- [ ] PROD: run 0219, push the files, then `connections_enabled = true` in `economy_config` (default false).

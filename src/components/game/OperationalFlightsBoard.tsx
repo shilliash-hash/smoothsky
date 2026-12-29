@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, CalendarClock, Globe2, Maximize2, Navigation, PlaneTakeoff } from "lucide-react";
+import { ArrowRight, CalendarClock, Globe2, Maximize2, Navigation, PlaneTakeoff, RefreshCw, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { operationalBoardQuery } from "@/lib/game";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,8 @@ import { FlightBriefing } from "./FlightBriefing";
 import { RecallFlightButton } from "./RecallFlightButton";
 import { DeparturesBoardDialog } from "./DeparturesBoardDialog";
 import { ScheduledRoutesTab, worstRouteZone } from "./ScheduledRoutesCard";
+import { NetworkPassengersTab } from "./ConnectingPassengers";
+import { activeConnections, connectionsQuery, isUrgent, liveRows, waitingTotal } from "@/lib/connections";
 import { routeForPair, routePledgesQuery, untilWeekEnd } from "@/lib/route-pledges";
 import { boardFlightNumber, boardStatuses as statuses, boardTone as tone, boardUtcTime as utcTime, liveRadarBoardRow, type BoardView, type DepartureBoardRow } from "@/lib/departures-board";
 
@@ -32,7 +34,14 @@ export function OperationalFlightsBoard({ companyId }: { companyId: string }) {
   // CR-106: 4th tab over the same cache. It is not a flight view, so the full-size board (Expand) never shows it.
   const [routesTab, setRoutesTab] = useState(false);
   const routes = pledges?.enabled && pledges.eligible ? pledges : null;
-  const isRoutes = routesTab && !!routes;
+  // CR-128: with connecting passengers switched on the tab becomes "Network" and holds both lists; before that it stays "Routes".
+  const { data: connections, dataUpdatedAt: connectionsAt, refetch: refetchConnections, isFetching: connectionsBusy } = useQuery(connectionsQuery);
+  const network = activeConnections(connections);
+  const waiting = network ? liveRows(network, Date.now()) : [];
+  const [networkView, setNetworkView] = useState<"passengers" | "routes">("passengers");
+  const isNetwork = routesTab && (!!network || !!routes);
+  const isPassengers = isNetwork && !!network && (networkView === "passengers" || !routes);
+  const isRoutes = isNetwork && !isPassengers && !!routes;
   const routesZone = routes ? worstRouteZone(routes) : null;
   const show = (next: BoardView) => { setRoutesTab(false); setView(next); };
   // Dashboard widget is stationary: the Global view loads once when selected and only polls (60 s) while Expand is open.
@@ -60,16 +69,21 @@ export function OperationalFlightsBoard({ companyId }: { companyId: string }) {
     <DeparturesBoardDialog open={boardOpen} onOpenChange={setBoardOpen} view={view} onViewChange={setView} rows={boardRows} activeCount={data?.active.length} globalCount={global.data?.length} pending={boardPending} updatedAt={isGlobal ? global.dataUpdatedAt : dataUpdatedAt} />
     <div className="mt-3 flex items-center justify-between gap-2">
       <div role="group" aria-label="Flight board view" className="flex flex-wrap gap-1">
-        <Button size="sm" className="px-2.5" variant={!isRoutes && view === "active" ? "secondary" : "ghost"} aria-pressed={!isRoutes && view === "active"} onClick={() => show("active")}>Active {data ? `· ${data.active.length}` : ""}</Button>
-        <Button size="sm" className="px-2.5" variant={!isRoutes && view === "recent" ? "secondary" : "ghost"} aria-pressed={!isRoutes && view === "recent"} onClick={() => show("recent")}>Recent</Button>
-        <Button size="sm" className="px-2.5" variant={!isRoutes && isGlobal ? "secondary" : "ghost"} aria-pressed={!isRoutes && isGlobal} onClick={() => show("global")}><Globe2 className="h-3.5 w-3.5" />Global {global.data ? `· ${global.data.length}` : ""}</Button>
-        {routes && <Button size="sm" className="px-2.5" variant={isRoutes ? "secondary" : "ghost"} aria-pressed={isRoutes} title={routesZone ? `Scheduled routes: ${routesZone.label}` : "Scheduled routes"} onClick={() => setRoutesTab(true)}><CalendarClock className="h-3.5 w-3.5" />Routes · {routes.routes.length}{routesZone && <><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${routesZone.dot}`} /><span className="sr-only">, {routesZone.label}</span></>}</Button>}
+        <Button size="sm" className="px-2.5" variant={!isNetwork && view === "active" ? "secondary" : "ghost"} aria-pressed={!isNetwork && view === "active"} onClick={() => show("active")}>Active {data ? `· ${data.active.length}` : ""}</Button>
+        <Button size="sm" className="px-2.5" variant={!isNetwork && view === "recent" ? "secondary" : "ghost"} aria-pressed={!isNetwork && view === "recent"} onClick={() => show("recent")}>Recent</Button>
+        <Button size="sm" className="px-2.5" variant={!isNetwork && isGlobal ? "secondary" : "ghost"} aria-pressed={!isNetwork && isGlobal} onClick={() => show("global")}><Globe2 className="h-3.5 w-3.5" />Global {global.data ? `· ${global.data.length}` : ""}</Button>
+        {network ? <Button size="sm" className="px-2.5" variant={isNetwork ? "secondary" : "ghost"} aria-pressed={isNetwork} title="Connecting passengers and scheduled routes" onClick={() => setRoutesTab(true)}><Users className="h-3.5 w-3.5" />Network · {waitingTotal(waiting)}{waiting.some(r => isUrgent(r.expires_at, Date.now())) && <><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber" /><span className="sr-only">, some passengers leave within 12 hours</span></>}</Button>
+          : routes && <Button size="sm" className="px-2.5" variant={isRoutes ? "secondary" : "ghost"} aria-pressed={isRoutes} title={routesZone ? `Scheduled routes: ${routesZone.label}` : "Scheduled routes"} onClick={() => setRoutesTab(true)}><CalendarClock className="h-3.5 w-3.5" />Routes · {routes.routes.length}{routesZone && <><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${routesZone.dot}`} /><span className="sr-only">, {routesZone.label}</span></>}</Button>}
       </div>
-      {!isRoutes && <Button size="sm" variant="outline" className="shrink-0 px-2.5" onClick={expand} aria-label="Expand departure board" title="Expand departure board"><Maximize2 className="h-3.5 w-3.5" /></Button>}
+      {!isNetwork && <Button size="sm" variant="outline" className="shrink-0 px-2.5" onClick={expand} aria-label="Expand departure board" title="Expand departure board"><Maximize2 className="h-3.5 w-3.5" /></Button>}
     </div>
     <div className="mt-3 border-y border-border bg-panel">
-      <div className="readout grid grid-cols-[0.85fr_1.6fr_0.75fr] gap-2 border-b border-border px-3 py-2 text-[10px] uppercase text-muted-foreground"><span>{isRoutes ? "Flight" : "Flight / Aircraft"}</span><span>{isRoutes ? "Route / This week" : "Route"}</span><span className="text-right">Status</span></div>
-      <div className="h-[13.5rem] overflow-y-auto">{isRoutes ? <ScheduledRoutesTab board={routes} /> : boardPending || (boardError && boardEmpty) || boardEmpty ? <div className="flex h-full flex-col items-center justify-center gap-3 px-4 py-8 text-center">
+      {isNetwork && network && <div role="group" aria-label="Network view" className="readout flex gap-4 border-b border-border px-3 text-[10px] uppercase">
+        <button type="button" aria-pressed={isPassengers} onClick={() => setNetworkView("passengers")} className={`-mb-px border-b-2 py-2 ${isPassengers ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>Passengers · {waitingTotal(waiting)}</button>
+        {routes && <button type="button" aria-pressed={isRoutes} onClick={() => setNetworkView("routes")} className={`-mb-px flex items-center gap-1.5 border-b-2 py-2 ${isRoutes ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>Routes · {routes.routes.length}{routesZone && <><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${routesZone.dot}`} /><span className="sr-only">, {routesZone.label}</span></>}</button>}
+      </div>}
+      {!(isNetwork && network) && <div className="readout grid grid-cols-[0.85fr_1.6fr_0.75fr] gap-2 border-b border-border px-3 py-2 text-[10px] uppercase text-muted-foreground"><span>{isRoutes ? "Flight" : "Flight / Aircraft"}</span><span>{isRoutes ? "Route / This week" : "Route"}</span><span className="text-right">Status</span></div>}
+      <div className="h-[13.5rem] overflow-y-auto">{isPassengers ? <NetworkPassengersTab board={network} companyId={companyId} /> : isRoutes ? <ScheduledRoutesTab board={routes} /> : boardPending || (boardError && boardEmpty) || boardEmpty ? <div className="flex h-full flex-col items-center justify-center gap-3 px-4 py-8 text-center">
         <PlaneTakeoff className="h-7 w-7 text-muted-foreground" />
         <p className="text-sm text-muted-foreground" role={boardError ? "alert" : undefined}>{boardPending ? "Loading flight board…" : boardError ? "Flight board unavailable." : isGlobal ? "No active flights across the network" : view === "active" ? "No active flights" : "No recent flights"}</p>
         {boardError ? <Button size="sm" variant="outline" onClick={refresh}>Try again</Button> : !boardPending && view === "active" ? <Button asChild variant="outline" size="sm"><Link to="/dispatch">Plan a flight</Link></Button> : null}
@@ -86,11 +100,11 @@ export function OperationalFlightsBoard({ companyId }: { companyId: string }) {
           <Button asChild variant="outline" size="sm" className="h-auto whitespace-normal py-2 text-xs text-amber"><Link to="/dispatch" search={{ aircraft: flight.aircraft_id }} hash={`flight-${flight.id}`}><Navigation className="h-3.5 w-3.5" />Resolve in Dispatch</Link></Button>
         </div>}
       </li>)}</ol>}</div>
-      {isRoutes ? <Link to="/bases" hash="scheduled-routes" className={footerClass}><CalendarClock className="h-3.5 w-3.5" />Manage scheduled routes</Link> : <button type="button" onClick={expand} className={footerClass}>
+      {isPassengers ? <button type="button" disabled={connectionsBusy} onClick={() => { if (Date.now() - connectionsAt > 30_000) void refetchConnections(); }} title="Other airlines may take waiting passengers. Refreshes at most every 30 seconds." className={footerClass}><RefreshCw className={`h-3.5 w-3.5 ${connectionsBusy ? "animate-spin" : ""}`} />Refresh waiting passengers</button> : isRoutes ? <Link to="/bases" hash="scheduled-routes" className={footerClass}><CalendarClock className="h-3.5 w-3.5" />Manage scheduled routes</Link> : <button type="button" onClick={expand} className={footerClass}>
         <Maximize2 className="h-3.5 w-3.5" />Expand for full view{hidden > 0 ? ` · ${hidden} more` : ""}
       </button>}
     </div>
-    {!isRoutes && boardError && !boardEmpty && <p role="alert" className="mt-2 text-xs text-amber">Refresh unavailable · Showing last received flights</p>}
-    <p className="readout mt-3 flex items-center justify-between gap-2 text-[10px] uppercase text-muted-foreground"><span>{isRoutes ? `Week settles in ${untilWeekEnd(routes.week_end, Date.now())}` : isGlobal ? "Global network · Live" : view === "active" ? "Company operations" : "Latest 8 company flights"} · UTC</span><Link to="/dispatch" className="inline-flex items-center gap-1 hover:text-foreground">Open in Dispatch<ArrowRight className="h-3 w-3" /></Link></p>
+    {!isNetwork && boardError && !boardEmpty && <p role="alert" className="mt-2 text-xs text-amber">Refresh unavailable · Showing last received flights</p>}
+    <p className="readout mt-3 flex items-center justify-between gap-2 text-[10px] uppercase text-muted-foreground"><span>{isPassengers ? `Updated ${new Date(connectionsAt).toLocaleTimeString("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit" })}` : isRoutes ? `Week settles in ${untilWeekEnd(routes.week_end, Date.now())}` : isGlobal ? "Global network · Live" : view === "active" ? "Company operations" : "Latest 8 company flights"} · UTC</span><Link to="/dispatch" className="inline-flex items-center gap-1 hover:text-foreground">Open in Dispatch<ArrowRight className="h-3 w-3" /></Link></p>
   </section>;
 }

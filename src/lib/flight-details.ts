@@ -30,7 +30,7 @@ export function flightDebriefQuery(flightId: string) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("flights")
-        .select("id,settlement,estimate,telemetry,estimated_minutes,divert_state")
+        .select("id,aircraft_id,settlement,estimate,telemetry,estimated_minutes,divert_state")
         .eq("id", flightId)
         .maybeSingle();
       if (error) throw error;
