@@ -645,7 +645,7 @@
 - [x] Restore the link in the Supabase "Confirm sign up" template (done by Maciek) — the gate is now the hook, not the template.
 - [ ] Search Console property `smoothsky.net` + sitemap; `UPDATE discord_feed_config SET value='"https://smoothsky.net"' WHERE key='site_url'`.
 - [x] Public "Request access" form (Turnstile + per-IP limit) -> done in CR-90 (the decision "no public waitlist form" above is replaced by CR-90).
-- [ ] Later (optional): `og:image`, public `/docs` for SEO, native Supabase Google provider behind the same hook.
+- [ ] Later (optional): public `/docs` for SEO (`og:image` done in CR-130), native Supabase Google provider behind the same hook.
 
 ## CR-71 — Mission category pills (tier classes for special missions)
 - [x] Decisions (Maciek, 2026-12-14, player feedback point 3; report `audits/player-feedback-2026-12-14/pkt3-pigulki`): pills "General Aviation - T1-T3", "Bizjet - T4", "Regional - T5", "Medium Range - T6", "Long Haul - T7", "Cargo - T2-T3", "Cargo - T4-T5", "Cargo - T6-T7"; visibility by the tiers of the player's airline fleet; MEDEVAC/AOG/RELIEF = Cargo family; Local Ops stay small; Relay/Airlift/Special Ops without pills; 6 open per pill, a pill spawns only while some airline fleet has an aircraft of its tiers (T6/T7 switch on by themselves).
@@ -1098,3 +1098,11 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `transactionRowLayout` (`src/lib/transaction-history.ts`): works on the loaded page only. No button for flights with only fuel, airport fee or rental damage entries (not settled yet, diverted or cancelled).
 - [x] No SQL, no new list query, no polling: the debrief is read on click and cached for the session.
 - [ ] PROD: push the files.
+
+## CR-130 — Search engine metadata and link preview
+- [x] Request (Maciek, 2026-12-29): other products use similar names, and our own metadata contradicted itself ("Aviation Business Platform", "Career & Community Mod", "Persistent Aviation World").
+- [x] `src/lib/seo.ts` (new): one source for the landing title, description, preview image and schema.org data (WebSite, Organization with YouTube and Discord, SoftwareApplication: free, Windows and macOS). No ratings in the data: we have no public user reviews.
+- [x] `index.tsx`: new title and description, first `og:image` (`public/og-cover.jpg`, 1200x630), canonical with the trailing slash like the sitemap and `og:url`, first hero sentence names the simulators. `__root.tsx`: default texts match, one icon list.
+- [x] `noindex` for everything behind the login (`_authenticated/route.tsx`) and for `/reset-password`. `robots.txt` no longer blocks `/auth`, `/admin` and `/reset-password`: a blocked page cannot show its `noindex` to Google.
+- [x] `sitemap.xml`: the four legal pages added. README names the game and links the site.
+- [ ] PROD: push the files, then request indexing of `/` in Search Console and submit the sitemap.

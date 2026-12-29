@@ -16,6 +16,7 @@ export const Route = createFileRoute("/reset-password")({
       { property: "og:title", content: "Reset password — SmoothSky" },
       { property: "og:description", content: "Set a new password for your SmoothSky account." },
       { property: "og:type", content: "website" },
+      { name: "robots", content: "noindex, follow" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
