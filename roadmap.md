@@ -1077,3 +1077,9 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Local PostgreSQL 16 with stubbed tables and the repo function text: owned / leased damage and hours, cancelled continuation adds nothing, completion adds only its own leg, rental surcharges and single forfeit, replay safe. Not run against PROD.
 - [x] Decision (Maciek, 2026-12-29): the contract on hold may be finished with an AOG aircraft; repair before the next new flight.
 - [x] PROD: run 0217, push the frontend.
+
+## CR-127 — BAe 146 / Avro RJ family completed (146-100, 146-300, RJ70, RJ100, three QT freighters)
+- [x] Request (Maciek, 2026-12-29): the remaining study-level 146 / RJ variants beside the existing 146-200 and RJ85 (Just Flight 146 Professional and RJ Professional). Left out: 146-200QC and the RAF CC.2 / C.3.
+- [x] `docs/sql/0218_cr127_bae146_avro_rj.sql` (manual, replayable; requires 0127, 0150, 0164): 7 rows in `aircraft_types`, all T5: B461, B463, RJ70, RJ1H, B462F, B463F, RJ1HF. B462 and RJ85 unchanged. Price = 260 weeks, deposit = 2 weeks. No load moves to a lower tier (B732C already lifts more in T5).
+- [x] `src/lib/aircraft-art-types.ts`: one shared layout, real lengths 26.2 / 28.6 / 31.0 m, height 8.6 m; fin, wing and engines keep their size, only the fuselage grows ahead of and behind the wing. QT: no windows, freight door aft of the wing. B462 and RJ85 drawings unchanged.
+- [ ] PROD: run 0218, push the files.
