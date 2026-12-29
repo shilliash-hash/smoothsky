@@ -6,7 +6,7 @@ import { InfoHint } from "@/components/game/InfoHint";
 import { fleetQuery } from "@/lib/game";
 import {
   connectionHub, connectionsQuery, destinationLabel, destinationTone, flightConnectionsQuery, isUrgent, liveRows, satisfactionTrend, seatSplit,
-  timeLeft, trendArrow, waitingOn, waitingTotal, type ConnectionBoard, type ConnectionHub,
+  timeLeft, trendArrow, waitingOn, waitingTotal, type ConnectionBoard, type ConnectionHub, hubTargets,
 } from "@/lib/connections";
 
 // CR-128: every view below reads the shared 10-minute my_connections cache; only the Debrief asks for one flight when it is opened.
@@ -19,11 +19,10 @@ export function NetworkPassengersTab({ board, companyId }: { board: ConnectionBo
   const rows = liveRows(board, now);
   const { data: fleet = [] } = useQuery(fleetQuery(companyId)); // same cache as the Fleet panel
   if (rows.length === 0) {
-    const hub = board.hubs[0]?.icao;
     return <div className="flex h-full flex-col items-center justify-center gap-3 px-4 py-6 text-center">
       <Users className="h-7 w-7 text-muted-foreground" aria-hidden />
       <p className="text-sm font-medium">Nobody is waiting for a connection</p>
-      <p className="text-sm text-muted-foreground">Fly passengers into {hub ?? "your hub"} from other airports. Some will want to continue to your routes, your hubs or other airlines.</p>
+      <p className="text-sm text-muted-foreground">Fly passengers into {hubTargets(board.hubs)} from other airports. Some will want to continue to your routes, your hubs or other airlines.</p>
     </div>;
   }
   return <ol className="divide-y divide-border/60">{rows.map(r => {

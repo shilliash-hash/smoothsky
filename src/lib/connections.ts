@@ -117,3 +117,10 @@ export const destinationTone = (r: { kind: ConnectionKind; ally?: boolean }) =>
 export const satisfactionTrend = (h: Pick<ConnectionHub, "satisfaction" | "week_ago">) =>
   h.satisfaction - h.week_ago >= 1 ? "up" : h.week_ago - h.satisfaction >= 1 ? "down" : "flat";
 export const trendArrow = { up: "▲", down: "▼", flat: "" } as const;
+
+/** Where to fly passengers to start connections: every own hub by ICAO (a company has at most a few), "your hub" before any is known. */
+export const hubTargets = (hubs: { icao: string }[]) => {
+  const codes = hubs.map(h => h.icao);
+  if (codes.length > 3) return "any of your hubs";
+  return codes.length < 2 ? codes[0] ?? "your hub" : `${codes.slice(0, -1).join(", ")} or ${codes[codes.length - 1]}`;
+};

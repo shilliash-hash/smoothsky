@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: vi.fn() } }));
-import { activeConnections, connectionHub, connectionsQuery, destinationLabel, isUrgent, liveRows, satisfactionTrend, seatSplit, timeLeft, waitingOn, waitingTotal, type ConnectionBoard, type ConnectionRow } from "./connections";
+import { activeConnections, connectionHub, connectionsQuery, destinationLabel, isUrgent, liveRows, satisfactionTrend, seatSplit, timeLeft, waitingOn, waitingTotal, type ConnectionBoard, type ConnectionRow, hubTargets } from "./connections";
 import { dashboardRefreshKeys } from "./dashboard-operations";
 import { keySection } from "./admin-sections";
 import { isPrintable, telexLines, TELEX_WIDTH, type AcarsDailyReport } from "./acars-daily-report";
@@ -52,5 +52,16 @@ describe("connecting passengers", () => {
     expect(lines.join("\n")).toContain("HUB SATISFACTION");
     expect(lines.join("\n")).toMatch(/72 UP 4/);
     expect(isPrintable({ ...r, airports: [{ icao: "ENVA", home: true, ...quiet }] })).toBe(false);
+  });
+});
+
+describe("hubTargets", () => {
+  const h = (...codes: string[]) => codes.map(icao => ({ icao }));
+  it("names every hub, and falls back to words", () => {
+    expect(hubTargets(h())).toBe("your hub");
+    expect(hubTargets(h("BIAR"))).toBe("BIAR");
+    expect(hubTargets(h("BIAR", "ENVA"))).toBe("BIAR or ENVA");
+    expect(hubTargets(h("BIAR", "ENVA", "EPWA"))).toBe("BIAR, ENVA or EPWA");
+    expect(hubTargets(h("A", "B", "C", "D"))).toBe("any of your hubs");
   });
 });
