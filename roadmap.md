@@ -1064,3 +1064,16 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Frontend: insurance line in briefing, debrief and mission quote; in Dispatch it follows the sliders and is part of the margin. No new query, no cache change.
 - [x] `docs/sql/0216_cr124_divert_lease_insurance.sql` (manual, replayable; requires 0064, 0127): the continuation quote after a divert subtracts the insurance too. Before, `settlement.net` and the contract pilot commission were too high on leased aircraft; company cash was right. Settled flights and frozen quotes unchanged.
 - [ ] PROD: run 0216, push the frontend.
+
+## CR-125 — Pilot's Guide: diversion explained for owned, leased and Spot Rental aircraft
+- [x] Trigger (Maciek, 2026-12-29): a player asked whether rentals can divert; the guide had one sentence. The mechanic (0064, 0066, 0076, 0087, 0134) already covers all three.
+- [x] Frontend only: section "Diverting to another airport" in chapter 01 of `guide.tsx`, pointer in the Spot Rental bullet. Static text, no economy numbers, no SQL, no query.
+- [x] The maintenance finding made here is fixed in CR-126.
+- [ ] PROD: push the frontend.
+
+## CR-126 — A landing at a divert alternate counts for maintenance
+- [x] Finding (2026-12-29): `apply_flight_maintenance` ran only on COMPLETED with the last leg. A hard landing at the alternate caused no wear / defect / AOG, no rental surcharge or forfeit, and the leg's hours missed the A / C / D counters.
+- [x] `docs/sql/0217_cr126_divert_leg_maintenance.sql` (manual, replayable; requires 0064, 0090, 0091, 0215; replaying 0090 requires 0091, 0215 and 0217 again): second trigger on a new divert leg; leg hours = longer of reported time and distance / cruise; ledger keys per leg; deposit forfeited once per flight. Not retroactive, frozen quotes and ledger rows untouched. No frontend change needed beyond one guide line.
+- [x] Local PostgreSQL 16 with stubbed tables and the repo function text: owned / leased damage and hours, cancelled continuation adds nothing, completion adds only its own leg, rental surcharges and single forfeit, replay safe. Not run against PROD.
+- [x] Decision (Maciek, 2026-12-29): the contract on hold may be finished with an AOG aircraft; repair before the next new flight.
+- [ ] PROD: run 0217, push the frontend.
