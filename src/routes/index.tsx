@@ -13,10 +13,9 @@ import { FidsReadout } from "@/components/game/FidsReadout";
 import { HowToStartVideo } from "@/components/game/HowToStartVideo";
 import { IntroVideo } from "@/components/game/IntroVideo";
 import { introVideoJsonLd, YOUTUBE_CHANNEL_URL } from "@/lib/youtube";
+import { DISCORD_URL, OG_IMAGE_URL, SEO_DESCRIPTION, SEO_TITLE, SITE_URL, siteJsonLd } from "@/lib/seo";
 import { LegalFooter } from "@/components/legal/LegalFooter";
 import apron from "@/assets/flight-deck-apron.webp.asset.json";
-
-const DISCORD_URL = "https://discord.gg/Ptepd4dVNF";
 
 function DiscordIcon({ className }: { className?: string }) {
   return (
@@ -33,22 +32,27 @@ export const Route = createFileRoute("/")({
   },
   head: () => ({
     meta: [
-      { title: "SmoothSky · Career & Community Mod - Persistent Aviation World" },
-      { name: "description", content: "SmoothSky is a persistent aviation world for MSFS and X-Plane: no grind, real stakes. Every flight pays its way and every decision counts." },
-      { property: "og:title", content: "SmoothSky · Persistent Aviation World" },
+      { title: SEO_TITLE },
+      { name: "description", content: SEO_DESCRIPTION },
+      { property: "og:title", content: "SmoothSky – Career Mode & Persistent World for MSFS & X-Plane 12" },
       { property: "og:description", content: "No grind, real stakes: a shared airline economy, freighters, co-op relay freight, real-world crisis missions and live ACARS across 31,000+ airports." },
       { property: "og:type", content: "website" },
-      { property: "og:url", content: "https://smoothsky.net/" },
+      { property: "og:url", content: SITE_URL },
       { property: "og:site_name", content: "SmoothSky" },
+      { property: "og:image", content: OG_IMAGE_URL },
+      { property: "og:image:type", content: "image/jpeg" },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      { property: "og:image:alt", content: "SmoothSky: free career mode and persistent world for MSFS and X-Plane 12" },
       { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:image", content: OG_IMAGE_URL },
     ],
-    links: [
-  { rel: "canonical", href: "https://smoothsky.net" },
-  { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
-  { rel: "icon", type: "image/png", sizes: "96x96", href: "/favicon.png" },
-],
-    scripts: [{ type: "application/ld+json", children: introVideoJsonLd }],
-   }),
+    links: [{ rel: "canonical", href: SITE_URL }],
+    scripts: [
+      { type: "application/ld+json", children: siteJsonLd },
+      { type: "application/ld+json", children: introVideoJsonLd },
+    ],
+  }),
   component: Index,
 });
 
@@ -168,7 +172,7 @@ function Index() {
             Smooth<span className="text-primary">Sky</span>
           </h1>
           <p className="mt-6 max-w-lg text-lg text-foreground">
-            A persistent aviation world for MSFS and X-Plane where every flight pays its way and every decision counts. You decide how to fly, how to grow and how deeply you want to take part.
+            A free career mod and persistent aviation world for Microsoft Flight Simulator 2020/2024 and X-Plane 12, where every flight pays its way and every decision counts. You decide how to fly, how to grow and how deeply you want to take part.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button asChild size="lg"><Link to={home ?? "/auth"}>Enter Flight Deck</Link></Button>

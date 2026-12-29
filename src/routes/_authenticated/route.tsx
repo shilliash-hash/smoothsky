@@ -4,6 +4,8 @@ import { canUseCachedSession } from "@/lib/query-resilience";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
+  // CR-130: the game behind the login has nothing for search engines; without this every /dashboard, /market... was indexable.
+  head: () => ({ meta: [{ name: "robots", content: "noindex, follow" }] }),
   beforeLoad: async () => {
     const { data: local } = await supabase.auth.getSession();
     const { data, error } = await supabase.auth.getUser();
