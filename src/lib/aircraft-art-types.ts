@@ -93,9 +93,12 @@ for (const [id, a] of [['FA50', .665], ['FA8X', .7]] as const) { const o = A[id]
   o.back = [['nac', [[x, .42 * D], [x, .95 * D], [x + .4 * D, 1.02 * D], [x + 1.5 * D, .95 * D], [x + 2.8 * D, .6 * D], [x + 2.8 * D, .4 * D]]], ['lip', [[x, .42 * D], [x, .95 * D], [x + .18 * D, .98 * D], [x + .18 * D, .42 * D]]]]; o.front = [['nac', [[L - .12 * D, .3 * D], [L + .12 * D, .26 * D], [L + .12 * D, .14 * D], [L - .12 * D, .1 * D]]]]; o.sc = 2.2; o.ss = 1.5; }
 bz('HDJT', 13, 4.54, 1.6, { ed: .95, el: 2.3, ex: .55, ey: .72, wx: .44, sp: 6, swk: .25, wl: { h: .55 }, wg: -1.1, p: .82, txt: { x: 3.6, y: -.42, s: .34 }, trace: { e: 11 } });
 { const a = A['HDJT']!; a.back = [['pyl', [[7.7, .5], [8, 1.0], [8.7, 1.0], [8.9, .4]]]]; a.eng = [{ x: 7, y: 1.12, d: .92, l: 2.1 }]; a.front = [['nac', [[7.75, -.35], [7.8, .75], [8.2, .75], [8.45, -.35]]]]; a.rx = 11.3; }
-/* BAe 146 family: high wing, four engines */
-const bae = (id: string, L: number) => { liner(id, L, 8.6, 3.56, { ed: 1.4, el: 2.7, wx: .37, wc: .16, sp: 13, nose: 'tp', g: 1.0, tl: 2.7, tail: 'T' }); const o = A[id]!; o.w = { hi: 1, x: .37 * L, c: .16 * L, y: 1.66, s: 3.4, u: -.55, t: 1.6 }; o.eng = [{ x: .37 * L + .9, y: .45, d: 1.4, l: 2.6, py: 1.4 }, { x: .37 * L - .6, y: .65, d: 1.4, l: 2.6, py: 1.6 }]; o.gear = { r: .5, m: .5 * L, n: 3.7, my: -1.4 }; o.front = [['pod', [[.4 * L, -1.2], [.44 * L, -1.95], [.56 * L, -1.95], [.6 * L, -1.2]], 1]]; o.txt = { x: 5.2, y: .72, s: .8 }; };
-bae('B462', 28.6); bae('RJ85', 28.6);
+/* BAe 146 / Avro RJ family: high wing, four engines. Same fin, wing and engines on every length; the plugs sit half ahead of the wing, half behind it (s = shift against the 28.6 m body). */
+const bae = (id: string, L: number, cargo = 0) => { const s = (L - 28.6) / 2, wx = 10.582 + s; liner(id, L, 8.6, 3.56, { ed: 1.4, el: 2.7, wx: .37, wc: .16, sp: 13, nose: 'tp', g: 1.0, tl: 2.7, tail: 'T' }); const o = A[id]!; o.w = { hi: 1, x: wx, c: 4.576, y: 1.66, s: 3.4, u: -.55, t: 1.6 }; o.eng = [{ x: wx + .9, y: .45, d: 1.4, l: 2.6, py: 1.4 }, { x: wx - .6, y: .65, d: 1.4, l: 2.6, py: 1.6 }]; o.gear = { r: .5, m: 14.3 + s, n: 3.7, my: -1.4 }; o.front = [['pod', [[11.44 + s, -1.2], [12.584 + s, -1.95], [16.016 + s, -1.95], [17.16 + s, -1.2]], 1]]; o.txt = { x: 5.2, y: .72, s: s < 0 ? .62 : .8 };
+  // QT: no cabin windows, crew door at the front, large freight door aft of the wing
+  if (cargo) { o.cargo = 1; o.doors = [[4.16, -.5, .71, 1.57], [L - 10.4, -.5, 3.33, 1.93]]; o.txt = { x: 5.2, y: .2, s: s > 0 ? .66 : .52 }; o.rx = L - 10.8; } };
+bae('B461', 26.2); bae('B462', 28.6); bae('B463', 31); bae('RJ70', 26.2); bae('RJ85', 28.6); bae('RJ1H', 31);
+bae('B462F', 28.6, 1); bae('B463F', 31, 1); bae('RJ1HF', 31, 1);
 /* ---- turboprop airliners ---- */
 function tprop(id: string, L: number, H: number, D: number, o: TpropOpts) {
   const hi = o.hi !== 0, wx = o.wx * L, c = o.wc * L, wy = (hi ? .5 : -.34) * D;
