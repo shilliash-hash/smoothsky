@@ -1021,21 +1021,21 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Request (Maciek, 2026-12-27): the same missions kept coming back. Decision: more templates, jobs fitting the pilot's aircraft, extended to higher tiers (replaces the CR-71 "Local Ops stay small" rule).
 - [x] `docs/sql/0211_cr116_local_ops_variety.sql` (manual, replayable; requires 0132, 0151, 0163, 0177): `local_ops_templates.aircraft_class`; 32 new templates (48 total: T1 7, T2-T3 4, Bizjet T4 8, Regional T5 13); `local_ops_spawn` picks only templates the pilot's last ACARS aircraft can fly and clamps PAX / kg / distance to it (T6/T7 keep the old small-job behaviour); never-used templates first; `local_ops_region_days` 3 -> 7. T4/T5 pay like world missions of the same class. Caps and expiry unchanged.
 - [x] Frontend: `lib/mission-flavour.ts` gives world missions a title and story (display only, from the mission id, no query); used on /missions and the Community Board.
-- [ ] PROD: run 0211, push the files.
+- [x] PROD: run 0211, push the files.
 
 ## CR-117 — Admin: deleted accounts apart, account type filters
 - [x] Request (Maciek, 2026-12-27): deleted accounts clutter Users & companies; filters for freelancers, airlines and contract pilots.
 - [x] `docs/sql/0212_cr117_admin_players_page.sql` (manual, replayable; requires 0182, 0192): read-only `admin_players_page` with Active / Deleted, account type, search, counts and keyset pages of 50. Contract pilot = Pilot Only career without an own company (a private hangar does not count). Deleted = same rule as the leaderboards (0187).
 - [x] `AdminPlayers.tsx`, `admin-players.functions.ts`: Active / Deleted buttons, type filters, Type column, "Flies for", scheduled deletion date. Deleted rows have no Reset or Delete; only an unfinished sign-in deletion can be finished.
 - [x] Egress: the whole player list is no longer read on every admin visit and save, only 50 rows when the section is open. `staleTime` 5 min, no polling. `admin_players()` and `admin_company_supporters()` stay in the database but are unused.
-- [ ] PROD: run 0212, then push the frontend.
+- [x] PROD: run 0212, then push the frontend.
 
 ## CR-118 — Admin: activation funnel (beta analytics, stage 1)
 - [x] Request (Maciek, 2026-12-27): light activity analytics for the beta. Decision: stage 1 = funnel from existing data; stage 2 (time per tab, key actions) is not built and needs the player's consent first, as promised on /cookies.
 - [x] `docs/sql/0213_cr118_admin_activation_funnel.sql` (manual, replayable; requires 0128, 0157, 0182, 0192): read-only `admin_activation_funnel()`: registered -> career -> first dispatch -> ACARS connected -> 1st -> 2nd PIREP for accounts from the last 7 / 30 days and all time, medians since sign-up, approved beta e-mails without an account. Counts only; deleted accounts and admins left out.
 - [x] `AdminActivationFunnel.tsx`, `admin-funnel.ts`, `admin-funnel.functions.ts`; Admin -> Players & moderation -> Activation funnel.
 - [x] Egress: one small reply for all periods, only when the section is open, `staleTime` 15 min, no polling. No new table, trigger, cron or write.
-- [ ] PROD: run 0213, then push the frontend.
+- [x] PROD: run 0213, then push the frontend.
 
 ## CR-120 — ACARS printer on the Dashboard (daily report about other airlines at my bases)
 - [x] Request (Maciek, 2026-12-27): a small cockpit printer under the notice board; paper hangs from it until the report of the previous UTC day is torn off.
@@ -1051,29 +1051,29 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `docs/sql/0215_cr122_maintenance_wear.sql` (manual, replayable; requires 0090; replaying 0090 requires 0215 again): wear 0.06 / 0.10 / 0.15 / 0.25 in `maintenance_wear_*` (Admin -> Maintenance & MRO). A landing of 300-600 fpm (graded NORMAL) no longer costs 1 point; above 600 (-5) and 900 fpm (-15, AOG), check prices, intervals and grounding unchanged.
 - [x] `docs/sql/0215b_cr122_reliability_refresh.sql` (manual, once, after 0215): replays each aircraft's flights and checks with the new wear, only raises reliability, clears defects caused by wear; previous values in `mx_wear_refresh_cr122`. No refunds, ledger and counters untouched.
 - [x] PROD (2026-12-27): 0215 and 0215b run by Maciek (LN-VAF 46.69 -> 99.48 %, OPERATIONAL).
-- [ ] PROD: push the frontend.
+- [x] PROD: push the frontend.
 
 ## CR-123 — Bases: weekly upkeep on the base card includes the airport size multiplier
 - [x] Finding (2026-12-27): the card on /bases showed `fob_main_upkeep` / `fob_satellite_upkeep` without `fob_size_multipliers`, while `fob_weekly_cost` (0051) charges them scaled: a Main FBO without modules at T4 showed 250 SC and cost 312.50 SC, at T7 250 and 750 SC. The "Open an FBO" form was already right.
 - [x] Frontend only: `fboWeeklyUpkeep` in `bases-rules.ts` (+ test), used by `bases.tsx`. Base part scaled, modules flat, commercial tier as before. No SQL, no new query, charges unchanged.
-- [ ] PROD: push the frontend.
+- [x] PROD: push the frontend.
 
 ## CR-124 — Lessor hull insurance visible and counted everywhere
 - [x] Finding (2026-12-28, FJO1001 BIAR-ENVA, LN-ODA leased): briefing and debrief lines were 271.30 SC above the result, exactly 4 % of revenue. The charge (CR-48, `LEASE_INSURANCE`) is correct; the line was missing in `FlightBriefing` and `FlightDebrief`.
 - [x] Finding: `payloadPlanning` recomputed the Dispatch margin without the insurance, so the right panel showed a leased flight about 4 % of revenue too high (the Route Board and the server quote were right).
 - [x] Frontend: insurance line in briefing, debrief and mission quote; in Dispatch it follows the sliders and is part of the margin. No new query, no cache change.
 - [x] `docs/sql/0216_cr124_divert_lease_insurance.sql` (manual, replayable; requires 0064, 0127): the continuation quote after a divert subtracts the insurance too. Before, `settlement.net` and the contract pilot commission were too high on leased aircraft; company cash was right. Settled flights and frozen quotes unchanged.
-- [ ] PROD: run 0216, push the frontend.
+- [x] PROD: run 0216, push the frontend.
 
 ## CR-125 — Pilot's Guide: diversion explained for owned, leased and Spot Rental aircraft
 - [x] Trigger (Maciek, 2026-12-29): a player asked whether rentals can divert; the guide had one sentence. The mechanic (0064, 0066, 0076, 0087, 0134) already covers all three.
 - [x] Frontend only: section "Diverting to another airport" in chapter 01 of `guide.tsx`, pointer in the Spot Rental bullet. Static text, no economy numbers, no SQL, no query.
 - [x] The maintenance finding made here is fixed in CR-126.
-- [ ] PROD: push the frontend.
+- [x] PROD: push the frontend.
 
 ## CR-126 — A landing at a divert alternate counts for maintenance
 - [x] Finding (2026-12-29): `apply_flight_maintenance` ran only on COMPLETED with the last leg. A hard landing at the alternate caused no wear / defect / AOG, no rental surcharge or forfeit, and the leg's hours missed the A / C / D counters.
 - [x] `docs/sql/0217_cr126_divert_leg_maintenance.sql` (manual, replayable; requires 0064, 0090, 0091, 0215; replaying 0090 requires 0091, 0215 and 0217 again): second trigger on a new divert leg; leg hours = longer of reported time and distance / cruise; ledger keys per leg; deposit forfeited once per flight. Not retroactive, frozen quotes and ledger rows untouched. No frontend change needed beyond one guide line.
 - [x] Local PostgreSQL 16 with stubbed tables and the repo function text: owned / leased damage and hours, cancelled continuation adds nothing, completion adds only its own leg, rental surcharges and single forfeit, replay safe. Not run against PROD.
 - [x] Decision (Maciek, 2026-12-29): the contract on hold may be finished with an AOG aircraft; repair before the next new flight.
-- [ ] PROD: run 0217, push the frontend.
+- [x] PROD: run 0217, push the frontend.
