@@ -1128,3 +1128,12 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `ConnectingPassengers.tsx`: the same passenger icon next to "Connecting passengers waiting" at the home base and in the panel.
 - [x] Pilot's Guide: one sentence about Show details.
 - [ ] PROD: push the files.
+
+## CR-134 — Fuel visible in the flight settlement
+- [x] Request (Maciek, 2026-12-30): a warehouse flight (FJO1001, LN-SVQ, ENVA → BIAR) showed "Fuel 0 SC" in the debrief and no fuel among the settlement entries.
+- [x] Cause: display, for every owned or leased aircraft, not only warehouse loads. Fuel is bought and posted at dispatch (`reserve_dispatch_fuel`), so the settlement posts none and the debrief showed 0.
+- [x] `FlightDebrief.tsx`, `flight-debrief.ts`: the fuel line is the value of the fuel burned (the lines now add up to the margin), with the gallons and SC paid before departure below it. Two or more diverts: no purchase total, the ones in between are not stored.
+- [x] `ledger-format.ts`, `TransactionHistoryPanel.tsx`: "Fuel (paid at dispatch)" and "Fuel (added before take-off)" instead of "Fuel". Pilot's Guide: one sentence.
+- [x] No SQL, no new query, no polling. Settlement, frozen quotes and ledger untouched.
+- [x] PROD check (2026-12-30): FJO1001 left with 3,235 gal in the tanks, bought 0 gal, burned 1,186.1 gal. No charge was due and none is missing.
+- [ ] PROD: push the files.

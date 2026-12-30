@@ -40,6 +40,15 @@ export function flightDebriefComparison(flight: DebriefFlight) {
   const estimatedNet = number(plan["net"]);
   const finalNet = number(final["net"]);
   const isPersistentTank = Object.hasOwn(final, "fuel_uplift_gal") || Object.hasOwn(object(flight.estimate), "fuel_uplift_gal");
+  // Bought before departure (posted at dispatch, ramp adjustments included). A divert keeps the first purchase in the
+  // contract and the last one in the estimate; purchases between them are not stored, so no total is shown then.
+  const purchases = legs.length === 0 ? [object(flight.estimate)] : legs.length === 1 && divert["contract"] ? [plan, object(flight.estimate)] : [];
+  const sumPurchases = (key: string) => {
+    const values = purchases.map(p => number(p[key]));
+    return !isPersistentTank || values.length === 0 || values.some(v => v === null) ? null : values.reduce<number>((sum, v) => sum + (v ?? 0), 0);
+  };
+  const fuelBoughtGal = sumPurchases("fuel_uplift_gal");
+  const fuelBoughtCost = sumPurchases("fuel_uplift_cost");
   // Previous divert costs were already settled at the alternate airport.
   const priorLegCosts = sumLegs("fuel_cost") + sumLegs("landing_fee");
   const cashCreditedAtLanding = finalNet === null || (isPersistentTank && finalCost === null)
@@ -58,6 +67,7 @@ export function flightDebriefComparison(flight: DebriefFlight) {
     plannedFuelGal, plannedTripFuelGal, plannedReserveFuelGal, fuelStatus,
     actualFuelGal, billedFuelGal, plannedFuelCost, finalFuelCost,
     fuelSavings: plannedFuelCost !== null && finalFuelCost !== null ? plannedFuelCost - finalFuelCost : null,
+    fuelBoughtGal, fuelBoughtCost,
     estimatedNet, finalNet, isPersistentTank, cashCreditedAtLanding,
     netDelta: estimatedNet !== null && finalNet !== null ? finalNet - estimatedNet : null,
     finalMinutes, estimatedMinutes,

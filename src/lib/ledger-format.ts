@@ -24,6 +24,14 @@ export function entryTypeLabel(code: string | null | undefined): string {
   if (!code) return "";
   return ENTRY_TYPE_LABELS[code] ?? titleCaseCode(code);
 }
+/** CR-134: fuel for an owned or leased aircraft is paid before departure, not with the settlement; say so in the history. */
+export function ledgerRowLabel(row: { entry_type: string; description: string | null }): string {
+  if (row.entry_type === "FUEL_EXPENSE") {
+    if (/^Fuel uplift\b/.test(row.description ?? "")) return "Fuel (paid at dispatch)";
+    if (/^Ramp fuel adjustment\b/.test(row.description ?? "")) return "Fuel (added before take-off)";
+  }
+  return entryTypeLabel(row.entry_type);
+}
 export function accountLabel(code: string | null | undefined): string {
   if (!code) return "";
   return ACCOUNT_LABELS[code] ?? titleCaseCode(code);

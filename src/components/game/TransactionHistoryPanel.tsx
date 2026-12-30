@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { accountLabel, cleanLedgerDescription, entryTypeLabel } from "@/lib/ledger-format";
+import { accountLabel, cleanLedgerDescription, ledgerRowLabel } from "@/lib/ledger-format";
 import { displayTerminology } from "@/lib/display-terminology";
 import { flightTransactionContext, transactionRowLayout } from "@/lib/transaction-history";
 import { formatCr } from "@/lib/rules";
@@ -43,7 +43,7 @@ function Rows({ rows, pending, error, accounts }: { rows: TransactionHistoryRow[
         return (
           <tr key={e.id} className={i === 0 ? "" : startsBlock ? "border-t-2 border-primary/40" : "border-t border-border/40"}>
             <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground" title={new Date(e.created_at).toLocaleString("en-US")}>{compactStamp(e.created_at)}</td>
-            <td className="whitespace-nowrap px-3 py-2">{entryTypeLabel(e.entry_type)}</td>
+            <td className="whitespace-nowrap px-3 py-2">{ledgerRowLabel(e)}</td>
             <td className={`px-3 py-2 font-sans ${accounts ? "" : "w-full max-w-0"}`} title={accounts ? undefined : text}>
               <div className="flex items-center justify-between gap-3">
                 <span className={`min-w-0 ${accounts ? "" : "truncate"} ${flight ? "readout text-primary" : ""}`}>{flight ?? text}</span>

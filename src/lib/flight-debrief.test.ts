@@ -150,4 +150,23 @@ describe("frozen flight debrief comparisons", () => {
     expect(result.fuelSavings).toBe(0);
     expect(result.netDelta).toBe(-50);
   });
+
+  it("reports what was paid for fuel before departure, separately from the burn value", () => {
+    const result = flightDebriefComparison({ estimate: { fuel_uplift_gal: 812.4, fuel_uplift_cost: 3890.12, fuel_cost: 3322.31 }, settlement: { fuel_cost: 5679.46, net: 7215.66 } });
+    expect(result.fuelBoughtGal).toBe(812.4);
+    expect(result.fuelBoughtCost).toBe(3890.12);
+    expect(result.finalFuelCost).toBe(5679.46);
+    expect(result.cashCreditedAtLanding).toBeCloseTo(12895.12);
+  });
+
+  it("adds both purchases of a once-diverted flight and gives no total when a purchase in between is unknown", () => {
+    const leg = { fuel_cost: 10, landing_fee: 5 };
+    const flight = { estimate: { fuel_uplift_gal: 20, fuel_uplift_cost: 90 }, divertState: { contract: { fuel_uplift_gal: 100, fuel_uplift_cost: 400 } } };
+    expect(flightDebriefComparison({ ...flight, settlement: { fuel_cost: 50, legs: [leg] } }).fuelBoughtCost).toBe(490);
+    expect(flightDebriefComparison({ ...flight, settlement: { fuel_cost: 50, legs: [leg, leg] } }).fuelBoughtCost).toBeNull();
+  });
+
+  it("gives no purchase for spot rentals", () => {
+    expect(flightDebriefComparison({ estimate: { fuel_cost: 60 }, settlement: { fuel_cost: 60 } }).fuelBoughtCost).toBeNull();
+  });
 });

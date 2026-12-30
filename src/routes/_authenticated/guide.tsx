@@ -136,6 +136,7 @@ const MANUAL: ChapterDef[] = [
         <>An airport's <K>T level</K> (T1 to T7) sets the size of its passenger and cargo pools, its fees and its hub bonus. It comes from the airport's type and runway length; for the busiest airports in the USA and Europe it was raised to match their published passenger traffic (FAA and Eurostat, 2024). These are the values the economy is balanced on, not live statistics.</>,
         <>Fuel prices change from day to day and from airport to airport, and fuel and payload share the same MTOW budget.</>,
         <>Plan enough fuel for the trip plus a sensible reserve. The flight debrief compares your planned and actual burn: efficient flying saves money, an overburn costs it.</>,
+        <>Fuel for an owned or leased aircraft is paid when you dispatch, so it is a separate, earlier entry in Transaction history. The Flight Debrief shows both: the fuel you bought before departure and the value of the fuel you burned.</>,
       ] },
       { heading: "Maintenance and the A / C / D checks", points: [
         <>Reliability drops slowly with flight hours and drops sharply after hard landings (above 600 fpm). Regular A-checks (+10%) keep a well-flown aircraft healthy until its C-check. Below 50% a minor defect opens, even if no check is due.</>,

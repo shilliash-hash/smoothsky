@@ -42,7 +42,7 @@ export function FlightDebrief({ flightNumber, route, flightId, label = "Debrief"
     ["Ticket revenue", tickets],
     ...(cargo > 0 ? [["Cargo revenue", cargo] as [string, number]] : []),
     ...(tip > 0 ? [[`Passenger Butter Tip (+${number("passenger_tip_pct") ?? 0}%)`, tip] as [string, number]] : []),
-    ["Fuel", comparison.isPersistentTank ? 0 : comparison.finalFuelCost === null ? null : -comparison.finalFuelCost],
+    ["Fuel", comparison.finalFuelCost === null ? null : -comparison.finalFuelCost],
     ["Landing", comparison.finalLandingFee === null ? null : -comparison.finalLandingFee],
     ["Handling", number("handling_fee") === null ? null : -(number("handling_fee") ?? 0)],
     ["Maintenance reserve", number("maintenance") === null ? null : -(number("maintenance") ?? 0)],
@@ -89,9 +89,17 @@ export function FlightDebrief({ flightNumber, route, flightId, label = "Debrief"
           {rows.map(([label, value]) => <div key={label}>
             <div className="flex items-start justify-between gap-4"><dt className="min-w-0">{label === "Fuel" && comparison.isPersistentTank ? "Fuel (burned from tank)" : label}</dt><dd className={`shrink-0 ${value !== null && value > 0 ? "text-primary" : "text-muted-foreground"}`}>{value === null ? "—" : signed(value)}</dd></div>
             {label === "Fuel" && <dd className="mt-2 space-y-2 text-xs text-muted-foreground">
-              <p className={comparison.isPersistentTank ? "text-primary" : "text-amber"}>{comparison.isPersistentTank ? "Paid at uplift · no cash charge at landing" : "Pay-As-You-Burn · charged at landing"}</p>
+              {comparison.isPersistentTank
+                ? <>
+                  {comparison.fuelBoughtCost === null || comparison.fuelBoughtGal === null
+                    ? <p>Paid before departure, when the fuel was bought. Not charged again at landing.</p>
+                    : comparison.fuelBoughtGal > 0
+                      ? <p className="flex justify-between gap-4 text-foreground"><span>Bought before departure: {comparison.fuelBoughtGal.toFixed(1)} gal</span><span className="shrink-0">{formatCr(-comparison.fuelBoughtCost)}</span></p>
+                      : <p className="text-foreground">No fuel bought for this flight: the tanks already held enough.</p>}
+                  {comparison.fuelBoughtCost !== null && comparison.fuelBoughtCost > 0 && <p>Already paid: a separate Fuel entry in Transaction history, dated at dispatch. Not charged again at landing.</p>}
+                </>
+                : <p className="text-amber">Pay-As-You-Burn · charged at landing</p>}
               <div className="flex flex-wrap gap-x-3 gap-y-1">
-                {comparison.isPersistentTank && comparison.finalFuelCost !== null && <span>Tank burn value: {formatCr(-comparison.finalFuelCost)}</span>}
                 {comparison.actualFuelGal !== null && <span>Actual {comparison.actualFuelGal.toFixed(1)} gal</span>}
                 {comparison.actualFuelGal === null && comparison.billedFuelGal !== null && <span>Billed {comparison.billedFuelGal.toFixed(1)} gal</span>}
                 {comparison.plannedFuelGal !== null && <span title="Operational fuel allowance: trip burn + reserve, excluding tankering">Est. {comparison.plannedFuelGal.toFixed(1)} gal (trip + reserve)</span>}
@@ -111,11 +119,11 @@ export function FlightDebrief({ flightNumber, route, flightId, label = "Debrief"
           </div>)}
           <div className="border-t border-border pt-4">
             <div className="flex flex-wrap justify-between gap-2 font-semibold"><dt className="text-amber">Cash credited at landing</dt><dd className={(comparison.cashCreditedAtLanding ?? 0) >= 0 ? "text-primary" : "text-destructive"}>{comparison.cashCreditedAtLanding === null ? "—" : signed(comparison.cashCreditedAtLanding)}</dd></div>
-            <dd className="mt-1 text-xs text-muted-foreground">{(comparison.cashCreditedAtLanding ?? 0) < 0 ? "Net cash charged to company balance at touchdown" : "Net cash added to company balance at touchdown"}</dd>
+            <dd className="mt-1 text-xs text-muted-foreground">{(comparison.cashCreditedAtLanding ?? 0) < 0 ? "Net cash charged to company balance at touchdown" : "Net cash added to company balance at touchdown"}{comparison.isPersistentTank ? ". Fuel is not included: it was paid when bought." : ""}</dd>
           </div>
           <div className="border-t border-border pt-4">
             <div className="flex flex-wrap justify-between gap-2 font-semibold"><dt>Route contribution margin</dt><dd className={(comparison.finalNet ?? 0) >= 0 ? "text-primary" : "text-destructive"}>{comparison.finalNet === null ? "—" : formatCr(comparison.finalNet)}</dd></div>
-            {comparison.isPersistentTank && <dd className="mt-1 text-xs text-muted-foreground">After tank fuel value</dd>}
+            {comparison.isPersistentTank && <dd className="mt-1 text-xs text-muted-foreground">Counts the value of the fuel burned</dd>}
             {comparison.estimatedNet !== null && <dd className="mt-2 flex flex-wrap justify-between gap-2 text-xs">
               <span className="text-muted-foreground">vs Est. {formatCr(comparison.estimatedNet)}</span>
               {comparison.netDelta !== null && <span className={comparison.netDelta >= 0 ? "text-primary" : "text-destructive"}>Net delta: {signed(comparison.netDelta)}</span>}
