@@ -19,8 +19,8 @@ describe("CR-81 alliance helpers", () => {
     expect(cooldownLabel(new Date(now - 1).toISOString(), now)).toBeNull();
     expect(cooldownLabel(null, now)).toBeNull();
   });
-  it("shows the nav link only to admins, invitees or notified airlines before go-live", () => {
-    expect(showAllianceNav({})).toBe(false);
+  it("shows the nav link to every airline after go-live", () => {
+    expect(showAllianceNav({})).toBe(true);
     expect(showAllianceNav({ isAdmin: true })).toBe(true);
     expect(showAllianceNav({ pending: 1 })).toBe(true);
     expect(showAllianceNav({ notice: "removed" })).toBe(true);

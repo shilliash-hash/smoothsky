@@ -1115,3 +1115,8 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Running leases untouched: frozen rate, no correction (`term_discount` is NULL); new grid from the next renewal. Freelancers stay at 1-4 weeks.
 - [x] UI: `LeaseTermPicker.tsx` on the market and at renewal; buyout quote in aircraft details is read on click; Pilot's Guide.
 - [ ] PROD: run 0220 first, then push the files.
+
+## CR-132 — Alliances open for everyone
+- [x] Request (Maciek, 2026-12-30): launch is within a week, so alliances (CR-81 / CR-81b, SQL 0174 and 0175 already on PROD) open now.
+- [x] `ALLIANCES_NAV_PUBLIC = true` (menu link for every airline), Pilot's Guide chapter 05: new Alliances section. No new query, no polling.
+- [ ] PROD: push the files, then `UPDATE economy_config SET value = 'true' WHERE key = 'alliances_enabled';`. Turning it off again: the same with `'false'`.

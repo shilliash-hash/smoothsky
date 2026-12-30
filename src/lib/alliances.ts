@@ -6,9 +6,9 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
-/** Flip to true in the same push that sets economy_config.alliances_enabled = 'true' (go-live). Before that only admins and
- *  airlines with a pending invite / notice see the link; beta testers open /alliances directly. */
-export const ALLIANCES_NAV_PUBLIC = false;
+/** Open to everyone since the go-live (CR-132): goes together with economy_config.alliances_enabled = 'true'. Set both back to
+ *  hide the feature; then only admins and airlines with a pending invite / notice see the link. */
+export const ALLIANCES_NAV_PUBLIC = true;
 
 export type AllianceMemberRow = {
   company_id: string | null; name: string; icao_code: string; home_base_icao: string; role: "LEAD" | "MEMBER";

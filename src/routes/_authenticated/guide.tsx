@@ -31,7 +31,7 @@ type Step = { title: string; body: ReactNode };
 type Block = { heading: string; steps?: Step[]; points?: ReactNode[]; warning?: ReactNode };
 type ChapterDef = { id: Chapter; code: string; label: string; icon: ComponentType<{ className?: string }>; title: string; lead: string; blocks: Block[]; captain: ReactNode };
 
-const L = ({ to, children }: { to: "/profile" | "/market" | "/dispatch" | "/dashboard" | "/radar" | "/bases" | "/missions" | "/leaderboard" | "/logbook" | "/finances" | "/crew" | "/used-market"; children: ReactNode }) =>
+const L = ({ to, children }: { to: "/profile" | "/market" | "/dispatch" | "/dashboard" | "/radar" | "/bases" | "/missions" | "/leaderboard" | "/logbook" | "/finances" | "/crew" | "/used-market" | "/alliances"; children: ReactNode }) =>
   <Link to={to} className="readout text-primary underline-offset-2 hover:underline">{children}</Link>;
 const K = ({ children }: { children: ReactNode }) => <span className="readout rounded-sm border border-border bg-background/40 px-1 py-px text-[0.85em] text-foreground">{children}</span>;
 
@@ -241,6 +241,14 @@ const MANUAL: ChapterDef[] = [
         <>Before Live the <K>Beta Season</K> runs without an end date. When it closes, its leaders keep a Beta Season trophy and active beta pilots get a <K>Beta Pilot</K> badge for good.</>,
         <>A top-3 place in any league also shows as a badge on your public company dossier; click an airline on the leaderboard to see its badges and Butter Boss tiers.</>,
         <>Landing records, new airlines, new bases, hiring airlines, crises and a twice-daily ops digest are posted automatically to the SmoothSky Discord. Only your callsign, airline, aircraft and route are shown, never money; you can hide your callsign on your <L to="/profile">Pilot profile</L>. In a flight's Debrief you can also create a public flight card (a link and an image for Discord or Reddit) from a flight you flew yourself: you choose whether it shows your callsign and the flight details, it never shows money, and you can withdraw it at any time.</>,
+      ] },
+      { heading: "Alliances (airlines only)", points: [
+        <>Up to six airlines can form an <L to="/alliances">alliance</L>: a shared name and tag, a season <K>Alliance Cup</K> and cosmetic trophies. There is no shared bank account, every airline keeps its own money.</>,
+        <>The Cup adds up the ACARS flight hours each member flies while it belongs to the alliance (smoother landings count a little more). The three best airlines of an alliance count, with the same anti-farming limits as the leagues.</>,
+        <>Inside an alliance only one airline may have a base at each airport, so alliances spread across the map. If a base would clash, close or relocate it before you join.</>,
+        <><K>Crew exchange</K>: a member can open its aircraft to partners and set a commission. The partner flies with ACARS, the result goes to the owner of the aircraft and the pilot gets the commission, up to a weekly limit. You need 7 days in the alliance first, and an alliance can have one such flight in progress at a time.</>,
+        <>Hubs of your partners are also destinations for your connecting passengers.</>,
+        <>New accounts need a few days of history and settled ACARS flights before they can found or join an alliance. After leaving you wait 14 days before joining another.</>,
       ] },
       { heading: "Commodity warehouse (airlines only)", points: [
         <>The warehouse is a paid <K>FBO module</K>: build it on a base card in <L to="/bases">/bases</L> for a one-time price and a small weekly upkeep. Any airport level will do, and every airport level adds more space. Freelancers cannot use it.</>,
