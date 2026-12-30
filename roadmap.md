@@ -1144,3 +1144,12 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Spot rentals are clean: every rental starts with an empty tank and the tank is cleared after the flight.
 - [x] `docs/sql/0221_cr135_delivery_fuel.sql` (manual, replayable): `initial_fuel_capacity_pct` = 0.05, at most 0.34 of a week for any type. New deliveries only; fuel already in tanks stays.
 - [x] PROD (2026-12-30): 0221 run by Maciek, value 0.05 confirmed.
+
+## CR-136 — Connections of every airline on the departures board
+- [x] Request (Maciek, 2026-12-30): show connecting passengers of all hubs in one place, so players find them without opening airports on the map one by one. Decisions: the hub gets full satisfaction credit whoever flies them, no 24 h head start for the owner, show how many people can fill the aircraft.
+- [x] `docs/sql/0222_cr136_connections_board.sql` (manual, replayable, rollback notes in the header; requires 0219): `connections_world()` (pairs of all airlines, 50 a page by deadline, keyset), `company_connections_flown()`, `connections_foreign_credit` 0.5 to 1, one partial index for live groups. `connections_tick()` keeps the dossier counter when groups older than 60 days are deleted.
+- [x] Quotes, pools, `settle_flight` and the ledger are unchanged. The carrier gets no SC and no reputation, only the counter in the dossier.
+- [x] `WorldConnectionsBoard.tsx`: tab "Connections" in the full-size departures board, also reached with Expand from the Network tab. Local PAX = min(pool at the origin, free space at the destination) x demand factor, an estimate; the filter "Your aircraft here" uses the cached fleet.
+- [x] Egress: read only when the tab is opened, 10-minute cache, no polling, manual refresh at most every 30 s. The Global view does not poll behind this tab.
+- [x] Pilot's Guide: Connections tab, full credit. The Network tab stays as it was.
+- [ ] PROD: run 0222 first, then push the files.

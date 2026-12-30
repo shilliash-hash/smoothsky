@@ -11,6 +11,7 @@ import { SupporterBadge } from "./SupporterBadge";
 import { PublicReputationPanel } from "./ReputationBadge";
 import { isSpecializationLeague, LEAGUE_META } from "@/lib/specialization-leagues";
 import { publicRoutesQuery } from "@/lib/route-pledges";
+import { connectionsFlownQuery } from "@/lib/connections";
 
 const NetworkMiniMap = lazy(() => import("./NetworkMiniMap"));
 const mapFallback = <div className="aspect-square w-full animate-pulse border border-border bg-panel" />;
@@ -31,6 +32,7 @@ export function CompanyDossier({ icao, open, onOpenChange }: { icao: string | nu
         <DialogTitle className="flex flex-wrap items-center gap-2"><span className="readout rounded-sm border border-primary px-1.5 text-sm text-primary">{p?.icao_code ?? icao}</span>{p?.name ?? "Airline dossier"}{p?.is_supporter && <SupporterBadge />}</DialogTitle>
         {p && <LeagueBadges badges={p.league_badges} tiers={p.butter_tiers} asOf={p.leagues_as_of} />}
         {p?.alliance && <p className="readout text-xs uppercase text-muted-foreground">Alliance <span className="text-primary">[{p.alliance.tag}]</span> {p.alliance.name}</p>}
+        {p && <ConnectionsFlown icao={p.icao_code} open={open} />}
         {p && <SeasonTrophies trophies={p.season_trophies} betaPilot={p.beta_pilot} />}
         {p && <AirliftBadges badges={p.airlift_badges} />}
         {p?.reputation && <PublicReputationPanel reputation={p.reputation} />}
@@ -126,6 +128,13 @@ function LeagueBadges({ badges, tiers, asOf }: { badges: { league: string; rank:
     {known.map(b => { const m = LEAGUE_META[b.league as keyof typeof LEAGUE_META]; return <li key={b.league} className="readout rounded-sm border border-amber/40 bg-amber/10 px-1.5 py-0.5 text-[11px] text-amber">{MEDAL[b.rank]} {m.icon} {m.title}</li>; })}
     {(tiers ?? []).map(t => <li key={`t${t}`} className="readout rounded-sm border border-amber/40 bg-amber/10 px-1.5 py-0.5 text-[11px] text-amber">🧈 Butter Boss T{t}</li>)}
   </ul>;
+}
+
+/** CR-136: a favour to other airlines leaves a trace here. No SC and no reputation behind it. */
+function ConnectionsFlown({ icao, open }: { icao: string; open: boolean }) {
+  const { data: pax } = useQuery(connectionsFlownQuery(icao, open && !!icao));
+  if (!pax) return null;
+  return <p className="readout text-xs uppercase text-muted-foreground">Connecting passengers flown for other airlines <span className="text-amber">{pax.toLocaleString("en-US")}</span></p>;
 }
 
 /** CR-100: public scheduled routes (number, pair, streak). One small read when the dossier opens; hidden when there are none. */

@@ -4,7 +4,7 @@
  * No polling: it is refreshed after the player's own landing (dashboardRefreshKeys), after a dispatch or cancellation, or by hand.
  * Every number is decided in SQL; this file only formats.
  */
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
 /** PICKUP = passengers waiting at another airline's hub for a flight to one of yours. */
@@ -124,3 +124,83 @@ export const hubTargets = (hubs: { icao: string }[]) => {
   if (codes.length > 3) return "any of your hubs";
   return codes.length < 2 ? codes[0] ?? "your hub" : `${codes.slice(0, -1).join(", ")} or ${codes[codes.length - 1]}`;
 };
+
+/**
+ * CR-136 (docs/sql/0222): connecting passengers of every airline, for the departures board. Read only when its tab is opened, 50 pairs a page
+ * by deadline (keyset), 10-minute cache, no polling. The key starts with CONNECTIONS_KEY, so a landing or dispatch marks it stale too.
+ */
+export type WorldConnection = {
+  from: string;
+  to: string;
+  /** Connecting passengers waiting for this pair. */
+  pax: number;
+  expires_at: string;
+  mine: boolean;
+  airline: string | null;
+  /** Passengers of the ordinary pool that fit the pair: stock at the origin, limited by free space at the destination. */
+  room: number;
+  /** Demand multiplier of the destination size, as in the quote. */
+  factor: number;
+  nm: number;
+  /** Shorter of the two longest runways, ft. */
+  rwy: number | null;
+};
+export type WorldPage = { rows: WorldConnection[]; more: boolean };
+type WorldCursor = Pick<WorldConnection, "expires_at" | "from" | "to"> | null;
+
+/** `from` = only these departure airports; null = the whole world. */
+export const worldConnectionsQuery = (from: string[] | null, enabled: boolean) =>
+  infiniteQueryOptions({
+    queryKey: [...CONNECTIONS_KEY, "world", from],
+    enabled,
+    initialPageParam: null as WorldCursor,
+    queryFn: async ({ pageParam }): Promise<WorldPage> => {
+      const args = { p_after_at: pageParam?.expires_at ?? null, p_after_from: pageParam?.from ?? null, p_after_to: pageParam?.to ?? null, p_from: from };
+      const { data, error } = await supabase.rpc("connections_world" as never, args as never);
+      if (error) {
+        if (missingFn(error)) return { rows: [], more: false };
+        throw new Error(error.message);
+      }
+      return data as unknown as WorldPage;
+    },
+    getNextPageParam: (last): WorldCursor | undefined => (last.more ? last.rows[last.rows.length - 1] : undefined),
+    staleTime: 10 * 60_000,
+    gcTime: 30 * 60_000,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+
+/** Expected load of an aircraft with `seats` on the pair, connecting passengers included. Dispatch also applies saturation, reputation and MTOW. */
+export const expectedLoad = (c: Pick<WorldConnection, "room" | "factor">, seats = Infinity) => Math.round(Math.min(seats, c.room) * c.factor);
+/** People of the ordinary pool who can join the connecting passengers. */
+export const localPax = (c: Pick<WorldConnection, "room" | "factor" | "pax">) => Math.max(0, expectedLoad(c) - c.pax);
+
+type ParkedAircraft = { location_icao: string; status: string; type?: { pax: number; range_nm: number; minimum_runway_ft: number } | null };
+export const isFreePassengerAircraft = (f: ParkedAircraft) => f.status === "AVAILABLE" && (f.type?.pax ?? 0) > 0;
+/** The parked aircraft that carries the most people on the pair; the smaller one wins a tie, so a full regional jet beats a half-empty airliner. */
+export function bestParked<T extends ParkedAircraft>(fleet: T[], c: WorldConnection): T | null {
+  const load = (f: T) => expectedLoad(c, f.type?.pax ?? 0);
+  return fleet
+    .filter((f) => isFreePassengerAircraft(f) && f.location_icao === c.from && (f.type?.range_nm ?? 0) >= c.nm && (c.rwy === null || c.rwy >= (f.type?.minimum_runway_ft ?? 0)))
+    .sort((a, b) => load(b) - load(a) || (a.type?.pax ?? 0) - (b.type?.pax ?? 0))[0] ?? null;
+}
+
+/** Dossier: connecting passengers this airline delivered for other airlines. null hides the line (0222 not run, or none yet). */
+export const connectionsFlownQuery = (icao: string, enabled: boolean) =>
+  queryOptions({
+    queryKey: ["connections-flown", icao],
+    enabled,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("company_connections_flown" as never, { p_icao: icao } as never);
+      if (error) {
+        if (missingFn(error)) return null;
+        throw new Error(error.message);
+      }
+      return Number(data ?? 0) || null;
+    },
+    staleTime: 60 * 60_000,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });

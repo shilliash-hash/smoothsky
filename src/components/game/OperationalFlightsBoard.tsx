@@ -12,6 +12,7 @@ import { RecallFlightButton } from "./RecallFlightButton";
 import { DeparturesBoardDialog } from "./DeparturesBoardDialog";
 import { ScheduledRoutesTab, worstRouteZone } from "./ScheduledRoutesCard";
 import { NetworkPassengersTab } from "./ConnectingPassengers";
+import { WorldConnectionsBoard } from "./WorldConnectionsBoard";
 import { activeConnections, connectionsQuery, isUrgent, liveRows, waitingTotal } from "@/lib/connections";
 import { routeForPair, routePledgesQuery, untilWeekEnd } from "@/lib/route-pledges";
 import { boardFlightNumber, boardStatuses as statuses, boardTone as tone, boardUtcTime as utcTime, liveRadarBoardRow, type BoardView, type DepartureBoardRow } from "@/lib/departures-board";
@@ -29,6 +30,8 @@ export function OperationalFlightsBoard({ companyId }: { companyId: string }) {
   const { data, error, isPending, refetch, dataUpdatedAt } = useQuery(operationalBoardQuery(companyId));
   const [view, setView] = useState<BoardView>("active");
   const [boardOpen, setBoardOpen] = useState(false);
+  // CR-136: "Connections" exists only in the full-size board; it asks the server when it is first opened.
+  const [boardConnections, setBoardConnections] = useState(false);
   // CR-100: tag own flights flown on a scheduled route pair (same cached read as /bases; no extra polling).
   const { data: pledges } = useQuery(routePledgesQuery);
   // CR-106: 4th tab over the same cache. It is not a flight view, so the full-size board (Expand) never shows it.
@@ -46,7 +49,7 @@ export function OperationalFlightsBoard({ companyId }: { companyId: string }) {
   const show = (next: BoardView) => { setRoutesTab(false); setView(next); };
   // Dashboard widget is stationary: the Global view loads once when selected and only polls (60 s) while Expand is open.
   // The company board keeps its existing active-flight check (operationalBoardQuery), which drives the arrival sync.
-  const global = useQuery({ ...liveRadarQuery, enabled: view === "global", refetchInterval: boardOpen ? 60_000 : false });
+  const global = useQuery({ ...liveRadarQuery, enabled: view === "global", refetchInterval: boardOpen && !boardConnections ? 60_000 : false });
   const flights = view === "global" ? [] : data?.[view] ?? [];
   const isGlobal = view === "global";
   const boardPending = isGlobal ? global.isPending : isPending;
@@ -57,7 +60,8 @@ export function OperationalFlightsBoard({ companyId }: { companyId: string }) {
   const shownFlights = flights.slice(0, WIDGET_ROWS);
   const shownGlobal = (global.data ?? []).slice(0, WIDGET_ROWS);
   const hidden = Math.max(0, (isGlobal ? global.data?.length ?? 0 : flights.length) - WIDGET_ROWS);
-  const expand = () => { setBoardOpen(true); refresh(); };
+  const expand = () => { setBoardConnections(false); setBoardOpen(true); refresh(); };
+  const expandConnections = () => { setBoardConnections(true); setBoardOpen(true); };
   const boardRows = useMemo<DepartureBoardRow[]>(() => {
     const routeTag = (o: string, d: string) => (routeForPair(pledges, o, d) ? " · ROUTE" : "");
     return isGlobal
@@ -66,7 +70,7 @@ export function OperationalFlightsBoard({ companyId }: { companyId: string }) {
   }, [isGlobal, global.data, data, view, pledges]);
   return <section className="min-w-0" aria-label="Operational flights">
     <h2 className="flex items-center gap-2 text-lg font-semibold"><PlaneTakeoff className="h-4 w-4 text-amber" />Operational flights</h2>
-    <DeparturesBoardDialog open={boardOpen} onOpenChange={setBoardOpen} view={view} onViewChange={setView} rows={boardRows} activeCount={data?.active.length} globalCount={global.data?.length} pending={boardPending} updatedAt={isGlobal ? global.dataUpdatedAt : dataUpdatedAt} />
+    <DeparturesBoardDialog open={boardOpen} onOpenChange={setBoardOpen} view={view} onViewChange={next => { setBoardConnections(false); setView(next); }} connections={network ? { active: boardConnections, onSelect: () => setBoardConnections(true), content: <WorldConnectionsBoard companyId={companyId} open={boardOpen && boardConnections} onLeave={() => setBoardOpen(false)} /> } : undefined} rows={boardRows} activeCount={data?.active.length} globalCount={global.data?.length} pending={boardPending} updatedAt={isGlobal ? global.dataUpdatedAt : dataUpdatedAt} />
     <div className="mt-3 flex items-center justify-between gap-2">
       <div role="group" aria-label="Flight board view" className="flex flex-wrap gap-1">
         <Button size="sm" className="px-2.5" variant={!isNetwork && view === "active" ? "secondary" : "ghost"} aria-pressed={!isNetwork && view === "active"} onClick={() => show("active")}>Active {data ? `· ${data.active.length}` : ""}</Button>
@@ -75,7 +79,7 @@ export function OperationalFlightsBoard({ companyId }: { companyId: string }) {
         {network ? <Button size="sm" className="px-2.5" variant={isNetwork ? "secondary" : "ghost"} aria-pressed={isNetwork} title="Connecting passengers and scheduled routes" onClick={() => setRoutesTab(true)}><Users className="h-3.5 w-3.5" />Network · {waitingTotal(waiting)}{waiting.some(r => isUrgent(r.expires_at, Date.now())) && <><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber" /><span className="sr-only">, some passengers leave within 12 hours</span></>}</Button>
           : routes && <Button size="sm" className="px-2.5" variant={isRoutes ? "secondary" : "ghost"} aria-pressed={isRoutes} title={routesZone ? `Scheduled routes: ${routesZone.label}` : "Scheduled routes"} onClick={() => setRoutesTab(true)}><CalendarClock className="h-3.5 w-3.5" />Routes · {routes.routes.length}{routesZone && <><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${routesZone.dot}`} /><span className="sr-only">, {routesZone.label}</span></>}</Button>}
       </div>
-      {!isNetwork && <Button size="sm" variant="outline" className="shrink-0 px-2.5" onClick={expand} aria-label="Expand departure board" title="Expand departure board"><Maximize2 className="h-3.5 w-3.5" /></Button>}
+      {(!isNetwork || isPassengers) && <Button size="sm" variant="outline" className="shrink-0 px-2.5" onClick={isPassengers ? expandConnections : expand} aria-label={isPassengers ? "Show connections of every airline" : "Expand departure board"} title={isPassengers ? "Connections of every airline" : "Expand departure board"}><Maximize2 className="h-3.5 w-3.5" /></Button>}
     </div>
     <div className="mt-3 border-y border-border bg-panel">
       {isNetwork && network && <div role="group" aria-label="Network view" className="readout flex gap-4 border-b border-border px-3 text-[10px] uppercase">

@@ -1,7 +1,8 @@
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Globe2, PlaneTakeoff } from "lucide-react";
+import { Globe2, PlaneTakeoff, Users } from "lucide-react";
 import { FidsReadout } from "./FidsReadout";
+import type { ReactNode } from "react";
 import type { BoardTone, BoardView, DepartureBoardRow } from "@/lib/departures-board";
 
 const toneDot: Record<BoardTone, string> = { amber: "bg-amber", mint: "bg-primary", alert: "bg-destructive" };
@@ -11,9 +12,10 @@ const columns = "grid-cols-[7.5rem_13rem_7rem_7rem_minmax(8rem,1fr)_minmax(12rem
 /**
  * Solari-style departures board. Pure view: callers pass rows they already have cached.
  * Without `onViewChange` the Active/Recent/Global tabs are hidden (single-view board, e.g. radar).
+ * `connections` (CR-136) adds a tab that is not a flight list: its content brings its own columns and footer.
  * With `onRowSelect` each row becomes a button (e.g. focus the flight on the radar map).
  */
-export function DeparturesBoardDialog({ open, onOpenChange, view, onViewChange, rows, activeCount, globalCount, pending, updatedAt, onRowSelect, notice, footerLabel }: {
+export function DeparturesBoardDialog({ open, onOpenChange, view, onViewChange, rows, activeCount, globalCount, pending, updatedAt, onRowSelect, notice, footerLabel, connections }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   view: BoardView;
@@ -26,8 +28,10 @@ export function DeparturesBoardDialog({ open, onOpenChange, view, onViewChange, 
   onRowSelect?: ((id: string) => void) | undefined;
   notice?: string | undefined;
   footerLabel?: string | undefined;
+  connections?: { active: boolean; onSelect: () => void; content: ReactNode } | undefined;
 }) {
   const updated = updatedAt ? new Date(updatedAt).toLocaleTimeString("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit" }) : "--:--";
+  const isConnections = !!connections?.active;
   const cells = (row: DepartureBoardRow) => <>
     <FidsReadout variant="board" flip={open} value={row.time} />
     <FidsReadout variant="board" flip={open} className="fids-amber" value={row.flight} />
@@ -48,13 +52,15 @@ export function DeparturesBoardDialog({ open, onOpenChange, view, onViewChange, 
         </div>
         <div className="flex flex-wrap items-center gap-1">
           {onViewChange && <div role="group" aria-label="Flight board view" className="flex gap-1">
-            <Button size="sm" variant={view === "active" ? "secondary" : "ghost"} aria-pressed={view === "active"} onClick={() => onViewChange("active")}>Active {activeCount !== undefined ? `· ${activeCount}` : ""}</Button>
-            <Button size="sm" variant={view === "recent" ? "secondary" : "ghost"} aria-pressed={view === "recent"} onClick={() => onViewChange("recent")}>Recent</Button>
-            <Button size="sm" variant={view === "global" ? "secondary" : "ghost"} aria-pressed={view === "global"} onClick={() => onViewChange("global")}><Globe2 className="h-3.5 w-3.5" />Global {globalCount !== undefined ? `· ${globalCount}` : ""}</Button>
+            <Button size="sm" variant={view === "active" && !isConnections ? "secondary" : "ghost"} aria-pressed={view === "active" && !isConnections} onClick={() => onViewChange("active")}>Active {activeCount !== undefined ? `· ${activeCount}` : ""}</Button>
+            <Button size="sm" variant={view === "recent" && !isConnections ? "secondary" : "ghost"} aria-pressed={view === "recent" && !isConnections} onClick={() => onViewChange("recent")}>Recent</Button>
+            <Button size="sm" variant={view === "global" && !isConnections ? "secondary" : "ghost"} aria-pressed={view === "global" && !isConnections} onClick={() => onViewChange("global")}><Globe2 className="h-3.5 w-3.5" />Global {globalCount !== undefined ? `· ${globalCount}` : ""}</Button>
+            {connections && <Button size="sm" variant={isConnections ? "secondary" : "ghost"} aria-pressed={isConnections} title="Connecting passengers waiting at every hub" onClick={connections.onSelect}><Users className="h-3.5 w-3.5" />Connections</Button>}
           </div>}
-          <span className="readout ml-2 text-[11px] uppercase text-muted-foreground">Updated <span className="text-sm font-bold text-[color:var(--fids-board-amber)]">{updated}</span> UTC</span>
+          {!isConnections && <span className="readout ml-2 text-[11px] uppercase text-muted-foreground">Updated <span className="text-sm font-bold text-[color:var(--fids-board-amber)]">{updated}</span> UTC</span>}
         </div>
       </div>
+      {isConnections ? connections.content : <>
       {notice && <p role="alert" className="readout border-b border-[color:var(--fids-board-edge)] px-5 py-2 text-xs text-amber">{notice}</p>}
       <div className="max-h-[calc(92vh-7.5rem)] overflow-auto overscroll-contain">
         <div className="min-w-[58rem]">
@@ -66,6 +72,7 @@ export function DeparturesBoardDialog({ open, onOpenChange, view, onViewChange, 
         </div>
       </div>
       <p className="readout flex justify-between gap-3 border-t border-[color:var(--fids-board-edge)] bg-[oklch(0.16_0.006_155)] px-5 py-2.5 text-[10px] uppercase text-muted-foreground"><span>{footerLabel ?? footer[view]} · UTC</span><span className="hidden sm:inline">{onRowSelect ? "Click a flight to track it · " : ""}Esc to close</span></p>
+      </>}
     </DialogContent>
   </Dialog>;
 }

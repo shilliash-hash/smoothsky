@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: vi.fn() } }));
-import { activeConnections, connectionHub, connectionsQuery, destinationLabel, isUrgent, liveRows, satisfactionTrend, seatSplit, timeLeft, waitingOn, waitingTotal, type ConnectionBoard, type ConnectionRow, hubTargets } from "./connections";
+import { activeConnections, connectionHub, connectionsQuery, destinationLabel, isUrgent, liveRows, satisfactionTrend, seatSplit, timeLeft, waitingOn, waitingTotal, type ConnectionBoard, type ConnectionRow, type WorldConnection, bestParked, expectedLoad, hubTargets, localPax, worldConnectionsQuery } from "./connections";
 import { dashboardRefreshKeys } from "./dashboard-operations";
 import { keySection } from "./admin-sections";
 import { isPrintable, telexLines, TELEX_WIDTH, type AcarsDailyReport } from "./acars-daily-report";
@@ -63,5 +63,28 @@ describe("hubTargets", () => {
     expect(hubTargets(h("BIAR", "ENVA"))).toBe("BIAR or ENVA");
     expect(hubTargets(h("BIAR", "ENVA", "EPWA"))).toBe("BIAR, ENVA or EPWA");
     expect(hubTargets(h("A", "B", "C", "D"))).toBe("any of your hubs");
+  });
+});
+
+describe("CR-136 connections of every airline", () => {
+  const pair: WorldConnection = { from: "ENVA", to: "BIAR", pax: 2, expires_at: "2026-12-30T19:00:00Z", mine: false, airline: "Nolinor", room: 180, factor: 1, nm: 752, rwy: 7900 };
+  const plane = (id: string, pax: number, p: object = {}, type: object = {}) => ({ id, location_icao: "ENVA", status: "AVAILABLE", type: { pax, range_nm: 2000, minimum_runway_ft: 5000, ...type }, ...p });
+  it("shows how many local passengers fill the flight", () => {
+    expect(localPax(pair)).toBe(178);
+    expect(expectedLoad(pair, 100)).toBe(100);
+    expect(expectedLoad({ room: 180, factor: 0.85 }, 100)).toBe(85);
+    expect(localPax({ ...pair, room: 1 })).toBe(0);
+  });
+  it("suggests the parked aircraft that fits best", () => {
+    expect(bestParked([plane("big", 300), plane("fits", 180), plane("small", 50)], pair)?.id).toBe("fits");
+    expect(bestParked([plane("range", 100, {}, { range_nm: 700 }), plane("runway", 100, {}, { minimum_runway_ft: 8000 }), plane("busy", 100, { status: "IN_FLIGHT" }), plane("cargo", 0), plane("away", 100, { location_icao: "EPWA" })], pair)).toBeNull();
+  });
+  it("reads pages by deadline, never polls and is refreshed with the other connections", () => {
+    const q = worldConnectionsQuery(null, true);
+    expect(q.queryKey[0]).toBe("connections");
+    expect([q.refetchInterval, q.refetchOnWindowFocus, q.staleTime]).toEqual([false, false, 600_000]);
+    const next = q.getNextPageParam as (p: { rows: WorldConnection[]; more: boolean }) => unknown;
+    expect(next({ rows: [pair], more: true })).toEqual(pair);
+    expect(next({ rows: [pair], more: false })).toBeUndefined();
   });
 });
