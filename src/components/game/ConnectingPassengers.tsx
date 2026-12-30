@@ -59,7 +59,7 @@ export function HubConnectionsLine({ icao }: { icao: string }) {
       <p>An average of 70 or more over a week adds a little airline reputation. 85 or more adds twice as much.</p>
     </InfoHint></span><SatisfactionValue hub={hub} /></div>
     <div className="mt-1 h-1.5 overflow-hidden rounded bg-muted" aria-hidden="true"><div className="h-full rounded bg-primary" style={{ width: `${Math.min(100, Math.max(0, hub.satisfaction))}%` }} /></div>
-    <div className="mt-1 flex justify-between"><span>Connecting passengers waiting</span><b className={`readout font-medium ${waiting > 0 ? "text-amber" : "text-foreground"}`}>{pax(waiting)}</b></div>
+    <div className="mt-1 flex justify-between"><span>Connecting passengers waiting</span><b className={`readout inline-flex items-center gap-1 font-medium ${waiting > 0 ? "text-amber" : "text-muted-foreground"}`}><Users aria-hidden className="h-3.5 w-3.5" />{pax(waiting)}</b></div>
   </div>;
 }
 

@@ -1120,3 +1120,11 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Request (Maciek, 2026-12-30): launch is within a week, so alliances (CR-81 / CR-81b, SQL 0174 and 0175 already on PROD) open now.
 - [x] `ALLIANCES_NAV_PUBLIC = true` (menu link for every airline), Pilot's Guide chapter 05: new Alliances section. No new query, no polling.
 - [ ] PROD: push the files, then `UPDATE economy_config SET value = 'true' WHERE key = 'alliances_enabled';`. Turning it off again: the same with `'false'`.
+
+## CR-133 — Dashboard: Home base card keeps its height
+- [x] Request (Maciek, 2026-12-30): since CR-128 every Satellite FBO added about 6 lines, so the whole top row of the Dashboard grew with each hub.
+- [x] `HomeBasePanel.tsx`: satellites are always two one-line rows (ICAO, L, development bar, waiting passengers, "closing"). **Show details** opens the full bars in a panel over the content below; it closes with Hide, Esc or a click outside. No data removed.
+- [x] No SQL, no new query, no polling: the rows and the panel read the caches the card already had.
+- [x] `ConnectingPassengers.tsx`: the same passenger icon next to "Connecting passengers waiting" at the home base and in the panel.
+- [x] Pilot's Guide: one sentence about Show details.
+- [ ] PROD: push the files.
