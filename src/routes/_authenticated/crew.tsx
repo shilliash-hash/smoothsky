@@ -97,7 +97,7 @@ function Crew() {
 
   if (ops && ops.career_role !== "PILOT_ONLY" && !ops.has_personal) return <AppShell>
     <h1 className="text-3xl font-semibold">Crew operations</h1>
-    <p className="mt-3 text-muted-foreground">Crew operations are for pilots who fly for airlines and for owners of a private aircraft. Airline owners dispatch their own fleet in Dispatch.</p>
+    <p className="mt-3 text-muted-foreground">Crew operations are for pilots who fly for airlines. Airline owners fly their whole fleet, including their private aircraft, from Dispatch.</p>
   </AppShell>;
 
   const active = ops?.flights.filter(f => f.status === "DISPATCHED" || f.status === "EN_ROUTE" || f.status === "DIVERTED") ?? [];

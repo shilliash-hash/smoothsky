@@ -28,7 +28,9 @@ export function PrivateAircraftCard({ aircraft: a, wallet }: { aircraft: Private
   }
   return <div className="mt-3 text-sm">
     <p><span className="readout text-primary">{a.registration}</span> · {a.model} · T{a.tier} · at <span className="readout">{a.location_icao}</span></p>
-    <p className="mt-1 text-muted-foreground">Fly it from <Link to="/crew" className="text-primary underline">Crew ops</Link>. Your private account pays the costs and receives the profit.</p>
+    {a.company_pays
+      ? <p className="mt-1 text-muted-foreground">Fly it from <Link to="/dispatch" className="text-primary underline">Dispatch</Link>, also on missions. Your company pays the costs and earns the revenue. Only you can fly it.</p>
+      : <p className="mt-1 text-muted-foreground">Fly it from <Link to="/crew" className="text-primary underline">Crew ops</Link>. Your private account pays the costs and receives the profit.</p>}
     <Button className="mt-3" size="sm" variant="outline" disabled={a.blocked !== null} onClick={() => setOpen(true)}>Sell to the broker</Button>
     {a.blocked && <p className="mt-2 text-xs text-muted-foreground">{a.blocked}</p>}
     <Dialog open={open} onOpenChange={v => { if (!busy) setOpen(v); }}><DialogContent>
@@ -59,14 +61,14 @@ export function OwnerPrivateHangar({ hangar: h, ops }: { hangar: PrivateHangarSt
   async function confirmPurchase() {
     if (busy || !chosen || !plan || plan.block) return;
     setBusy(true);
-    try { await buy({ data: { type: chosen.id, ...(registration ? { registration } : {}), companyFunds: plan.fromCompany > 0 } }); setOpen(false); setType(""); setRegistration(""); await qc.invalidateQueries(); toast.success("Private aircraft purchased. Fly it from Crew ops."); }
+    try { await buy({ data: { type: chosen.id, ...(registration ? { registration } : {}), companyFunds: plan.fromCompany > 0 } }); setOpen(false); setType(""); setRegistration(""); await qc.invalidateQueries(); toast.success("Private aircraft purchased. It is ready in Dispatch."); }
     catch (e) { toast.error(e instanceof Error ? e.message : "Purchase failed"); }
     finally { setBusy(false); }
   }
   return <>
     <p className="mt-3 text-sm">Private account: <span className="readout text-primary">{formatCr(h.wallet)}</span></p>
     {h.aircraft ? <PrivateAircraftCard aircraft={h.aircraft} wallet={h.wallet} /> : <>
-      <p className="mt-2 text-sm text-muted-foreground">Own one Tier 1–3 aircraft that only you can fly. It does not count toward your lease limit. {h.company_can_fund ? "Your company can pay for the first one." : "Your next one is paid from the private account only."}</p>
+      <p className="mt-2 text-sm text-muted-foreground">Own one Tier 1–3 aircraft that only you can fly. Your company pays for its flights and earns the revenue, missions included. It does not count toward your lease limit. {h.company_can_fund ? "Your company can pay for the first one." : "Your next one is paid from the private account only."}</p>
       <select aria-label="Private aircraft type" className="mt-3 w-full rounded-sm border border-border bg-background px-2 py-2 text-sm" value={type} onChange={e => setType(e.target.value)}>
         <option value="">Choose aircraft…</option>
         {ops?.personal_types.map(t => <option key={t.id} value={t.id}>{t.model} · T{t.tier} · {t.pax} pax · {formatCr(Number(t.purchase_price))}</option>)}
@@ -74,7 +76,7 @@ export function OwnerPrivateHangar({ hangar: h, ops }: { hangar: PrivateHangarSt
       <Input aria-label="Private aircraft registration" className="mt-2" placeholder="Registration (optional, assigned if empty)" value={registration} onChange={e => setRegistration(e.target.value.toUpperCase())} />
       <Button className="mt-3 w-full" disabled={!plan || plan.block !== null} onClick={() => setOpen(true)}>{plan?.block ?? (chosen ? `Buy for ${formatCr(price)}` : "Buy aircraft")}</Button>
     </>}
-    <p className="mt-3 border-l-2 border-amber bg-amber/10 p-2 text-xs text-amber">Money on the private account can pay only for private flights and your next private aircraft. It never returns to the company. If you restructure the company, you lose the private aircraft and the whole account.</p>
+    <p className="mt-3 border-l-2 border-amber bg-amber/10 p-2 text-xs text-amber">When you sell the aircraft, the money goes to your private account. It can pay only for your next private aircraft and never returns to the company. If you restructure the company, you lose the private aircraft and the whole account.</p>
     {chosen && plan && <Dialog open={open} onOpenChange={v => { if (!busy) setOpen(v); }}><DialogContent>
       <DialogTitle>Buy a private {chosen.model}?</DialogTitle>
       <DialogDescription>{plan.fromCompany > 0 ? "Your company pays for this first aircraft. The money cannot return to the company, even if you sell the aircraft." : "Paid from your private account."}</DialogDescription>

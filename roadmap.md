@@ -1153,3 +1153,22 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Egress: read only when the tab is opened, 10-minute cache, no polling, manual refresh at most every 30 s. The Global view does not poll behind this tab.
 - [x] Pilot's Guide: Connections tab, full credit. The Network tab stays as it was.
 - [ ] PROD: run 0222 first, then push the files.
+
+## CR-137 — Lancair Legacy RG550 (T1)
+- [x] Request (Maciek, 2026-12-31): the A2A Accu-Sim Legacy as a small private aircraft for one passenger and VFR trips.
+- [x] `docs/sql/0223_cr137_lancair_legacy.sql` (manual, replayable): `LEG2`, T1, 1 PAX, 40 kg, 800 NM, 220 kt, 14 gph, 64 gal 100LL, 1,400 ft paved, 45,000 SC, 240 SC a week. Fuel burn and range are planning values below the factory maximum.
+- [x] Price sits between the two-seaters (C152, DV20) and the Comanche, in the usual T1 ratio of price to weekly rent. No mission, quote or ledger function changed.
+- [x] `aircraft-art-types.ts`: side profile (height estimated).
+- [x] PROD (2026-12-31): 0223 run by Maciek.
+- [ ] PROD: push the files (together with CR-138).
+
+## CR-138 — The owner's private aircraft flies for the airline
+- [x] Request (Maciek, 2026-12-31): the company buys the owner a private aircraft and the owner flies normal missions with it. An owner with an empty private account could not start: CR-99 took the flight costs from that account.
+- [x] `docs/sql/0224_cr138_private_aircraft_in_airline.sql` (manual, replayable; requires 0194, 0210): the aircraft stands in the airline's fleet with `fleet_aircraft.private_owner`. Dispatch, missions, cancellation, diverts and maintenance are the normal airline paths, so the company pays the costs and earns the revenue. No separate settlement code.
+- [x] Still private: only the owner flies it, outside the lease limit and the company value (ranking, stake price), sold only to the broker and only to the private account. Restructuring and admin reset forfeit it with no refund for the company, also with the CR-99 switch off. Closing the airline returns it to the owner's hangar, a later conversion brings it back.
+- [x] Aircraft bought earlier move over without any payment; purchase date, hours and name stay. One in flight moves on the next run of the file.
+- [x] Its flights now count as airline flights (reputation, leagues). Pilots without an airline and freelancers: unchanged, their wallet pays and earns.
+- [x] Frontend: texts in the hangar, Crew ops and guide, "Private" tag in the fleet, no company sale button. One cached read (5 min), no polling.
+- [x] Local PostgreSQL 16: `t138.py` 30/30, `tb.py` (earlier purchases), `t115.py` 70/70.
+- [ ] Later: how to use the private account for the next aircraft.
+- [ ] PROD: run 0224 first, then push the files.

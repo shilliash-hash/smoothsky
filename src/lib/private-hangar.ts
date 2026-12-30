@@ -5,6 +5,8 @@ import { getPrivateHangar } from "./private-hangar.functions";
 export type PrivateAircraft = {
   id: string; registration: string; model: string; tier: number; location_icao: string; airframe_hours: number; status: string;
   payout: number; overdue_deduction: number; blocked: string | null;
+  /** CR-138 (docs/sql/0224): flown inside the owner's airline, which pays the costs and earns the revenue. */
+  company_pays?: boolean;
 };
 export type PrivateHangarStatus = {
   enabled: boolean; owner: boolean; wallet: number; company_cash: number | null; company_can_fund: boolean; aircraft: PrivateAircraft | null;

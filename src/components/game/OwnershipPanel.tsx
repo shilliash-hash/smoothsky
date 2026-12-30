@@ -1,9 +1,11 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { retrofitAircraft, sellAircraftToBroker, setAircraftNickname, type OwnershipTerms } from '@/lib/fleet.functions';
 import { displayTerminology } from '@/lib/display-terminology';
+import { privateHangarQuery } from '@/lib/private-hangar';
 import { formatCr } from '@/lib/rules';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,6 +18,8 @@ export function OwnershipPanel({ aircraft, registration, terms, onSold }: { airc
   const sell = useServerFn(sellAircraftToBroker);
   const retrofit = useServerFn(retrofitAircraft);
   const rename = useServerFn(setAircraftNickname);
+  const { data: hangar } = useQuery(privateHangarQuery); // CR-138: the private aircraft is sold only from the profile
+  const isPrivate = hangar?.aircraft?.id === aircraft;
   const [busy, setBusy] = useState(false);
   const [confirmSale, setConfirmSale] = useState(false);
   const [confirmRetrofit, setConfirmRetrofit] = useState(false);
@@ -56,7 +60,8 @@ export function OwnershipPanel({ aircraft, registration, terms, onSold }: { airc
           : <Button variant="outline" disabled={busy} className="mt-2 w-full" onClick={() => setConfirmRetrofit(true)}>Install retrofit · {formatCr(Number(terms.retrofit_cost ?? 0))}</Button>}
       </>}
     </div>
-    <div className="readout space-y-1 rounded border border-amber/40 bg-amber/5 p-3 text-xs">
+    {isPrivate ? <p className="rounded border border-amber/40 bg-amber/5 p-3 text-xs">This is your private aircraft. Only you can fly it. Sell it from your <Link to="/profile" className="text-primary underline">Profile</Link>: the money goes to your private account, not to the company.</p>
+    : <div className="readout space-y-1 rounded border border-amber/40 bg-amber/5 p-3 text-xs">
       <p className="text-sm text-amber">Sell to SmoothSky Aircraft Brokers</p>
       <div className="flex justify-between"><span>Offer rate</span><span>{pct(terms.buyback_factor)} of value</span></div>
       <div className="flex justify-between"><span>C-check {terms.c_check_current ? 'current' : 'overdue'} · D-check {terms.d_check_current ? 'current' : 'overdue'}</span><span>{terms.c_check_current || terms.d_check_current ? 'bonus included' : 'no bonus'}</span></div>
@@ -65,6 +70,6 @@ export function OwnershipPanel({ aircraft, registration, terms, onSold }: { airc
       {terms.buyback_blocked ? <p className="pt-1 text-muted-foreground">{terms.buyback_blocked}</p>
         : confirmSale ? <div className="flex gap-2 pt-2"><Button variant="destructive" disabled={busy} onClick={() => void run(() => sell({ data: { aircraft } }), () => `${registration} sold to broker`, 'all').then((r) => { if (r) onSold(); })}>Confirm sale</Button><Button variant="outline" onClick={() => setConfirmSale(false)}>Keep aircraft</Button></div>
         : <Button variant="outline" disabled={busy} className="mt-2 w-full border-amber/60 text-amber" onClick={() => setConfirmSale(true)}>Sell to broker</Button>}
-    </div>
+    </div>}
   </div>;
 }

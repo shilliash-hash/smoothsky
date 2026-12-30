@@ -7,6 +7,7 @@ import { formatCr } from "@/lib/rules";
 import { Button } from "@/components/ui/button";
 import { arrangeFleet, isAirborne, type FleetFilter } from "@/lib/fleet-carousel";
 import { operationalBoardQuery } from "@/lib/game";
+import { privateHangarQuery } from "@/lib/private-hangar";
 import { AircraftProfile, hasAircraftArt } from "./AircraftProfile";
 import { FlightBriefing } from "./FlightBriefing";
 import { MaintenancePanel } from "./MaintenancePanel";
@@ -27,6 +28,8 @@ export function FleetCarousel({ companyId, fleet, contractEnd, onSelect, compact
   // Shares the dashboard's polled operational board cache to find each aircraft's active flight.
   const { data: board } = useQuery(operationalBoardQuery(companyId));
   const activeFlight = useMemo(() => new Map((board?.active ?? []).map(fl => [fl.aircraft_id, fl.id] as const)), [board]);
+  // CR-138: marks the owner's private aircraft (cached 5 min, not read when the airline owns nothing).
+  const { data: hangar } = useQuery({ ...privateHangarQuery, enabled: fleet.some(f => f.ownership === "OWNED") });
   const [filter, setFilter] = useState<FleetFilter>("all");
   const items = useMemo(() => arrangeFleet(fleet, filter, forSale), [fleet, filter, forSale]);
   const ref = useRef<HTMLDivElement>(null);
@@ -68,7 +71,7 @@ export function FleetCarousel({ companyId, fleet, contractEnd, onSelect, compact
           <Button variant="ghost" aria-label={`Aircraft accounts ${f.registration}`} onClick={() => onSelect(f.id)} className="block h-auto w-full p-0 text-left font-normal whitespace-normal">
           <div className="flex items-center justify-between gap-2">
             <span className="readout text-lg text-primary">{f.registration}</span>
-            <span className="flex gap-1">{forSale.has(f.id) && <span className="rounded-sm bg-amber/15 px-2 py-0.5 text-xs text-amber">For sale</span>}<span className={`rounded-sm px-2 py-0.5 text-xs ${f.status === "DIVERTED" ? "bg-amber/15 text-amber" : isAirborne(f.status) ? "bg-primary/15 text-primary" : f.status === "AVAILABLE" ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"}`}>{statusLabel[f.status] ?? f.status}</span></span>
+            <span className="flex gap-1">{hangar?.aircraft?.id === f.id && <span className="rounded-sm bg-primary/15 px-2 py-0.5 text-xs text-primary">Private</span>}{forSale.has(f.id) && <span className="rounded-sm bg-amber/15 px-2 py-0.5 text-xs text-amber">For sale</span>}<span className={`rounded-sm px-2 py-0.5 text-xs ${f.status === "DIVERTED" ? "bg-amber/15 text-amber" : isAirborne(f.status) ? "bg-primary/15 text-primary" : f.status === "AVAILABLE" ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"}`}>{statusLabel[f.status] ?? f.status}</span></span>
           </div>
           {flag && <p className={`readout mt-1 text-xs font-semibold ${flag.tone === "red" ? "text-destructive" : "text-[#fb923c]"}`}>● {flag.label}</p>}
           <p className="mt-1 text-sm">{f.type?.manufacturer} {f.type?.model}{f.nickname && <span className="block text-xs italic text-primary">“{f.nickname}”</span>}</p>

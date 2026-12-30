@@ -298,7 +298,8 @@ const MANUAL: ChapterDef[] = [
       ] },
       { heading: "Private aircraft for airline owners", points: [
         <>An airline owner can also have one private aircraft from the small tiers. Look for the personal hangar in <L to="/profile">/profile</L>. It does not count toward the lease limit, and none of your pilots can fly it.</>,
-        <>The company may pay for the first one. The profit goes to your private account, which pays only for private flights and the next private aircraft. The money never returns to the company.</>,
+        <>Fly it from <L to="/dispatch">/dispatch</L> like the rest of your fleet, also on missions that fit its seats and payload. The company pays the costs and earns the revenue.</>,
+        <>The company may pay for the first one. When you sell it, the money goes to your private account, which pays only for the next private aircraft and never returns to the company.</>,
         <>To change the aircraft, sell the current one to the broker first. You see the offer and your balance after the sale before you confirm.</>,
       ], warning: <>Restructuring your company also takes the private aircraft and everything on the private account. The confirmation window shows exactly what you would lose.</> },
       { heading: "Breaks and a fresh start", points: [
