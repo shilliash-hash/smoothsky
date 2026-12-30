@@ -1137,3 +1137,10 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] No SQL, no new query, no polling. Settlement, frozen quotes and ledger untouched.
 - [x] PROD check (2026-12-30): FJO1001 left with 3,235 gal in the tanks, bought 0 gal, burned 1,186.1 gal. No charge was due and none is missing.
 - [ ] PROD: push the files.
+
+## CR-135 — Delivery fuel 50 % → 5 % of the tank
+- [x] Request (Maciek, 2026-12-30): FJO1001 flew on fuel nobody paid for; find out where it came from. PROD: LN-SVQ was leased 5 minutes before dispatch and delivered with half a tank (3,235 of 6,470 gal).
+- [x] Exploit: lease, burn the free fuel, return, repeat. On PROD the free fuel was worth more than a week of rent for 31 of 122 types (GL6T 3.4 weeks), while early termination costs 25 % of the deposit, half a week.
+- [x] Spot rentals are clean: every rental starts with an empty tank and the tank is cleared after the flight.
+- [x] `docs/sql/0221_cr135_delivery_fuel.sql` (manual, replayable): `initial_fuel_capacity_pct` = 0.05, at most 0.34 of a week for any type. New deliveries only; fuel already in tanks stays.
+- [x] PROD (2026-12-30): 0221 run by Maciek, value 0.05 confirmed.
