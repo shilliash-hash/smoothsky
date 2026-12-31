@@ -1172,3 +1172,9 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Local PostgreSQL 16: `t138.py` 30/30, `tb.py` (earlier purchases), `t115.py` 70/70.
 - [ ] Later: how to use the private account for the next aircraft.
 - [ ] PROD: run 0224 first, then push the files.
+
+## CR-139 — Films in the Pilot's Guide
+- [x] Request (Maciek, 2026-12-31): put the published guide films into the Pilot's Guide.
+- [x] Eight films from YouTube in chapters 03 (maintenance), 04 (first base, hub connections, connecting passengers, where to fly) and 05 (missions, warehouse, alliances). List: `src/lib/guide-films.ts`, component `GuideFilms.tsx`, posters `public/guide-films/`.
+- [x] Nothing is requested from YouTube before Play (privacy-enhanced player). Privacy and Cookies texts mention the guide films. No SQL, no new reads.
+- [ ] PROD: push the files. "Missions" and "Where to fly" play only once they are public on YouTube.

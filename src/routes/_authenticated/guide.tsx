@@ -5,6 +5,7 @@ import { AppShell } from "@/components/game/AppShell";
 import { KOFI_URL } from "@/lib/support";
 import { SupportTermsLink } from "@/components/game/SupporterBadge";
 import { HowToStartVideo } from "@/components/game/HowToStartVideo";
+import { GuideFilms } from "@/components/game/GuideFilms";
 import { useDonationsEnabled } from "@/lib/site-settings";
 
 /**
@@ -340,6 +341,7 @@ function GuidePage() {
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{active.lead}</p>
         </header>
         {active.id === "first-flight" && <HowToStartVideo className="instrument p-5" />}
+        <GuideFilms chapter={active.id} className="instrument p-5" />
         {active.blocks.map(block => <section key={block.heading} className="instrument p-5">
           <h3 className="readout text-xs uppercase tracking-wide text-amber">{block.heading}</h3>
           {block.steps && <ol className="mt-4 space-y-4">{block.steps.map((s, i) => <li key={s.title} className="flex gap-4">
