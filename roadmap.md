@@ -1082,7 +1082,7 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Request (Maciek, 2026-12-29): the remaining study-level 146 / RJ variants beside the existing 146-200 and RJ85 (Just Flight 146 Professional and RJ Professional). Left out: 146-200QC and the RAF CC.2 / C.3.
 - [x] `docs/sql/0218_cr127_bae146_avro_rj.sql` (manual, replayable; requires 0127, 0150, 0164): 7 rows in `aircraft_types`, all T5: B461, B463, RJ70, RJ1H, B462F, B463F, RJ1HF. B462 and RJ85 unchanged. Price = 260 weeks, deposit = 2 weeks. No load moves to a lower tier (B732C already lifts more in T5).
 - [x] `src/lib/aircraft-art-types.ts`: one shared layout, real lengths 26.2 / 28.6 / 31.0 m, height 8.6 m; fin, wing and engines keep their size, only the fuselage grows ahead of and behind the wing. QT: no windows, freight door aft of the wing. B462 and RJ85 drawings unchanged.
-- [ ] PROD: run 0218, push the files.
+- [x] PROD: run 0218, push the files.
 
 ## CR-128 — Connecting passengers (hub transfer traffic)
 - [x] Request (Maciek, 2026-12-29): passengers landing at a hub create demand to the player's other hubs, alliance hubs and other airlines' hubs. Transfer traffic, multiplayer contact, a reason to open hubs.
@@ -1090,14 +1090,14 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Split 60 % own hubs and Scheduled Routes, 25 % alliance, 15 % other airlines (at most 2 per hub). While alliances are off, their 25 % goes to other airlines.
 - [x] Hub satisfaction 50-100 over 14 days; weekly average from 70 gives +0.25 reputation, from 85 gives +0.5, inside the 3-point weekly cap shared with Scheduled Routes.
 - [x] UI: dashboard Network tab (Passengers / Routes), home base, airport card, Dispatch, flight debrief, daily ACARS report, admin section, Pilot's Guide. No polling. All hidden while the switch is off.
-- [ ] PROD: run 0219, push the files, then `connections_enabled = true` in `economy_config` (default false).
+- [x] PROD: run 0219, push the files, then `connections_enabled = true` in `economy_config` (default false).
 
 ## CR-129 — Flight details from Transaction history
 - [x] Request (Maciek, 2026-12-29): the arrival message on the dashboard is gone on a later visit, so the flight summary had to be looked up in the Logbook.
 - [x] `TransactionHistoryPanel.tsx`: neighbouring entries of one flight form a block with a stronger separator; the newest entry of a settled flight has a Details button that opens the existing Flight Debrief. Same in the Show more window.
 - [x] `transactionRowLayout` (`src/lib/transaction-history.ts`): works on the loaded page only. No button for flights with only fuel, airport fee or rental damage entries (not settled yet, diverted or cancelled).
 - [x] No SQL, no new list query, no polling: the debrief is read on click and cached for the session.
-- [ ] PROD: push the files.
+- [x] PROD: push the files.
 
 ## CR-130 — Search engine metadata and link preview
 - [x] Request (Maciek, 2026-12-29): other products use similar names, and our own metadata contradicted itself ("Aviation Business Platform", "Career & Community Mod", "Persistent Aviation World").
@@ -1105,7 +1105,7 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `index.tsx`: new title and description, first `og:image` (`public/og-cover.jpg`, 1200x630), canonical with the trailing slash like the sitemap and `og:url`, first hero sentence names the simulators. `__root.tsx`: default texts match, one icon list.
 - [x] `noindex` for everything behind the login (`_authenticated/route.tsx`) and for `/reset-password`. `robots.txt` no longer blocks `/auth`, `/admin` and `/reset-password`: a blocked page cannot show its `noindex` to Google.
 - [x] `sitemap.xml`: the four legal pages added. README names the game and links the site.
-- [ ] PROD: push the files, then request indexing of `/` in Search Console and submit the sitemap.
+- [x] PROD: push the files, then request indexing of `/` in Search Console and submit the sitemap.
 
 ## CR-131 — Lease terms 1-2-3-4-10-26 weeks, fair early exit, buyout at any time
 - [x] Request (Maciek, 2026-12-29): discounts stopped at 4 weeks while contracts could run 52 weeks. Decision: longest term 26 weeks (52 would lock the price list for a real year and loses to buying, which breaks even after about 18-30 weeks).
@@ -1114,12 +1114,12 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Buyout during the contract: same quote, no fee, no correction. `company_daily_results` stops the lease cost on the buyout day.
 - [x] Running leases untouched: frozen rate, no correction (`term_discount` is NULL); new grid from the next renewal. Freelancers stay at 1-4 weeks.
 - [x] UI: `LeaseTermPicker.tsx` on the market and at renewal; buyout quote in aircraft details is read on click; Pilot's Guide.
-- [ ] PROD: run 0220 first, then push the files.
+- [x] PROD: run 0220 first, then push the files.
 
 ## CR-132 — Alliances open for everyone
 - [x] Request (Maciek, 2026-12-30): launch is within a week, so alliances (CR-81 / CR-81b, SQL 0174 and 0175 already on PROD) open now.
 - [x] `ALLIANCES_NAV_PUBLIC = true` (menu link for every airline), Pilot's Guide chapter 05: new Alliances section. No new query, no polling.
-- [ ] PROD: push the files, then `UPDATE economy_config SET value = 'true' WHERE key = 'alliances_enabled';`. Turning it off again: the same with `'false'`.
+- [x] PROD: push the files, then `UPDATE economy_config SET value = 'true' WHERE key = 'alliances_enabled';`. Turning it off again: the same with `'false'`.
 
 ## CR-133 — Dashboard: Home base card keeps its height
 - [x] Request (Maciek, 2026-12-30): since CR-128 every Satellite FBO added about 6 lines, so the whole top row of the Dashboard grew with each hub.
@@ -1127,7 +1127,7 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] No SQL, no new query, no polling: the rows and the panel read the caches the card already had.
 - [x] `ConnectingPassengers.tsx`: the same passenger icon next to "Connecting passengers waiting" at the home base and in the panel.
 - [x] Pilot's Guide: one sentence about Show details.
-- [ ] PROD: push the files.
+- [x] PROD: push the files.
 
 ## CR-134 — Fuel visible in the flight settlement
 - [x] Request (Maciek, 2026-12-30): a warehouse flight (FJO1001, LN-SVQ, ENVA → BIAR) showed "Fuel 0 SC" in the debrief and no fuel among the settlement entries.
@@ -1136,7 +1136,7 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `ledger-format.ts`, `TransactionHistoryPanel.tsx`: "Fuel (paid at dispatch)" and "Fuel (added before take-off)" instead of "Fuel". Pilot's Guide: one sentence.
 - [x] No SQL, no new query, no polling. Settlement, frozen quotes and ledger untouched.
 - [x] PROD check (2026-12-30): FJO1001 left with 3,235 gal in the tanks, bought 0 gal, burned 1,186.1 gal. No charge was due and none is missing.
-- [ ] PROD: push the files.
+- [x] PROD: push the files.
 
 ## CR-135 — Delivery fuel 50 % → 5 % of the tank
 - [x] Request (Maciek, 2026-12-30): FJO1001 flew on fuel nobody paid for; find out where it came from. PROD: LN-SVQ was leased 5 minutes before dispatch and delivered with half a tank (3,235 of 6,470 gal).
@@ -1152,7 +1152,7 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `WorldConnectionsBoard.tsx`: tab "Connections" in the full-size departures board, also reached with Expand from the Network tab. Local PAX = min(pool at the origin, free space at the destination) x demand factor, an estimate; the filter "Your aircraft here" uses the cached fleet.
 - [x] Egress: read only when the tab is opened, 10-minute cache, no polling, manual refresh at most every 30 s. The Global view does not poll behind this tab.
 - [x] Pilot's Guide: Connections tab, full credit. The Network tab stays as it was.
-- [ ] PROD: run 0222 first, then push the files.
+- [x] PROD: run 0222 first, then push the files.
 
 ## CR-137 — Lancair Legacy RG550 (T1)
 - [x] Request (Maciek, 2026-12-31): the A2A Accu-Sim Legacy as a small private aircraft for one passenger and VFR trips.
@@ -1160,7 +1160,7 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Price sits between the two-seaters (C152, DV20) and the Comanche, in the usual T1 ratio of price to weekly rent. No mission, quote or ledger function changed.
 - [x] `aircraft-art-types.ts`: side profile (height estimated).
 - [x] PROD (2026-12-31): 0223 run by Maciek.
-- [ ] PROD: push the files (together with CR-138).
+- [x] PROD: push the files (together with CR-138).
 
 ## CR-138 — The owner's private aircraft flies for the airline
 - [x] Request (Maciek, 2026-12-31): the company buys the owner a private aircraft and the owner flies normal missions with it. An owner with an empty private account could not start: CR-99 took the flight costs from that account.
@@ -1170,11 +1170,11 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Its flights now count as airline flights (reputation, leagues). Pilots without an airline and freelancers: unchanged, their wallet pays and earns.
 - [x] Frontend: texts in the hangar, Crew ops and guide, "Private" tag in the fleet, no company sale button. One cached read (5 min), no polling.
 - [x] Local PostgreSQL 16: `t138.py` 30/30, `tb.py` (earlier purchases), `t115.py` 70/70.
-- [ ] Later: how to use the private account for the next aircraft.
-- [ ] PROD: run 0224 first, then push the files.
+- [x] Later: how to use the private account for the next aircraft.
+- [x] PROD: run 0224 first, then push the files.
 
 ## CR-139 — Films in the Pilot's Guide
 - [x] Request (Maciek, 2026-12-31): put the published guide films into the Pilot's Guide.
 - [x] Eight films from YouTube in chapters 03 (maintenance), 04 (first base, hub connections, connecting passengers, where to fly) and 05 (missions, warehouse, alliances). List: `src/lib/guide-films.ts`, component `GuideFilms.tsx`, posters `public/guide-films/`.
 - [x] Nothing is requested from YouTube before Play (privacy-enhanced player). Privacy and Cookies texts mention the guide films. No SQL, no new reads.
-- [ ] PROD: push the files. "Missions" and "Where to fly" play only once they are public on YouTube.
+- [x] PROD: push the files. "Missions" and "Where to fly" play only once they are public on YouTube.
