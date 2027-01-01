@@ -121,9 +121,9 @@ function Profile() {
         <p className="mt-1 text-sm text-muted-foreground">{company ? `${company.name} · ${company.icao_code}` : c?.callsign ? `${c.callsign} · based at ${c.pilot_home_icao}` : "Choose your career path to start."}</p>
         <p className="mt-4 text-xs uppercase text-muted-foreground">Pilot wallet</p>
         <p className="readout text-2xl">{formatCr(Number(c?.balance ?? 0))}</p>
-        {role !== "ENTREPRENEUR" && !freelancer && <Button asChild className="mt-4 w-full" variant="outline"><Link to="/onboarding">{role === "PILOT_ONLY" ? (freelance?.can_start ? "Start as a freelancer or found an airline" : "Upgrade: found your own airline") : "Choose career"}</Link></Button>}
+        {role !== "ENTREPRENEUR" && !freelancer && <Button asChild className="mt-4 w-full" variant={c && !role ? "default" : "outline"}><Link to="/onboarding">{role === "PILOT_ONLY" ? (freelance?.can_start ? "Start as a freelancer or found an airline" : "Upgrade: found your own airline") : "Choose career"}</Link></Button>}
       </div>
-      <div className="lg:col-span-2"><AcarsConnection /></div>
+      <div className="lg:col-span-2"><AcarsConnection highlightDownload={!!role} /></div>
     </div>
 
     <div className="mt-6"><PilotCareerCard /></div>

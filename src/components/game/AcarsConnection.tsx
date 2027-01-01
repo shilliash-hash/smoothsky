@@ -9,7 +9,8 @@ import { getPilotProfile, regenerateAcarsKey } from "@/lib/pilot.functions";
 import { acarsOnline, maskKey } from "@/lib/acars-status";
 import { LEGAL_OPERATOR } from "@/lib/legal";
 
-export function AcarsConnection() {
+/** CR-143: the download is the main action only after the career choice; before it "Choose career" is. */
+export function AcarsConnection({ highlightDownload = true }: { highlightDownload?: boolean }) {
   const load = useServerFn(getPilotProfile);
   const regen = useServerFn(regenerateAcarsKey);
   const qc = useQueryClient();
@@ -44,7 +45,7 @@ export function AcarsConnection() {
       </div>
       <p className="mt-2 text-xs text-muted-foreground">{data?.lastSeen ? `Last seen ${new Date(data.lastSeen).toLocaleString("en-US")}` : "Client has never connected"}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button asChild size="sm" variant={data && !data.lastSeen ? "default" : "outline"}><a href={LEGAL_OPERATOR.discord} target="_blank" rel="noopener noreferrer"><Download className="mr-1 h-3.5 w-3.5" /> Get ACARS on Discord</a></Button>
+        <Button asChild size="sm" variant={highlightDownload && data && !data.lastSeen ? "default" : "outline"}><a href={LEGAL_OPERATOR.discord} target="_blank" rel="noopener noreferrer"><Download className="mr-1 h-3.5 w-3.5" /> Get ACARS on Discord</a></Button>
         <Button size="sm" variant="outline" disabled={busy} onClick={regenerate}><RefreshCw className="mr-1 h-3.5 w-3.5" /> Regenerate key</Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>Client spec</Button>
       </div>

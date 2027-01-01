@@ -1,8 +1,8 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { getPilotProfile } from "@/lib/pilot.functions";
+import { getCareer, getPilotProfile } from "@/lib/pilot.functions";
 import { acarsOnline } from "@/lib/acars-status";
 import { Info, LogOut, Shield, User } from "lucide-react";
 import { adminAccessQuery } from "@/lib/admin";
@@ -48,6 +48,11 @@ export function AppShell({
   const freelancer = isFreelancer(company);
   const allianceNav = !freelancer && showAllianceNav({ isAdmin, pending: alliance.pending, notice: alliance.notice });
   const allianceBadge = allianceDot(alliance.pending, alliance.notice);
+  // CR-143: a confirmed account without a career must always see the way back to /onboarding. Shared ["career"] cache, read only without a company.
+  const loadCareer = useServerFn(getCareer);
+  const hasOwnPrompt = useRouterState({ select: st => /^\/(onboarding|profile)/.test(st.location.pathname) }); // /profile highlights its own "Choose career" button
+  const { data: career } = useQuery({ queryKey: ["career"], queryFn: () => loadCareer(), enabled: company === null && !hasOwnPrompt, staleTime: 15 * 60_000 });
+  const needsCareer = company === null && !hasOwnPrompt && career !== undefined && !career.career_role;
   async function signOut() {
     await qc.cancelQueries();
     qc.clear();
@@ -144,6 +149,12 @@ export function AppShell({
       <main className="deck-content mx-auto max-w-[1600px] min-[2200px]:max-w-[1920px] px-4 py-8 sm:px-6 lg:px-8">
         {/* CR-86: re-accept modal + deletion banner; one cached legal_status read (staleTime 1 h, no polling). */}
         <LegalReacceptDialog />
+        {needsCareer && (
+          <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-sm border border-amber/50 bg-amber/10 px-4 py-3">
+            <p className="text-sm"><b className="text-amber">One step left: choose your career.</b> Own an airline, freelance or fly as a pilot. You can look around first, but you need a career to fly.</p>
+            <Button asChild size="sm"><Link to="/onboarding">Choose career</Link></Button>
+          </div>
+        )}
         {children}
         <LegalFooter className="mt-12" />
       </main>

@@ -1205,3 +1205,8 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `blocked_terms` (server only) and `name_blocked()`: word by word, so "Scunthorpe" or "Sushi Tours" pass; also spaced letters, repeated letters and digits for letters. Checked only when a name changes: airline, code, callsign, alliance, aircraft name.
 - [x] Departures boards already show 8 characters; 4 letters + 4 digits fit without a layout change. ACARS and Discord only display the number.
 - [ ] PROD: run 0227 after 0226, before the files.
+
+## CR-143 — Way back to the career choice
+- [x] Finding (Maciek, 2027-01-01): a new account that leaves `/onboarding` before choosing a career sees no clear way back.
+- [x] `AppShell.tsx`: bar "One step left: choose your career" with a button on every page except `/onboarding` and `/profile`, until a career is chosen. `/profile`: "Choose career" is the highlighted button; the ACARS download is highlighted only after the choice. No SQL; reads the shared `career` cache (15 min) and only for accounts without a company. Airline owners, freelancers and pilots see no change.
+- [ ] PROD: push the files.
