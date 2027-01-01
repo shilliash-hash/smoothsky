@@ -13,6 +13,7 @@ import { FidsReadout } from "@/components/game/FidsReadout";
 import { HowToStartVideo } from "@/components/game/HowToStartVideo";
 import { IntroVideo } from "@/components/game/IntroVideo";
 import { introVideoJsonLd, YOUTUBE_CHANNEL_URL } from "@/lib/youtube";
+import { JOIN_LABEL } from "@/lib/beta-request";
 import { DISCORD_URL, OG_IMAGE_URL, SEO_DESCRIPTION, SEO_TITLE, SITE_URL, siteJsonLd } from "@/lib/seo";
 import { LegalFooter } from "@/components/legal/LegalFooter";
 import apron from "@/assets/flight-deck-apron.webp.asset.json";
@@ -175,8 +176,10 @@ function Index() {
             A free career mod and persistent aviation world for Microsoft Flight Simulator 2020/2024 and X-Plane 12, where every flight pays its way and every decision counts. You decide how to fly, how to grow and how deeply you want to take part.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Button asChild size="lg"><Link to={home ?? "/auth"}>Enter Flight Deck</Link></Button>
-            {betaRequests && !home && <Button asChild size="lg" variant="outline"><Link to="/request-access">Request beta access</Link></Button>}
+            {/* CR-140: one way in for new players; existing players use "Sign in" in the header */}
+            {betaRequests && !home
+              ? <Button asChild size="lg"><Link to="/request-access">{JOIN_LABEL}</Link></Button>
+              : <Button asChild size="lg"><Link to={home ?? "/auth"}>Enter Flight Deck</Link></Button>}
             <Button asChild size="lg" variant="outline"><a href="#film">Watch the film · 2:50</a></Button>
           </div>
           </div>
@@ -281,8 +284,10 @@ function Index() {
         <section className="mt-20 flex flex-wrap gap-4">
           <div className="instrument min-w-0 flex-[2_1_560px] p-8">
             <h2 className="text-2xl font-semibold md:text-3xl">Your airline is waiting on the apron</h2>
-            <p className="mt-3 max-w-xl text-muted-foreground">Bring your simulator, pick a career path and fly your first paid leg tonight.</p>
-            <Button asChild size="lg" className="mt-6"><Link to={home ?? "/auth"}>Enter Flight Deck</Link></Button>
+            <p className="mt-3 max-w-xl text-muted-foreground">Bring your simulator, pick a career path and fly your first paid leg.</p>
+            {betaRequests && !home
+              ? <Button asChild size="lg" className="mt-6"><Link to="/request-access">{JOIN_LABEL}</Link></Button>
+              : <Button asChild size="lg" className="mt-6"><Link to={home ?? "/auth"}>Enter Flight Deck</Link></Button>}
           </div>
           <div className="instrument min-w-0 flex-[1_1_300px] p-8">
             <p className="readout text-xs uppercase text-amber">Community</p>

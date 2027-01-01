@@ -1,6 +1,8 @@
 import { z } from "zod";
 
-// CR-90 (docs/sql/0185): public "Request beta access" form. Shared by the page and the Worker endpoint.
+// CR-90 (docs/sql/0185): public join form. Shared by the page and the Worker endpoint.
+/** CR-140: the one label for joining (landing button, form title and submit button, page title). Change it only here. */
+export const JOIN_LABEL = "Join SmoothSky";
 export const BETA_SIMS = [
   { value: "MSFS2024", label: "Microsoft Flight Simulator 2024" },
   { value: "MSFS2020", label: "Microsoft Flight Simulator 2020" },

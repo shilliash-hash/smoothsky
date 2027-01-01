@@ -58,7 +58,7 @@ export function AdminActivationFunnel() {
         </div>)}
       {q.data && current && <div className="mt-4 space-y-1 text-xs text-muted-foreground">
         {current.fresh_48h > 0 && <p>{current.fresh_48h} of these accounts are less than 48 hours old and may still move on.</p>}
-        <p>Approved for the beta but without an account yet: {q.data.invited_no_account}.</p>
+        <p>Approved but without an account yet: {q.data.invited_no_account}.</p>
         <p>Calculated {new Date(q.data.generated_at).toLocaleString("en-US")}. Refreshes when you open this section again after 15 minutes.</p>
       </div>}
     </div>

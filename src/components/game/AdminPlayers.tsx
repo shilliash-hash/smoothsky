@@ -166,7 +166,7 @@ export function AdminPlayers({ viewerUserId, startingCapital }: { viewerUserId: 
           <DialogDescription>
             {action && (isReset
               ? <>Reset {action.player.company_name} ({action.player.icao_code}) to {formatCr(startingCapital)}. All company aircraft, leases, FBOs, stakes, flights and financial history will be permanently removed. When private aircraft for owners are on, the private aircraft and private account are lost too. The company name, ICAO code, home base and player account remain.</>
-              : <>Permanently delete {label(action.player)}{action.player.email ? ` (${action.player.email})` : ""}: the sign-in account, e-mail and callsign are removed and the company is closed under an anonymous name. Settled flights and ledgers stay. The account moves to the Deleted list. This cannot be undone.</>)}
+              : <>Permanently delete {label(action.player)}{action.player.email ? ` (${action.player.email})` : ""}: the sign-in account, e-mail and callsign are removed and the company is closed under an anonymous name; its ICAO code becomes free for others. Settled flights and ledgers stay. The account moves to the Deleted list. This cannot be undone.</>)}
           </DialogDescription>
           <label className="text-sm">Type {isReset ? "RESET" : "DELETE"} to confirm<Input aria-label="Player action confirmation" autoComplete="off" value={confirmation} disabled={busy} onChange={e => setConfirmation(e.target.value)} className="mt-2" /></label>
           <div className="flex justify-end gap-3">

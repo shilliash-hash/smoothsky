@@ -108,7 +108,7 @@ export function AdminBetaAccess() {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="border-b border-border pb-3 text-xl font-semibold">Closed beta access (CR-67, CR-90)</h2>
+        <h2 className="border-b border-border pb-3 text-xl font-semibold">Player access: queue and approvals (CR-67, CR-90, CR-140)</h2>
         <p className="mt-2 text-sm text-muted-foreground">Only approved e-mail addresses can create an account (Auth hook <span className="readout">hook_before_user_created</span>). Players ask on <span className="readout">/request-access</span>; you approve, approve only people who have joined Discord and said hello there; they get an invitation and register with exactly that address. Existing accounts are not affected. One approval uses two e-mails (invitation + account confirmation), so the daily cap follows the Resend plan (free: 100 e-mails per day).</p>
       </div>
 

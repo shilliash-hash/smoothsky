@@ -121,9 +121,9 @@ function ConvertDialog({ s, onClose }: { s: ActiveFreelancer; onClose: () => voi
     </dl>
     {!s.ready && <p role="note" className="border-l-2 border-amber bg-amber/10 p-3 text-sm text-amber">You have not reached the goal yet. If you wait, the airline also keeps half of your cash on top of the {formatCr(s.airline_capital)}.</p>}
     <div className="space-y-2"><Label htmlFor="fl-name">Airline name</Label><Input id="fl-name" maxLength={60} value={name} onChange={e => setName(e.target.value)} /></div>
-    <div className="space-y-2"><Label htmlFor="fl-code">Company ICAO code (3 letters)</Label>
-      <div className="flex items-center gap-3"><Input id="fl-code" maxLength={3} className="readout w-28 uppercase" value={code} onChange={e => setCode(e.target.value.replace(/[^a-zA-Z]/g, "").toUpperCase())} />
-        {available !== null && <span className={`text-sm ${available ? "text-success" : "text-destructive"}`}>{available ? "Available" : "Taken"}</span>}</div></div>
+    <div className="space-y-2"><Label htmlFor="fl-code">Company ICAO code (3 or 4 letters)</Label>
+      <div className="flex items-center gap-3"><Input id="fl-code" maxLength={4} className="readout w-28 uppercase" value={code} onChange={e => setCode(e.target.value.replace(/[^a-zA-Z]/g, "").toUpperCase())} />
+        {available !== null && <span className={`text-sm ${available ? "text-success" : "text-destructive"}`}>{available ? "Available" : "Not available"}</span>}</div></div>
     <div className="space-y-2"><Label htmlFor="fl-home">Home base: <span className="readout text-primary">{home}</span></Label>
       <Input id="fl-home" placeholder="Search to change (ICAO, city)" value={search} onChange={e => setSearch(e.target.value)} />
       {search.trim().length >= 2 && <ul className="max-h-36 overflow-y-auto">{airports.map(a => <li key={a.icao}><button type="button" className="w-full px-2 py-1 text-left text-sm hover:bg-accent" onClick={() => { setHome(a.icao); setSearch(""); }}><span className="readout text-primary">{a.icao}</span> {a.name}, {a.city}</button></li>)}</ul>}</div>

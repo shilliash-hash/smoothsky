@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Copy, Eye, EyeOff, RefreshCw, Radio } from "lucide-react";
+import { Copy, Download, Eye, EyeOff, RefreshCw, Radio } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { getPilotProfile, regenerateAcarsKey } from "@/lib/pilot.functions";
 import { acarsOnline, maskKey } from "@/lib/acars-status";
+import { LEGAL_OPERATOR } from "@/lib/legal";
 
 export function AcarsConnection() {
   const load = useServerFn(getPilotProfile);
@@ -43,6 +44,7 @@ export function AcarsConnection() {
       </div>
       <p className="mt-2 text-xs text-muted-foreground">{data?.lastSeen ? `Last seen ${new Date(data.lastSeen).toLocaleString("en-US")}` : "Client has never connected"}</p>
       <div className="mt-3 flex flex-wrap gap-2">
+        <Button asChild size="sm" variant={data && !data.lastSeen ? "default" : "outline"}><a href={LEGAL_OPERATOR.discord} target="_blank" rel="noopener noreferrer"><Download className="mr-1 h-3.5 w-3.5" /> Get ACARS on Discord</a></Button>
         <Button size="sm" variant="outline" disabled={busy} onClick={regenerate}><RefreshCw className="mr-1 h-3.5 w-3.5" /> Regenerate key</Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>Client spec</Button>
       </div>

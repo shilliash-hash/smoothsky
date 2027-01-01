@@ -50,9 +50,11 @@ export function TermsContent() {
       "manipulate, fake or replay ACARS data, telemetry, fuel, landing data or PIREPs, or alter the ACARS client to do so;",
       "move SC or value between accounts you control or coordinate with (laundering), or use other accounts to bypass licence tiers, limits or cooldowns;",
       "automate gameplay beyond the official ACARS client, or overload the service;",
-      "use airline names, ICAO codes, callsigns or messages that are unlawful, hateful, harassing, impersonate others or infringe trademarks;",
-      "harass other players or attempt to access accounts or data that are not yours.",
+      "use airline names, ICAO codes, callsigns or messages that are vulgar, unlawful, hateful, harassing, impersonate others or infringe trademarks;",
+      "harass other players or attempt to access accounts or data that are not yours;",
+      "spam, insult, threaten or deliberately disrupt people on the SmoothSky Discord server, or try to damage SmoothSky, its players or its reputation by sabotage or false reports. Honest criticism and bug reports are welcome and are never a breach.",
     ]} />
+    <P>These rules apply in the game and on the SmoothSky Discord server.</P>
     <P>If we find a breach we may, proportionately: reverse its effects with correction entries, hold flights for review, rename content, restrict features, or suspend or terminate the account. We tell you which rule was broken and why (statement of reasons), unless the law forbids it, and you can reply to <Mail /> to have the decision reviewed by a human.</P>
     <H>6. Content you create and reporting illegal content</H>
     <L items={[
@@ -69,14 +71,16 @@ export function TermsContent() {
     <H>8. Ending the contract</H>
     <L items={[
       "You can stop using SmoothSky and delete your account at any time, without giving a reason and without cost.",
-      "We may terminate your account with 14 days’ notice by e-mail, or immediately for a serious or repeated breach of section 5 or 6, or when the law requires it. If we shut down SmoothSky we will announce it at least 30 days ahead.",
+      "We may terminate your account with 14 days’ notice by e-mail, or immediately for a serious or repeated breach of section 5 or 6, or when the law requires it. Deliberate exploiting, sabotage, threats and harassment are serious breaches. You may not open a new account after such a termination without our consent.",
+      "If you do not sign in, use SmoothSky or fly for 6 months, we may delete your account. We e-mail you at least 30 days before; signing in during that time keeps the account.",
+      "When an account is deleted, its airline is closed and its airline code becomes available to other players. If we shut down SmoothSky we will announce it at least 30 days ahead.",
     ]} />
     <H>9. Liability</H>
     <P>SmoothSky is free and provided as available. We take reasonable care to keep it running and your data safe, but we do not guarantee uninterrupted availability or that game progress can never be lost or corrected. To the extent the law allows, we are not liable for loss of virtual items or game progress. Nothing in these Terms limits liability that cannot be limited by law, including for intentional damage, gross negligence, or your statutory rights as a consumer.</P>
     <H>10. Complaints</H>
     <P>Send complaints about the service to <Mail /> with your account e-mail and a description of the problem. We answer within 14 days. As a consumer you may also use free help from your local consumer ombudsman (in Poland: miejski lub powiatowy rzecznik konsumentów) or a consumer organisation.</P>
     <H>11. Changes to these Terms</H>
-    <P>We may change these Terms for important reasons (new features, law, security, abuse). We announce material changes at least 14 days ahead in the game and by e-mail. The new version applies once you accept it; if you do not accept it you may delete your account before it takes effect. Editorial fixes that do not change meaning apply without re-acceptance.</P>
+    <P>We may change these Terms for important reasons (new features, law, security, abuse). We announce material changes at least 14 days ahead in the game and by e-mail. The new version applies once you accept it; if you do not accept it you may delete your account before it takes effect. Editorial fixes that do not change meaning apply without re-acceptance. For accounts created before 2 January 2027, the changes made in version 2027-01-02 (sections 5 and 8) apply from 17 January 2027.</P>
     <H>12. Law and courts</H>
     <P>Polish law applies. If you are a consumer living in another EU country, you keep the protection of the mandatory rules of your country’s law, and you may bring claims before the courts of your place of residence.</P>
   </>;
@@ -89,11 +93,11 @@ export function PrivacyContent() {
     <P>The controller is {OP.name}, {OP.address}. Contact for all data matters: <Mail />. We have not appointed a data protection officer (not required at our scale).</P>
     <H>2. What we process, why, and on what legal basis</H>
     <T rows={[
-      ["Account: e-mail, password hash, sign-up and sign-in times, IP address and browser data in authentication logs", "Create and secure your account, send transactional e-mails (confirmation, password reset, beta invite)", "(b) contract; (f) security"],
+      ["Account: e-mail, password hash, sign-up and sign-in times, IP address and browser data in authentication logs", "Create and secure your account, send transactional e-mails (confirmation, password reset, invitation)", "(b) contract; (f) security"],
       ["Game profile: career, callsign, type ratings, home base, SimBrief username, airline name and ICAO code, fleet, flights, finances (ledgers), stakes, recruitment messages", "Run the game you signed up for", "(b) contract"],
       ["ACARS data: simulator position, altitude, speed, fuel, landing rate, simulator name, timestamps; ACARS client IP address in server logs", "Track and settle flights, detect impossible or manipulated data", "(b) contract; (f) fair play"],
       ["Public game data: airline name/ICAO, callsign, rankings, aggregated airport activity; callsign in Discord feed posts", "Leaderboards, radar, airline dossier, community feed", "(b) contract; (f) community — you can opt out of the Discord feed in your profile"],
-      ["Beta access list: e-mail, admin note, decision dates; for a request made on the website also your Discord name, the simulator, how you heard of us, an optional message, a keyed hash of your IP address (not the address itself) and the result of the bot check", "Handle requests for the closed beta, limit abuse and multiple requests, invite players", "(f) managing access and preventing abuse; (b) steps before a contract"],
+      ["Access list: e-mail, admin note, decision dates; for a request made on the website also your Discord name, the simulator, how you heard of us, an optional message, a keyed hash of your IP address (not the address itself) and the result of the bot check", "Handle requests to join, limit abuse and multiple requests, invite players", "(f) managing access and preventing abuse; (b) steps before a contract"],
       ["Anti-abuse records: links between accounts flagged by SC-flow checks, and after deletion a keyed hash of your e-mail for 12 months", "Prevent multi-accounting and laundering of game currency", "(f) fair and secure game"],
       ["Consent log: which version of the Terms and this policy you accepted, and when", "Prove acceptance", "(c) accountability; (f) defence of claims"],
       ["Support via Ko-fi: name or nickname, e-mail, amount, date and the message you send (e.g. your ICAO code)", "Grant the Supporter badge, handle refunds, keep accounting records", "(b) contract; (c) tax and accounting law"],
@@ -106,7 +110,7 @@ export function PrivacyContent() {
     <P>Service providers that process data on our behalf under data-processing agreements:</P>
     <L items={[
       "Supabase Inc. — database, authentication and backups (data region: EU West, Ireland).",
-      "Cloudflare, Inc. — hosting of the web application and ACARS endpoints, DNS, network security, and the Turnstile bot check on the beta request form and the sign-in page (it sees your IP address and browser data).",
+      "Cloudflare, Inc. — hosting of the web application and ACARS endpoints, DNS, network security, and the Turnstile bot check on the join form and the sign-in page (it sees your IP address and browser data).",
       "Resend (Plus Five Five, Inc.) — delivery of transactional e-mails.",
       "Google LLC — web fonts loaded from Google servers (your IP address is visible to Google).",
     ]} />
@@ -115,12 +119,12 @@ export function PrivacyContent() {
     <P>Some providers are based in the USA. Transfers rely on the EU–US Data Privacy Framework where the provider is certified, otherwise on the European Commission’s Standard Contractual Clauses. You can ask us for a copy of the safeguards.</P>
     <H>6. How long we keep data</H>
     <L items={[
-      "Account and game profile: until you delete your account (see section 8).",
+      "Account and game profile: until you delete your account or the contract ends (see section 8). Accounts not used for 6 months may be deleted; we e-mail you at least 30 days before, and signing in keeps the account.",
       "Authentication and server logs: as kept by our providers, up to 90 days.",
       "Backups: overwritten in the provider’s regular cycle; deleted data may remain in a backup for a limited time and is not restored into the live game.",
       "Keyed e-mail hash after deletion: 12 months. Consent log: for as long as claims are possible (pseudonymised after deletion).",
       "Ko-fi support and accounting records: as long as tax law requires (in Poland usually 5 years from the end of the year).",
-      "Beta access list entries: until your account is deleted or the beta ends, whichever is first. Requests from the website that are rejected or never answered: deleted after 180 days; the IP hash of any request: deleted after 30 days.",
+      "Access list entries: until your account is deleted or we stop approving accounts by hand, whichever is first. Requests from the website that are rejected or never answered: deleted after 180 days; the IP hash of any request: deleted after 30 days.",
     ]} />
     <H>7. Your rights</H>
     <P>You have the right to access your data and receive a copy, to rectify it, to erasure, to restrict processing, to data portability, and to object to processing based on legitimate interests (art. 6(1)(f)). Where processing is based on consent you can withdraw it at any time.</P>
@@ -131,9 +135,9 @@ export function PrivacyContent() {
     ]} />
     <H>8. What happens when you delete your account</H>
     <L items={[
-      "You request deletion in your profile. It is carried out after a 7-day grace period, during which you can cancel. An administrator may complete it earlier on request.",
-      "Your sign-in identity is deleted; your e-mail, callsign, SimBrief username, messages, beta-list entry and roles are removed; your ACARS key stops working; pending Discord posts about you are dropped.",
-      "Your airline is renamed to an anonymous label (“Closed airline” + code) and closed. Its settled flights and financial ledger stay, without your identity, because other players’ results, rankings and transactions depend on them. This remaining data no longer identifies you.",
+      "You request deletion in your profile. It is carried out after a 7-day grace period, during which you can cancel. An administrator may complete it earlier on request. The same steps apply, without the grace period, when we delete an account after 6 months without use or for a breach of the Terms.",
+      "Your sign-in identity is deleted; your e-mail, callsign, SimBrief username, messages, access-list entry and roles are removed; your ACARS key stops working; pending Discord posts about you are dropped.",
+      "Your airline is renamed to an anonymous label (“Closed airline” + code) and closed, and its airline code becomes available to other players. Its settled flights and financial ledger stay, without your identity, because other players’ results, rankings and transactions depend on them. This remaining data no longer identifies you.",
       "Posts already published on Discord stay there; ask us and we will delete those we can.",
       "A keyed hash of your e-mail is kept for 12 months to detect repeated sign-ups used for abuse. Smooth Coins and items are not refunded or transferred.",
     ]} />
@@ -164,7 +168,7 @@ export function CookiesContent() {
     <H>Third parties</H>
     <L items={[
       "Web fonts are loaded from Google’s servers, which see your IP address.",
-      "The beta request page and the sign-in page load the Cloudflare Turnstile bot check from Cloudflare’s servers, which may set a technical cookie or token to tell people from bots.",
+      "The join page and the sign-in page load the Cloudflare Turnstile bot check from Cloudflare’s servers, which may set a technical cookie or token to tell people from bots.",
       "The films on the landing page and in the Pilot's Guide are played by YouTube (Google) in its privacy-enhanced mode. Nothing is loaded from YouTube until you press Play; after that YouTube may store data in your browser under its own policy.",
       "Links to Ko-fi, Discord, YouTube and SimBrief take you to sites with their own cookie policies.",
     ]} />

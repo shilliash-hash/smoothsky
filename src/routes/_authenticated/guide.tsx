@@ -1,3 +1,4 @@
+import { LEGAL_OPERATOR } from "@/lib/legal";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import type { ComponentType, ReactNode } from "react";
 import { BookOpen, Building2, Compass, Heart, Package, PlaneTakeoff, Radio, UserRound, Wrench } from "lucide-react";
@@ -44,7 +45,7 @@ const MANUAL: ChapterDef[] = [
     blocks: [
       { heading: "Before-start checklist", steps: [
         { title: "Generate your ACARS key", body: <>Open <L to="/profile">/profile</L> and find the <K>ACARS Connection</K> card. Reveal and copy your personal key. Treat it like a password: if it ever leaks, press <K>Regenerate key</K> and the old one stops working at once.</> },
-        { title: "Connect SmoothSky ACARS", body: <>Install the lightweight SmoothSky ACARS desktop client, paste the key and start it next to <K>MSFS 2020 / 2024</K> or <K>X-Plane</K>. The status dot next to your company code in the top bar lights up when the client is talking to SmoothSky.</> },
+        { title: "Connect SmoothSky ACARS", body: <>Download the lightweight SmoothSky ACARS desktop client from our <a className="text-primary hover:underline" href={LEGAL_OPERATOR.discord} target="_blank" rel="noopener noreferrer">Discord</a> (Windows and macOS). It is not digitally signed yet, so Windows or macOS may show a warning the first time you open it. Install it, paste the key and start it next to <K>MSFS 2020 / 2024</K> or <K>X-Plane</K>. The status dot next to your company code in the top bar lights up when the client is talking to SmoothSky.</> },
         { title: "Lease your first aircraft", body: <>Go to <L to="/market">/market</L>. Leasing is the low-cost way in: you pay a refundable deposit and a weekly rent instead of the full price. Pick a type your licence tier allows and that suits the airports around your home base.</> },
         { title: "Plan, load and refuel in Dispatch", body: <>In <L to="/dispatch">/dispatch</L> choose a destination from the Route Board (or type an ICAO), pick the flight mode, set passengers and cargo, and plan your fuel. You can import a SimBrief OFP to prefill the route and weights. Fuel is taken from the departure airport's real stock, so check it is there before you commit. New here? Switch on <K>Guide</K> at the top of the page: it shows every step in place.</> },
         { title: "Fly it", body: <>Load the same aircraft at the departure airport in your sim. ACARS streams your position to the Live Radar; the first report takes your flight airborne. If the sim crashes, restart the client: it resumes the active flight within the reconnect window.</> },
@@ -241,7 +242,7 @@ const MANUAL: ChapterDef[] = [
         <>A Business & Community group adds <K>Freighter Kings</K>, <K>Contract Hunter</K> and <K>Apes Strong Together</K> for relay partners.</>,
         <>Every league has a <K>season</K> ranking that resets each season, next to the all-time ranking. The top three of each league keep a permanent <K>trophy</K> on their public dossier; the page shows the days left and your current rank. Trophies are cosmetic only: they never pay out money.</>,
         <>To keep seasons fair, only a few flights per route and day count, Smooth Landing needs a minimum number of landings, a medal needs a minimum number of flights in that league, and results that come from an exploit can be removed before the trophies are handed out.</>,
-        <>Before Live the <K>Beta Season</K> runs without an end date. When it closes, its leaders keep a Beta Season trophy and active beta pilots get a <K>Beta Pilot</K> badge for good.</>,
+        <>The <K>Beta Season</K> ran before SmoothSky opened to everyone. Its leaders keep a Beta Season trophy and active beta pilots a <K>Beta Pilot</K> badge for good.</>,
         <>A top-3 place in any league also shows as a badge on your public company dossier; click an airline on the leaderboard to see its badges and Butter Boss tiers.</>,
         <>Landing records, new airlines, new bases, hiring airlines, crises and a twice-daily ops digest are posted automatically to the SmoothSky Discord. Only your callsign, airline, aircraft and route are shown, never money; you can hide your callsign on your <L to="/profile">Pilot profile</L>. In a flight's Debrief you can also create a public flight card (a link and an image for Discord or Reddit) from a flight you flew yourself: you choose whether it shows your callsign and the flight details, it never shows money, and you can withdraw it at any time.</>,
       ] },

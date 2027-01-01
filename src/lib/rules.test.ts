@@ -4,11 +4,12 @@ import { STARTING_CAPITAL, MAX_LEASES, canAffordLease, isValidCompanyCode, lease
 describe("economy rules", () => {
   it("starting capital is 50 000 Cr", () => expect(STARTING_CAPITAL).toBe(50000));
   it("max 3 leases", () => expect(MAX_LEASES).toBe(3));
-  it("company code must be exactly 3 letters", () => {
+  it("company code must be 3 or 4 letters", () => {
     expect(isValidCompanyCode("sso")).toBe(true);
     expect(isValidCompanyCode("SS")).toBe(false);
     expect(isValidCompanyCode("SS1")).toBe(false);
-    expect(isValidCompanyCode("SSOX")).toBe(false);
+    expect(isValidCompanyCode("SSOX")).toBe(true);
+    expect(isValidCompanyCode("SSOXY")).toBe(false);
   });
   it("lease needs deposit + first weekly payment", () => {
     const kingAir = { security_deposit: 35000, weekly_rate: 9500 };

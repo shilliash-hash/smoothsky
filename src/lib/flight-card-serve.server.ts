@@ -1,8 +1,9 @@
 // CR-87 — Cloudflare Worker side of the Shareable Flight Card.
-//   GET /f/<slug>        small static HTML page (Open Graph + Twitter tags, the card, a "join the beta" button) — noindex
+//   GET /f/<slug>        small static HTML page (Open Graph + Twitter tags, the card, a join button) — noindex
 //   GET /og/<slug>.png   the 1200x630 card: edge Cache API → R2 (flight-cards/v1/<slug>-<version>.png) → render once from the frozen snapshot
 // Data: ONE anonymous RPC (get_flight_share, docs/sql/0183) per cache miss; the snapshot has no ids and no SC amounts. Never a client-supplied image.
 // R2 reuses the existing AIRPORT_DIAGRAMS bucket under its own prefix (no new binding); without R2 the image is just re-rendered on edge-cache misses.
+import { JOIN_LABEL } from "./beta-request";
 import { esc, buildFlightCardSvg } from "./flight-card-svg";
 import { FLIGHT_CARD_ORIGIN, flightCardDescription, flightCardImageUrl, flightCardImagePath, flightCardPageUrl, flightCardTitle, isFlightShareSlug, parseFlightShare, type FlightShare, type FlightShareResult } from "./flight-card";
 
@@ -56,8 +57,8 @@ export function renderFlightCardPage(share: FlightShare, slug: string): string {
     `<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${esc(title)}"><meta name="twitter:description" content="${esc(desc)}"><meta name="twitter:image" content="${esc(img)}">`,
   ].join("");
   const body = `<img src="${esc(flightCardImagePath(slug, share.v))}" width="1200" height="630" alt="${esc(alt)}">
-<div class="cta"><div><h1>Fly this route in SmoothSky</h1><p>A persistent aviation world for MSFS and X-Plane: real airports, a living economy, your own airline. SmoothSky is in closed beta; join the Discord to get in.</p></div>
-<div class="btns"><a class="b p" href="${esc(DISCORD_URL)}" rel="noopener">Join the beta on Discord</a><a class="b" href="${esc(FLIGHT_CARD_ORIGIN)}/">About SmoothSky</a></div></div>`;
+<div class="cta"><div><h1>Fly this route in SmoothSky</h1><p>A persistent aviation world for MSFS and X-Plane: real airports, a living economy, your own airline. Free to play.</p></div>
+<div class="btns"><a class="b p" href="${esc(FLIGHT_CARD_ORIGIN)}/">${esc(JOIN_LABEL)}</a><a class="b" href="${esc(DISCORD_URL)}" rel="noopener">Discord</a></div></div>`;
   return shell(`${title} · SmoothSky`, head, body);
 }
 const messagePage = (text: string) => shell("SmoothSky flight card", "", `<div class="cta"><div><h1>${esc(text)}</h1><p>SmoothSky is a persistent aviation world for MSFS and X-Plane.</p></div><div class="btns"><a class="b p" href="${esc(FLIGHT_CARD_ORIGIN)}/">About SmoothSky</a></div></div>`);

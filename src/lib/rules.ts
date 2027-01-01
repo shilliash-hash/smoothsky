@@ -6,7 +6,7 @@ export function normalizeCompanyCode(input: string) {
 }
 
 export function isValidCompanyCode(input: string) {
-  return /^[A-Z]{3}$/.test(normalizeCompanyCode(input));
+  return /^[A-Z]{3,4}$/.test(normalizeCompanyCode(input));
 }
 
 export function leaseUpfrontCost(t: { security_deposit: number; weekly_rate: number }) {

@@ -38,7 +38,7 @@ export const restartFreelancer = createServerFn({ method: "POST" })
 /** `early` = the player accepted the smaller terms on screen; without it the server rejects an unfinished goal. */
 export const convertToAirline = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ name: z.string().trim().min(3).max(60), code: z.string().trim().length(3), home: z.string().trim().min(2).max(8), early: z.boolean() }))
+  .inputValidator(z.object({ name: z.string().trim().min(3).max(60), code: z.string().trim().min(3).max(4), home: z.string().trim().min(2).max(8), early: z.boolean() }))
   .handler(async ({ data, context }): Promise<ConversionResult> => {
     const { data: result, error } = await call(context.supabase, "convert_to_airline", { p_name: data.name, p_icao: data.code.toUpperCase(), p_home: data.home.toUpperCase(), p_early: data.early });
     if (error) throw new Error(error.message);

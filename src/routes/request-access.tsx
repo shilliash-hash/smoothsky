@@ -8,18 +8,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { Logo } from "@/components/game/Logo";
 import { LegalFooter } from "@/components/legal/LegalFooter";
 import { TurnstileWidget } from "@/components/game/TurnstileWidget";
-import { BETA_HEARD, BETA_SIMS, BETA_TURNSTILE_ACTION, type BetaRequestStatus } from "@/lib/beta-request";
+import { BETA_HEARD, BETA_SIMS, BETA_TURNSTILE_ACTION, JOIN_LABEL, type BetaRequestStatus } from "@/lib/beta-request";
 import { usePublicSiteSettings } from "@/lib/site-settings";
 import { LEGAL_OPERATOR } from "@/lib/legal";
 
-// CR-90 (docs/sql/0185): public request for beta access. The account is created only after the admin approves the address (hook from CR-67).
+// CR-90 (docs/sql/0185), CR-140: public join form. The account is created only after the admin approves the address (hook from CR-67).
 export const Route = createFileRoute("/request-access")({
   ssr: false,
   validateSearch: (s: Record<string, unknown>): { ref?: string } => { const r = s["ref"]; return typeof r === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(r) ? { ref: r } : {}; },
   head: () => ({
     meta: [
-      { title: "Request beta access — SmoothSky" },
-      { name: "description", content: "Ask for access to the SmoothSky closed beta." },
+      { title: `${JOIN_LABEL}: free career mode for MSFS and X-Plane` },
+      { name: "description", content: "Join SmoothSky: leave your e-mail and Discord name. We open accounts in small groups and send you an invitation." },
       { name: "robots", content: "noindex, follow" },
     ],
   }),
@@ -59,7 +59,7 @@ function RequestAccess() {
     finally { setBusy(false); }
   }
 
-  const closedNote = <p className="text-sm text-muted-foreground">Access requests are not open right now. Join our <a className="text-primary hover:underline" href={LEGAL_OPERATOR.discord} target="_blank" rel="noopener noreferrer">Discord</a> to hear when they open.</p>;
+  const closedNote = <p className="text-sm text-muted-foreground">New accounts are not open right now. Join our <a className="text-primary hover:underline" href={LEGAL_OPERATOR.discord} target="_blank" rel="noopener noreferrer">Discord</a> to hear when they open.</p>;
   return (
     <div className="grid min-h-screen place-items-center px-4 py-10">
       <div className="w-full max-w-md">
@@ -67,21 +67,21 @@ function RequestAccess() {
         <div className="instrument p-6">
           {result === "ok" ? (
             <div className="space-y-3 text-center">
-              <p className="readout text-xs uppercase text-amber">Request received</p>
+              <p className="readout text-xs uppercase text-amber">You are in the queue</p>
               <h2 className="text-xl font-semibold">Thank you</h2>
-              <p className="text-sm text-muted-foreground">If your address qualifies, we will e-mail you an invitation to <span className="text-foreground">{email}</span>. Then create your account with exactly that address. We review requests in the order they arrive, so it can take a few days.</p>
-              <p className="text-sm text-muted-foreground">One request is enough: sending it again does not move you up the list.</p>
-              <p className="text-sm text-muted-foreground">Have you said hello on our <a className="text-primary hover:underline" href={LEGAL_OPERATOR.discord} target="_blank" rel="noopener noreferrer">Discord</a> yet? Do it now: without it we will not approve your request.</p>
+              <p className="text-sm text-muted-foreground">We open accounts in small groups every day. When it is your turn, we e-mail an invitation to <span className="text-foreground">{email}</span>. Then create your account with exactly that address. If many pilots join at once, it can take a few days.</p>
+              <p className="text-sm text-muted-foreground">Signing up once is enough: sending the form again does not move you up the queue.</p>
+              <p className="text-sm text-muted-foreground">Have you said hello on our <a className="text-primary hover:underline" href={LEGAL_OPERATOR.discord} target="_blank" rel="noopener noreferrer">Discord</a> yet? Do it while you wait: we open accounts only for pilots who are there. You also download SmoothSky ACARS there.</p>
             </div>
           ) : result === "closed" ? (
-            <div className="space-y-3 text-center"><h2 className="text-xl font-semibold">The list is full for now</h2><p className="text-sm text-muted-foreground">Please try again in a few days, or join our Discord.</p></div>
+            <div className="space-y-3 text-center"><h2 className="text-xl font-semibold">The queue is full for now</h2><p className="text-sm text-muted-foreground">Please try again in a few days, or join our Discord.</p></div>
           ) : !loaded ? <p className="text-sm text-muted-foreground">Loading…</p> : !betaRequests || result === "off" ? closedNote : (
             <form onSubmit={submit} className="space-y-4">
-              <div><h2 className="text-xl font-semibold">Request beta access</h2><p className="mt-1 text-sm text-muted-foreground">SmoothSky is in closed beta. Tell us where to send the invitation; we approve requests by hand.</p></div>
-              {/* CR-111: Discord is a condition of the beta, said before the request is sent */}
+              <div><h2 className="text-xl font-semibold">{JOIN_LABEL}</h2><p className="mt-1 text-sm text-muted-foreground">SmoothSky is free. We open accounts by hand, in small groups, so that everyone gets help with the first flight. Tell us where to send your invitation.</p></div>
+              {/* CR-111: Discord is a condition of joining, said before the form is sent */}
               <div className="space-y-2 rounded-md border border-amber/50 p-3 text-sm">
                 <p className="font-semibold text-amber">Before you send this: join Discord and say hello</p>
-                <p className="text-muted-foreground">We only approve people who have joined our Discord server and introduced themselves there. A beta needs testers who talk to us: tell us in a sentence or two what you fly. Discord is also where you get SmoothSky ACARS, the desktop app that tracks your flights, as well as help and news. We write in English there; simple English is fine.</p>
+                <p className="text-muted-foreground">We open accounts only for people who have joined our Discord server and introduced themselves there. SmoothSky is one shared world, so we like to know who flies in it: tell us in a sentence or two what you fly. Discord is also where you get SmoothSky ACARS, the desktop app that tracks your flights, as well as help and news. We write in English there; simple English is fine.</p>
                 <Button asChild size="sm" variant="outline"><a href={LEGAL_OPERATOR.discord} target="_blank" rel="noopener noreferrer">Join our Discord</a></Button>
               </div>
               <div className="space-y-1"><Label htmlFor="ra-email">E-mail</Label><Input id="ra-email" type="email" required maxLength={254} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
@@ -95,20 +95,20 @@ function RequestAccess() {
               <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden"><label>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label></div>
               <label className="flex items-start gap-2 text-xs text-muted-foreground">
                 <Checkbox checked={onDiscord} onCheckedChange={(v) => setOnDiscord(v === true)} className="mt-0.5" aria-label="I have joined the SmoothSky Discord server and said hello" />
-                <span>I have joined the SmoothSky Discord server and said hello there. I understand that my request will not be approved without it.</span>
+                <span>I have joined the SmoothSky Discord server and said hello there. I understand that my account will not be opened without it.</span>
               </label>
               <label className="flex items-start gap-2 text-xs text-muted-foreground">
                 <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} className="mt-0.5" aria-label="I have read the Privacy Policy" />
-                <span>I have read the <Link to="/privacy" target="_blank" className="text-primary hover:underline">Privacy Policy</Link>: my e-mail, Discord name, answers and a hashed IP address are used only to handle this request.</span>
+                <span>I have read the <Link to="/privacy" target="_blank" className="text-primary hover:underline">Privacy Policy</Link>: my e-mail, Discord name, answers and a hashed IP address are used only to handle my sign-up.</span>
               </label>
               {SITE_KEY ? <TurnstileWidget siteKey={SITE_KEY} action={BETA_TURNSTILE_ACTION} onToken={setToken} onError={() => setTsError(true)} resetKey={resetKey} /> : <p role="alert" className="text-sm text-destructive">The security check is not configured.</p>}
               {tsError && <p role="alert" className="text-sm text-destructive">The security check could not load. Disable blockers for this page and reload.</p>}
               {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
-              <Button type="submit" className="w-full" disabled={busy || !agreed || !onDiscord || !token || !email || discord.trim().length < 2}>{busy ? "Sending…" : "Request access"}</Button>
+              <Button type="submit" className="w-full" disabled={busy || !agreed || !onDiscord || !token || !email || discord.trim().length < 2}>{busy ? "Sending…" : JOIN_LABEL}</Button>
             </form>
           )}
         </div>
-        <p className="mt-6 text-center text-xs text-muted-foreground"><Link to="/" className="hover:text-primary">← Back</Link> · <Link to="/auth" className="hover:text-primary">Already approved? Create account</Link></p>
+        <p className="mt-6 text-center text-xs text-muted-foreground"><Link to="/" className="hover:text-primary">← Back</Link> · <Link to="/auth" search={{ create: true }} className="hover:text-primary">Got your invitation? Create account</Link></p>
         <LegalFooter className="mt-6" />
       </div>
     </div>

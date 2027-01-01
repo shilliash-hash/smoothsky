@@ -133,11 +133,11 @@ function Onboarding() {
             <Input id="name" maxLength={60} placeholder="e.g. SmoothSky Regional" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="code">Company ICAO code (3 letters)</Label>
+            <Label htmlFor="code">Company ICAO code (3 or 4 letters)</Label>
             <div className="flex items-center gap-3">
-              <Input id="code" maxLength={3} className="readout w-28 text-lg uppercase" placeholder="SSO" value={code} onChange={(e) => setCode(e.target.value.replace(/[^a-zA-Z]/g, "").toUpperCase())} />
+              <Input id="code" maxLength={4} className="readout w-28 text-lg uppercase" placeholder="SSO" value={code} onChange={(e) => setCode(e.target.value.replace(/[^a-zA-Z]/g, "").toUpperCase())} />
               {isValidCompanyCode(code) && available === true && <span className="flex items-center gap-1 text-sm text-success"><Check className="h-4 w-4" /> Available</span>}
-              {available === false && <span className="flex items-center gap-1 text-sm text-destructive"><X className="h-4 w-4" /> Taken</span>}
+              {available === false && <span className="flex items-center gap-1 text-sm text-destructive"><X className="h-4 w-4" /> Not available</span>}
             </div>
           </div>
           </>}

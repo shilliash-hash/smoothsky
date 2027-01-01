@@ -90,7 +90,7 @@ function CloseDialog({ onClose }: { onClose: () => void }) {
     {q?.quote && <>
       <Amounts q={q} r={q.quote} />
       <div className="space-y-2"><Label htmlFor="exit-code">Type <span className="readout text-primary">{q.icao}</span> to confirm</Label>
-        <Input id="exit-code" maxLength={3} className="readout w-28 uppercase" value={confirm} onChange={e => setConfirm(e.target.value.toUpperCase())} /></div>
+        <Input id="exit-code" maxLength={4} className="readout w-28 uppercase" value={confirm} onChange={e => setConfirm(e.target.value.toUpperCase())} /></div>
     </>}
     <div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
       {q?.quote && <Button variant="destructive" disabled={busy || confirm !== q.icao} onClick={() => void submit()}>{busy ? "Closing…" : "Close the airline"}</Button>}</div>

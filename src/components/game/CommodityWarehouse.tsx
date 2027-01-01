@@ -146,7 +146,7 @@ function FactoryDeal({ hub, board }: { hub: WarehouseHub; board: WarehouseBoard 
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_10rem_auto] sm:items-end">
         <label className="text-xs text-muted-foreground">Category
-          <Select value={category} onValueChange={v => setCat(v as FreightCategory)}><SelectTrigger aria-label="Category" className="mt-1"><SelectValue /></SelectTrigger>
+          <Select value={category ?? ""} onValueChange={v => setCat(v as FreightCategory)}><SelectTrigger aria-label="Category" className="mt-1"><SelectValue /></SelectTrigger>
             <SelectContent>{storable.map(c => <SelectItem key={c} value={c}>{categoryLabel(c)} · keeps {shelfLabel(board.categories?.[c]?.shelf_h ?? 0)}</SelectItem>)}</SelectContent></Select></label>
         <label className="text-xs text-muted-foreground">Order (kg)<Input className="readout mt-1" inputMode="numeric" value={kg} placeholder={String(room)} onChange={e => setKg(e.target.value.replace(/\D/g, ""))} /></label>
         <Button disabled={busy || !valid} onClick={submit}><Package className="h-4 w-4" />Place order{n > 0 ? ` · ${formatCr(fee)}` : ""}</Button>
@@ -282,7 +282,7 @@ function ShipDialog({ hub, dest, route, onClose }: { hub: WarehouseHub; dest: Wa
       : wanted.length === 0 ? <p className="text-sm text-muted-foreground">Nothing in stock that {dest?.icao} imports.</p>
       : <div className="space-y-3">
         <label className="block text-xs text-muted-foreground">Aircraft
-          <Select value={ac?.id} onValueChange={v => { setAcId(v); reset(); }}><SelectTrigger aria-label="Aircraft" className="mt-1"><SelectValue /></SelectTrigger>
+          <Select value={ac?.id ?? ""} onValueChange={v => { setAcId(v); reset(); }}><SelectTrigger aria-label="Aircraft" className="mt-1"><SelectValue /></SelectTrigger>
             <SelectContent>{aircraft.map(a => <SelectItem key={a.id} value={a.id}>{a.registration} · {a.model} · {kgFmt(a.cargo_kg)} kg{a.is_freighter ? " · freighter" : ""}</SelectItem>)}</SelectContent></Select></label>
         <fieldset className="rounded border border-border">
           <legend className="ml-3 px-1 text-xs text-muted-foreground">Goods from your warehouse</legend>

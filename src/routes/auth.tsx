@@ -7,11 +7,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Logo } from "@/components/game/Logo";
-// Google sign-in is hidden during the closed beta: the /~oauth broker is not served by the Worker (404) and OAuth accounts would bypass the admin approval gate.
+// Google sign-in is hidden while accounts are approved by hand: the /~oauth broker is not served by the Worker (404) and OAuth accounts would bypass the admin approval gate.
 import { accountHome } from "@/lib/account-home";
 import { Checkbox } from "@/components/ui/checkbox";
 import { LegalFooter } from "@/components/legal/LegalFooter";
 import { LEGAL_OPERATOR, signupLegalMetadata } from "@/lib/legal";
+import { JOIN_LABEL } from "@/lib/beta-request";
 import { usePublicSiteSettings } from "@/lib/site-settings";
 import { TurnstileWidget } from "@/components/game/TurnstileWidget";
 import { AUTH_TURNSTILE_ACTION, authErrorMessage, captchaReady } from "@/lib/auth-captcha";
@@ -21,7 +22,14 @@ const SITE_KEY = (import.meta.env["VITE_TURNSTILE_SITE_KEY"] as string | undefin
 export const Route = createFileRoute("/auth")({
   ssr: false,
   // CR-90: the invitation e-mail links to /auth?email=<approved address>
-  validateSearch: (s: Record<string, unknown>): { email?: string } => { const e = s["email"]; return typeof e === "string" && e.length <= 254 && /^[^@\s]+@[^@\s]+$/.test(e) ? { email: e } : {}; },
+  // CR-140: /auth?create=true opens "Create account" for a player who has an invitation but not the link
+  validateSearch: (s: Record<string, unknown>): { email?: string; create?: true } => {
+    const e = s["email"], c = s["create"];
+    return {
+      ...(typeof e === "string" && e.length <= 254 && /^[^@\s]+@[^@\s]+$/.test(e) ? { email: e } : {}),
+      ...(c === true || c === "true" || c === 1 ? { create: true as const } : {}),
+    };
+  },
   beforeLoad: async () => {
     const { data } = await supabase.auth.getSession();
     if (data.session) throw redirect({ to: await accountHome(data.session.user.id) });
@@ -42,8 +50,12 @@ export const Route = createFileRoute("/auth")({
 
 function AuthPage() {
   const navigate = useNavigate();
-  const { email: invitedEmail } = Route.useSearch();
-  const { betaRequests } = usePublicSiteSettings();
+  const { email: invitedEmail, create } = Route.useSearch();
+  const { betaRequests, loaded } = usePublicSiteSettings();
+  // CR-140: new players start with the join form, so "Create account" shows only with an invitation (or when the join form is off).
+  const [invited, setInvited] = useState(!!invitedEmail || create === true);
+  const [tab, setTab] = useState<"signin" | "signup">(invited ? "signup" : "signin");
+  const showCreate = invited || (loaded && !betaRequests);
   const [email, setEmail] = useState(invitedEmail ?? "");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -108,11 +120,11 @@ function AuthPage() {
               <p className="text-sm text-muted-foreground">We sent a confirmation link to <span className="text-foreground">{email}</span>. Follow the link to confirm your account and sign in.</p>
             </div>
           ) : (
-            <Tabs defaultValue={invitedEmail ? "signup" : "signin"}>
-              <TabsList className="grid w-full grid-cols-2">
+            <Tabs value={tab} onValueChange={(v) => setTab(v === "signup" ? "signup" : "signin")}>
+              {showCreate ? <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="signin">Sign in</TabsTrigger>
                 <TabsTrigger value="signup">Create account</TabsTrigger>
-              </TabsList>
+              </TabsList> : <h2 className="text-xl font-semibold">Sign in</h2>}
               {(["signin", "signup"] as const).map((mode) => (
                 <TabsContent key={mode} value={mode}>
                   <form onSubmit={mode === "signin" ? signIn : signUp} className="mt-4 space-y-4">
@@ -137,13 +149,19 @@ function AuthPage() {
                       <Button type="button" variant="link" disabled={busy || !ready} onClick={forgot} className="w-full text-xs text-muted-foreground hover:text-primary">Forgot your password?</Button>
                     )}
                     {mode === "signup" && betaRequests && (
-                      <p className="text-center text-xs text-muted-foreground">SmoothSky is in closed beta. <Link to="/request-access" className="text-primary hover:underline">Request access</Link> first, then sign up with the approved address.</p>
+                      <p className="text-center text-xs text-muted-foreground">New here? <Link to="/request-access" className="text-primary hover:underline">{JOIN_LABEL}</Link> first. We open accounts in small groups; when your invitation arrives, create your account here with the same e-mail address.</p>
                     )}
                   </form>
                 </TabsContent>
               ))}
               {SITE_KEY && <div className="mt-4 flex justify-center"><TurnstileWidget siteKey={SITE_KEY} action={AUTH_TURNSTILE_ACTION} onToken={onToken} onError={() => setCaptchaFailed(true)} resetKey={resetKey} /></div>}
               {captchaFailed && <p role="alert" className="mt-2 text-xs text-destructive">The security check could not load. If signing in fails, disable blockers for this page and reload.</p>}
+              {!showCreate && betaRequests && (
+                <div className="mt-5 space-y-2 border-t border-border pt-4 text-center text-sm text-muted-foreground">
+                  <p>New here? <Link to="/request-access" className="text-primary hover:underline">{JOIN_LABEL}</Link></p>
+                  <p>Got your invitation? <button type="button" className="text-primary hover:underline" onClick={() => { setInvited(true); setTab("signup"); }}>Create account</button></p>
+                </div>
+              )}
             </Tabs>
           )}
         </div>
