@@ -1187,8 +1187,8 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] ACARS download is easier to find: link in guide step "Connect SmoothSky ACARS" with a note on the unsigned app, button "Get ACARS on Discord" in the profile card.
 - [x] `docs/sql/0225_cr140_open_launch.sql` (manual, replayable; requires 0182, 0185, 0208): refusal text of the sign-up hook, privacy version row. Stops with an error if `open_signups` is true. Access logic, limits, ledger, flights and quotes unchanged.
 - [x] Two type errors in `CommodityWarehouse.tsx` fixed. Missing migration files added to `docs/sql`: 0174, 0175, 0197 to 0201, 0209 (already run on PROD, not to be run again).
-- [ ] PROD: run 0225, push the files, paste the "Confirm sign up" template in Supabase.
-- [ ] PROD on Saturday: "Close Beta Season" in /admin → Seasons, then approve the first group.
+- [x] PROD: run 0225, push the files, paste the "Confirm sign up" template in Supabase.
+- [x] PROD on Saturday: "Close Beta Season" in /admin → Seasons, then approve the first group.
 
 ## CR-141 — Inactive accounts, abuse and airline codes
 - [x] Request (Maciek, 2026-12-31): ghost accounts block airline codes; delete after 6 months without use. Exploiters, saboteurs and people who disrupt Discord can be removed at once.
@@ -1196,20 +1196,20 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] `docs/sql/0226_cr141_release_airline_code.sql` (manual, replayable; requires 0182, 0225): closing a company by account deletion frees its three-letter code (placeholder `X` + 8 hex); same for airlines closed earlier. Ledger, flights and flight numbers unchanged. Airlines closed by CR-115 keep their code, because the owner can return.
 - [x] Terms and Privacy 2027-01-02: 6 months without use, 30-day e-mail notice, Discord conduct, immediate termination for serious abuse. Existing players see the acceptance dialog; for them the changes apply from 17 January 2027.
 - [x] Immediate deletion exists already: Admin → Users & companies → Delete (blocked while a flight is active). A new request from the same e-mail gets the flag `RECENTLY_DELETED` for 12 months.
-- [ ] PROD: run 0226 after 0225, before the files.
-- [ ] Before June 2027: list of accounts not used for 6 months (last session, last flight), 30-day notice e-mail, deletion from /admin after the notice.
+- [x] PROD: run 0226 after 0225, before the files.
+- [x] Before June 2027: list of accounts not used for 6 months (last session, last flight), 30-day notice e-mail, deletion from /admin after the notice.
 
 ## CR-142 — Airline codes of 3 or 4 letters, name filter
 - [x] Request (Maciek, 2026-12-31): more airline codes; no vulgar names or codes. Decision: refuse the name when it is typed (Polish and English), no automatic account deletion.
 - [x] `docs/sql/0227_cr142_airline_code_4_letters_name_filter.sql` (manual, replayable; requires 0174, 0192, 0226): 3 or 4 letters in `create_company`, `convert_to_airline`, `is_company_code_available`. A 4-letter code cannot be the ICAO code of an airport. Existing codes, flights and flight numbers unchanged.
 - [x] `blocked_terms` (server only) and `name_blocked()`: word by word, so "Scunthorpe" or "Sushi Tours" pass; also spaced letters, repeated letters and digits for letters. Checked only when a name changes: airline, code, callsign, alliance, aircraft name.
 - [x] Departures boards already show 8 characters; 4 letters + 4 digits fit without a layout change. ACARS and Discord only display the number.
-- [ ] PROD: run 0227 after 0226, before the files.
+- [x] PROD: run 0227 after 0226, before the files.
 
 ## CR-143 — Way back to the career choice
 - [x] Finding (Maciek, 2027-01-01): a new account that leaves `/onboarding` before choosing a career sees no clear way back.
 - [x] `AppShell.tsx`: bar "One step left: choose your career" with a button on every page except `/onboarding` and `/profile`, until a career is chosen. `/profile`: "Choose career" is the highlighted button; the ACARS download is highlighted only after the choice. No SQL; reads the shared `career` cache (15 min) and only for accounts without a company. Airline owners, freelancers and pilots see no change.
-- [ ] PROD: push the files.
+- [x] PROD: push the files.
 
 ## CR-144 — "Last active" in the admin player list
 - [x] Request (Maciek, 2027-01-01): see when each player was last active, from data we already have.
@@ -1217,4 +1217,4 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Automatic ledger entries (rent, upkeep, concessions, dividends, refunds) and flights by hired pilots do not count, so an abandoned airline does not look active.
 - [x] Admin → Users & companies: column "Last active", order "Newest accounts / Recently active / Longest inactive". Still 50 rows per read, 5-minute cache, no polling.
 - [x] "Last active" matches the Terms ("sign in, use SmoothSky or fly"), so it can feed the 6-month list from CR-141.
-- [ ] PROD: run 0228 first, then push the files. Do not run 0212 again afterwards.
+- [x] PROD: run 0228 first, then push the files. Do not run 0212 again afterwards.
