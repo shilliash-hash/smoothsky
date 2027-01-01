@@ -1210,3 +1210,11 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Finding (Maciek, 2027-01-01): a new account that leaves `/onboarding` before choosing a career sees no clear way back.
 - [x] `AppShell.tsx`: bar "One step left: choose your career" with a button on every page except `/onboarding` and `/profile`, until a career is chosen. `/profile`: "Choose career" is the highlighted button; the ACARS download is highlighted only after the choice. No SQL; reads the shared `career` cache (15 min) and only for accounts without a company. Airline owners, freelancers and pilots see no change.
 - [ ] PROD: push the files.
+
+## CR-144 — "Last active" in the admin player list
+- [x] Request (Maciek, 2027-01-01): see when each player was last active, from data we already have.
+- [x] `docs/sql/0228_cr144_admin_last_active.sql` (manual, replayable; requires 0212): `admin_players_page` returns the last game action (own dispatch, ACARS client, paid company decision) and the last activity (that action or the last session refresh, about 1 h accurate). Works for past data. No new table, column, trigger, cron or write.
+- [x] Automatic ledger entries (rent, upkeep, concessions, dividends, refunds) and flights by hired pilots do not count, so an abandoned airline does not look active.
+- [x] Admin → Users & companies: column "Last active", order "Newest accounts / Recently active / Longest inactive". Still 50 rows per read, 5-minute cache, no polling.
+- [x] "Last active" matches the Terms ("sign in, use SmoothSky or fly"), so it can feed the 6-month list from CR-141.
+- [ ] PROD: run 0228 first, then push the files. Do not run 0212 again afterwards.

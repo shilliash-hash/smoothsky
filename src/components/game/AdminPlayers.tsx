@@ -9,17 +9,19 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { deleteAdminAccount, resetAdminCompany, saveAdminData } from "@/lib/admin.functions";
-import { ACCOUNT_TYPES, adminPlayersKey, listAdminPlayers, type AccountType, type AdminPlayer, type AdminPlayersPage, type PlayerView } from "@/lib/admin-players.functions";
+import { ACCOUNT_TYPES, adminPlayersKey, daysAgo, listAdminPlayers, PLAYER_SORTS, type AccountType, type AdminPlayer, type AdminPlayersPage, type PlayerSort, type PlayerView } from "@/lib/admin-players.functions";
 import { displayTerminology } from "@/lib/display-terminology";
 import { companyQuery } from "@/lib/game";
+import { entryTypeLabel } from "@/lib/ledger-format";
 import { formatCr } from "@/lib/rules";
 
 const TYPE_LABEL: Record<AccountType, string> = { AIRLINE: "Airline", FREELANCER: "Freelancer", CONTRACT: "Contract pilot", NONE: "No career yet" };
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US");
+const actionLabel = (code: string) => code === "DISPATCH" ? "Flight dispatched" : code === "ACARS" ? "ACARS connected" : entryTypeLabel(code);
 
 /**
  * CR-117: Admin -> Users & companies. Mounted only while the tab is open. Deleted accounts have their own view; the type
- * filter, search and counts run in SQL (docs/sql/0212). Keyset pages of 50, staleTime 5 min, no polling, no focus refetch.
+ * filter, search, order and counts run in SQL (docs/sql/0212, 0228). Keyset pages of 50, staleTime 5 min, no polling, no focus refetch.
  */
 export function AdminPlayers({ viewerUserId, startingCapital }: { viewerUserId: string; startingCapital: number }) {
   const qc = useQueryClient();
@@ -29,6 +31,7 @@ export function AdminPlayers({ viewerUserId, startingCapital }: { viewerUserId: 
   const deleteAccount = useServerFn(deleteAdminAccount);
   const [view, setView] = useState<PlayerView>("ACTIVE");
   const [type, setType] = useState<AccountType | null>(null);
+  const [sort, setSort] = useState<PlayerSort>("JOINED");
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
@@ -41,12 +44,12 @@ export function AdminPlayers({ viewerUserId, startingCapital }: { viewerUserId: 
   }, [input]);
 
   const q = useInfiniteQuery({
-    queryKey: [...adminPlayersKey, view, type, search],
+    queryKey: [...adminPlayersKey, view, type, sort, search],
     initialPageParam: null as { at: string; id: string } | null,
-    queryFn: ({ pageParam }) => list({ data: { view, type, search, afterAt: pageParam?.at ?? null, afterId: pageParam?.id ?? null } }),
+    queryFn: ({ pageParam }) => list({ data: { view, type, sort, search, afterAt: pageParam?.at ?? null, afterId: pageParam?.id ?? null } }),
     getNextPageParam: (last: AdminPlayersPage) => {
       const tail = last.rows[last.rows.length - 1];
-      return last.has_more && tail ? { at: tail.joined_at, id: tail.user_id } : undefined;
+      return last.has_more && tail ? { at: tail.sort_at, id: tail.user_id } : undefined;
     },
     placeholderData: keepPreviousData,
     staleTime: 5 * 60_000, refetchOnWindowFocus: false, refetchInterval: false,
@@ -98,7 +101,7 @@ export function AdminPlayers({ viewerUserId, startingCapital }: { viewerUserId: 
           <h2 className="text-xl font-semibold">Registered players</h2>
           <div className="flex gap-1" role="group" aria-label="Account status">
             {([["ACTIVE", "Active"], ["DELETED", "Deleted"]] as const).map(([id, text]) =>
-              <Button key={id} size="sm" variant={view === id ? "default" : "outline"} aria-pressed={view === id} onClick={() => { setView(id); setType(null); }}>
+              <Button key={id} size="sm" variant={view === id ? "default" : "outline"} aria-pressed={view === id} onClick={() => { setView(id); setType(null); if (id === "DELETED") setSort("JOINED"); }}>
                 {text}{counts ? ` · ${counts[id]}` : ""}
               </Button>)}
           </div>
@@ -112,13 +115,18 @@ export function AdminPlayers({ viewerUserId, startingCapital }: { viewerUserId: 
             {t.label}{counts && !q.isPlaceholderData ? ` · ${counts.types[t.id]}` : ""}
           </Button>)}
       </div>
+      {!deletedView && <div className="mt-1 flex flex-wrap items-center gap-1" role="group" aria-label="Order">
+        <span className="px-3 text-sm text-muted-foreground">Order</span>
+        {PLAYER_SORTS.map(s => <Button key={s.id} size="sm" variant={sort === s.id ? "secondary" : "ghost"} aria-pressed={sort === s.id} onClick={() => setSort(s.id)}>{s.label}</Button>)}
+      </div>}
       {deletedView && <p className="mt-3 text-sm text-muted-foreground">Personal data is already removed. Closed airlines, settled flights and ledgers stay as history.</p>}
       {q.isError && <p className="mt-4 text-sm text-destructive">{displayTerminology(q.error.message)}</p>}
       <div className={`mt-5 overflow-x-auto ${q.isPlaceholderData ? "opacity-60" : ""}`}>
-        <table className="w-full min-w-[1000px] text-left text-sm [&_th]:pr-4 [&_td]:pr-4">
+        <table className="w-full min-w-[1120px] text-left text-sm [&_th]:pr-4 [&_td]:pr-4">
           <thead className="text-muted-foreground">
             <tr>
               <th className="py-3">Player</th><th>Type</th><th>Company</th><th>ICAO</th><th>Balance</th><th>Fleet</th><th>Joined</th>
+              {!deletedView && <th title="Later of the last game action and the last visit to the site (about 1 hour accurate)">Last active</th>}
               {deletedView ? <th>Deleted</th> : <th className="px-3">Supporter</th>}
               <th className="pl-3">Actions</th>
             </tr>
@@ -138,6 +146,10 @@ export function AdminPlayers({ viewerUserId, startingCapital }: { viewerUserId: 
                 <td className="readout whitespace-nowrap">{u.company_id ? formatCr(Number(u.balance)) : "—"}</td>
                 <td>{u.fleet_count}</td>
                 <td className="whitespace-nowrap">{day(u.joined_at)}</td>
+                {!deletedView && <td className="whitespace-nowrap">
+                  {u.last_active_at ? <span title={new Date(u.last_active_at).toLocaleString("en-US")}>{daysAgo(u.last_active_at)}</span> : "Never"}
+                  <div className="text-xs text-muted-foreground">{u.last_action_at && u.last_action ? <span title={new Date(u.last_action_at).toLocaleString("en-US")}>{actionLabel(u.last_action)} · {day(u.last_action_at)}</span> : "No game action yet"}</div>
+                </td>}
                 {deletedView
                   ? <td className="whitespace-nowrap">{u.deleted_at ? day(u.deleted_at) : "—"}</td>
                   : <td className="px-3"><div className="flex items-center gap-2"><Switch aria-label={`Supporter ${u.icao_code ?? label(u)}`} checked={u.is_supporter} disabled={locked || !u.company_id} onCheckedChange={v => void setSupporter(u, v)} />{u.is_supporter && <SupporterBadge />}</div></td>}
