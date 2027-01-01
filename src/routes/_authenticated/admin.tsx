@@ -30,6 +30,7 @@ import { fleetOverviewQuery } from "@/lib/fleet";
 import { saveOperatingRules } from "@/lib/fleet.functions";
 import { AdminPlayers } from "@/components/game/AdminPlayers";
 import { AdminActivationFunnel } from "@/components/game/AdminActivationFunnel";
+import { AdminPlayerEarnings } from "@/components/game/AdminPlayerEarnings";
 import { AdminDonations } from "@/components/game/AdminDonations";
 import { adminAttentionQuery, attentionBySection, attentionLabel } from "@/lib/admin-attention";
 import { ADMIN_GROUPS, DEFAULT_SECTION, findSection, groupOfSection, isSectionId, keySection } from "@/lib/admin-sections";
@@ -464,6 +465,10 @@ function Admin() {
         <TabsContent value="users" className="mt-6">
           {/* CR-117: mounted only while this tab is open — keyset pages, staleTime 5 min, no polling (docs/sql/0212). */}
           <AdminPlayers viewerUserId={data.viewerUserId} startingCapital={startingCapital} />
+        </TabsContent>
+        <TabsContent value="earnings" className="mt-6">
+          {/* CR-145: mounted only while this tab is open — one aggregate read per period, staleTime 15 min, no polling (docs/sql/0230). */}
+          <AdminPlayerEarnings />
         </TabsContent>
         <TabsContent value="funnel" className="mt-6">
           {/* CR-118: mounted only while this tab is open — one aggregate read, staleTime 15 min, no polling (docs/sql/0213). */}

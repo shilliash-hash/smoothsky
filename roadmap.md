@@ -1218,3 +1218,11 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Admin → Users & companies: column "Last active", order "Newest accounts / Recently active / Longest inactive". Still 50 rows per read, 5-minute cache, no polling.
 - [x] "Last active" matches the Terms ("sign in, use SmoothSky or fly"), so it can feed the 6-month list from CR-141.
 - [x] PROD: run 0228 first, then push the files. Do not run 0212 again afterwards.
+
+## CR-145 — Player earnings report for the admin
+- [x] Request (Maciek, 2027-01-01): a simple, on-request summary of all players' flights and earnings, to tune the economy without searching the database.
+- [x] `docs/sql/0230_cr145_admin_economy_report.sql` (manual, replayable; requires 0114, 0146, 0192): `admin_economy_report(days)` and `admin_economy_player(user, days, cursor)`, admin only, read only. Works for past data. No new table, column, index, trigger or cron; ledger, flights, quotes and settlements unchanged.
+- [x] Admin → Economy & markets → Player earnings: 7 / 30 / 90 days; players, aircraft, tiers, flight types, ledger by entry type. Click a player for their ledger and flights (50 per page, keyset).
+- [x] Flight profit = frozen `settlement.net`. Result = running entries of the ledger (same split as Finances, plus the later bonuses) and pilot commissions; purchases, deposits, grants and transfers are shown apart. Flights clawed back in PIREP review are left out.
+- [x] One aggregate read when the section is opened, 15-minute cache, no polling. Local PostgreSQL 16 with 20,000 flights and 200,000 ledger entries: 0.5 s for 30 days, 2.5 s for 90 days.
+- [ ] PROD: run 0230 first, then push the files.

@@ -12,6 +12,7 @@ export type AdminGroup = { id: string; label: string; sections: AdminSection[] }
 export const ADMIN_GROUPS: AdminGroup[] = [
   { id: "economy-markets", label: "Economy & markets", sections: [
     { id: "economy", label: "Core economy" },
+    { id: "earnings", label: "Player earnings" },
     { id: "cargo", label: "Cargo & freighters", generic: true, blurb: "Transit stock left at the destination, freighter pools, refill and short-hop rules." },
     { id: "warehouse", label: "Commodity warehouse", generic: true, blurb: "Factory deals during a production boom (CR-101): switch, level, capacity, order limits and fee, locked bonus, shelf life per category. The module's price and upkeep (fob_warehouse_*) are in FBO & HQ." },
     { id: "supply", label: "Demand wave" },
