@@ -1226,3 +1226,10 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Flight profit = frozen `settlement.net`. Result = running entries of the ledger (same split as Finances, plus the later bonuses) and pilot commissions; purchases, deposits, grants and transfers are shown apart. Flights clawed back in PIREP review are left out.
 - [x] One aggregate read when the section is opened, 15-minute cache, no polling. Local PostgreSQL 16 with 20,000 flights and 200,000 ledger entries: 0.5 s for 30 days, 2.5 s for 90 days.
 - [ ] PROD: run 0230 first, then push the files.
+
+## CR-146 — "Recent global" on the departures board
+- [x] Request (Maciek, 2027-01-01): when nobody is flying, show the last flights of all players; two on the board, 20 after Expand, completed flights only, no earnings, no constant refreshing.
+- [x] `docs/sql/0231_cr146_world_recent_flights.sql` (manual, replayable; requires 0146, 0182): `world_recent_flights()` returns the last 20 completed ACARS flights with airline, route, aircraft, distance and landing time. Without web-test flights, flights clawed back in PIREP review and closed airlines. Read only; uses the existing index `flights_radar_completed`. No new table, trigger or cron; ledger, flights and settlements unchanged.
+- [x] Dashboard → Operational flights → Global: switch Live / Recent global. Global opens on Recent global by itself when no flight is active. The full-size board has the same view as a tab. The radar board is unchanged.
+- [x] One read when the view is first shown, 10-minute cache in the browser, no polling. Expand or a later visit asks again only when the list is older than 10 minutes. No server-side snapshot table: the read costs about as much as reading a snapshot would.
+- [ ] PROD: run 0231 first, then push the files.

@@ -235,6 +235,7 @@ const MANUAL: ChapterDef[] = [
       ] },
       { heading: "Departures board", points: [
         <>The Solari-style <K>FIDS</K> departures board on the <L to="/dashboard">dashboard</L> and the <L to="/radar">radar</L> shows what is flying in the SmoothSky world right now, including your own flights.</>,
+        <>When nobody is flying, <K>Global</K> on the dashboard shows <K>Recent global</K>: the latest landings of all airlines. The board shows two; expand it to see the last 20. Only completed ACARS flights are listed, without earnings.</>,
       ] },
       { heading: "Specialization leagues", points: [
         <>Beyond net worth, the <L to="/leaderboard">leaderboard</L> runs eight flying leagues: <K>Bush Master</K>, <K>Globetrotter</K>, <K>GA</K>, <K>Bizjet</K>, <K>Regional</K>, <K>Longhaul</K>, <K>Cargo</K> and <K>🧈 Butter Boss</K>.</>,

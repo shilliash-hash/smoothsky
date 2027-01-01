@@ -1,17 +1,17 @@
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Globe2, PlaneTakeoff, Users } from "lucide-react";
+import { Globe2, History, PlaneTakeoff, Users } from "lucide-react";
 import { FidsReadout } from "./FidsReadout";
 import type { ReactNode } from "react";
 import type { BoardTone, BoardView, DepartureBoardRow } from "@/lib/departures-board";
 
 const toneDot: Record<BoardTone, string> = { amber: "bg-amber", mint: "bg-primary", alert: "bg-destructive" };
-const footer: Record<BoardView, string> = { active: "Company operations", recent: "Latest 8 company flights", global: "Global network · Live" };
+const footer: Record<BoardView, string> = { active: "Company operations", recent: "Latest 8 company flights", global: "Global network · Live", world: "Last 20 landings · All airlines" };
 const columns = "grid-cols-[7.5rem_13rem_7rem_7rem_minmax(8rem,1fr)_minmax(12rem,1.3fr)]";
 
 /**
  * Solari-style departures board. Pure view: callers pass rows they already have cached.
- * Without `onViewChange` the Active/Recent/Global tabs are hidden (single-view board, e.g. radar).
+ * Without `onViewChange` the Active/Recent/Global/Recent global tabs are hidden (single-view board, e.g. radar).
  * `connections` (CR-136) adds a tab that is not a flight list: its content brings its own columns and footer.
  * With `onRowSelect` each row becomes a button (e.g. focus the flight on the radar map).
  */
@@ -51,10 +51,11 @@ export function DeparturesBoardDialog({ open, onOpenChange, view, onViewChange, 
           <DialogDescription className="sr-only">Full-size flight board. Times in UTC.</DialogDescription>
         </div>
         <div className="flex flex-wrap items-center gap-1">
-          {onViewChange && <div role="group" aria-label="Flight board view" className="flex gap-1">
+          {onViewChange && <div role="group" aria-label="Flight board view" className="flex flex-wrap gap-1">
             <Button size="sm" variant={view === "active" && !isConnections ? "secondary" : "ghost"} aria-pressed={view === "active" && !isConnections} onClick={() => onViewChange("active")}>Active {activeCount !== undefined ? `· ${activeCount}` : ""}</Button>
             <Button size="sm" variant={view === "recent" && !isConnections ? "secondary" : "ghost"} aria-pressed={view === "recent" && !isConnections} onClick={() => onViewChange("recent")}>Recent</Button>
             <Button size="sm" variant={view === "global" && !isConnections ? "secondary" : "ghost"} aria-pressed={view === "global" && !isConnections} onClick={() => onViewChange("global")}><Globe2 className="h-3.5 w-3.5" />Global {globalCount !== undefined ? `· ${globalCount}` : ""}</Button>
+            <Button size="sm" variant={view === "world" && !isConnections ? "secondary" : "ghost"} aria-pressed={view === "world" && !isConnections} title="Last 20 completed flights of all airlines" onClick={() => onViewChange("world")}><History className="h-3.5 w-3.5" />Recent global</Button>
             {connections && <Button size="sm" variant={isConnections ? "secondary" : "ghost"} aria-pressed={isConnections} title="Connecting passengers waiting at every hub" onClick={connections.onSelect}><Users className="h-3.5 w-3.5" />Connections</Button>}
           </div>}
           {!isConnections && <span className="readout ml-2 text-[11px] uppercase text-muted-foreground">Updated <span className="text-sm font-bold text-[color:var(--fids-board-amber)]">{updated}</span> UTC</span>}

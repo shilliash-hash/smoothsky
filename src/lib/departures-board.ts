@@ -1,6 +1,7 @@
 import type { LiveRadarFlight } from "@/lib/live-radar";
 
-export type BoardView = "active" | "recent" | "global";
+/** "world" (CR-146) = recent landings of every airline. */
+export type BoardView = "active" | "recent" | "global" | "world";
 export type BoardTone = "amber" | "mint" | "alert";
 
 /** Pre-normalised row: the departures board never queries, it only renders data a page already holds in cache. */
