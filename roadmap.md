@@ -1233,3 +1233,12 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Dashboard → Operational flights → Global: switch Live / Recent global. Global opens on Recent global by itself when no flight is active. The full-size board has the same view as a tab. The radar board is unchanged.
 - [x] One read when the view is first shown, 10-minute cache in the browser, no polling. Expand or a later visit asks again only when the list is older than 10 minutes. No server-side snapshot table: the read costs about as much as reading a snapshot would.
 - [ ] PROD: run 0231 first, then push the files.
+
+## CR-147 — Maintenance mode
+- [x] Request (Maciek, 2027-01-02): close dispatch for maintenance or an outage, let flights in progress finish, show "System maintenance - estimated time of completion xx:xx zulu (UTC)". Backups, ordinary migrations and the end of a season do not need it.
+- [x] `docs/sql/0232_cr147_maintenance_mode.sql` (manual, replayable; requires 0092, 0134, 0145, 0152, 0153, 0185, 0209; anchors `/*CR147:*/`): `maintenance_windows` (at most one open), trigger `a00_maintenance_dispatch` on every new flight. Before a planned start only flights that land in time (planned minutes + 30 min) can be dispatched; after "close dispatch now" or the start, none. Admins can dispatch to test. PIREP, settlement and continuation after a diversion are never blocked.
+- [x] Flights in progress: resume up to 60 min after the work instead of 20 min after the last position; the 3 h sweep (CR-51) waits; distance flown while the server was offline counts for tracking coverage when the speed is possible; the work is not a delay in reputation. Mission deadlines are not extended.
+- [x] The notice comes with the existing `site_public_settings()` reply (10 min cache, 1 min during maintenance, no polling, no new request) and is remembered in the browser for the time the database is offline. Discord posts through the CR-59 queue in #world-ops: announcement, 1 h reminder, start, new time, end, cancelled.
+- [x] Admin → Site & system → Maintenance mode: plan, start now, backdate an outage (up to 24 h), change the time, optional message to players (280 characters, notice and Discord), end; flights in progress with planned landings. One read on open, Refresh button.
+- [ ] PROD: run 0232 first, then push the files. After any replay of 0134, 0144, 0145, 0152, 0153, 0184 or 0185 run 0232 again.
+- [ ] Next ACARS release: show the notice in the client.

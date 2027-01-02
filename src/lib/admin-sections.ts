@@ -59,6 +59,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
     { id: "deletions", label: "Account deletions" },
   ] },
   { id: "site-system", label: "Site & system", sections: [
+    { id: "maintenance-mode", label: "Maintenance mode" },
     { id: "donations", label: "Donations" },
     { id: "snapshots", label: "Snapshot timers", generic: true, blurb: "How often leaderboards and the radar snapshot are rebuilt." },
     { id: "websim", label: "Web simulation", generic: true, blurb: "Web (non-ACARS) simulation switch and time scale." },

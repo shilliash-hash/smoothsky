@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Logo } from "./Logo";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SupporterBadge, SupportLink } from "./SupporterBadge";
+import { MaintenanceBanner } from "./MaintenanceBanner";
 import { recruitmentDot } from "@/lib/recruitment";
 import { allianceColumns, allianceDot, showAllianceNav } from "@/lib/alliances";
 import { LegalFooter } from "@/components/legal/LegalFooter";
@@ -149,6 +150,8 @@ export function AppShell({
       <main className="deck-content mx-auto max-w-[1600px] min-[2200px]:max-w-[1920px] px-4 py-8 sm:px-6 lg:px-8">
         {/* CR-86: re-accept modal + deletion banner; one cached legal_status read (staleTime 1 h, no polling). */}
         <LegalReacceptDialog />
+        {/* CR-147: maintenance notice from the shared site settings cache. */}
+        <MaintenanceBanner className="mb-6" />
         {needsCareer && (
           <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-sm border border-amber/50 bg-amber/10 px-4 py-3">
             <p className="text-sm"><b className="text-amber">One step left: choose your career.</b> Own an airline, freelance or fly as a pilot. You can look around first, but you need a career to fly.</p>

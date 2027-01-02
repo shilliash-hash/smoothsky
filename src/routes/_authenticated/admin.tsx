@@ -32,6 +32,7 @@ import { AdminPlayers } from "@/components/game/AdminPlayers";
 import { AdminActivationFunnel } from "@/components/game/AdminActivationFunnel";
 import { AdminPlayerEarnings } from "@/components/game/AdminPlayerEarnings";
 import { AdminDonations } from "@/components/game/AdminDonations";
+import { AdminMaintenance } from "@/components/game/AdminMaintenance";
 import { adminAttentionQuery, attentionBySection, attentionLabel } from "@/lib/admin-attention";
 import { ADMIN_GROUPS, DEFAULT_SECTION, findSection, groupOfSection, isSectionId, keySection } from "@/lib/admin-sections";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -510,6 +511,10 @@ function Admin() {
             />)}
           </div>
           {data.economy.some(row => isAirportDevKey(row.key)) ? <AdminAirportDevelopment /> : <p className="mt-4 text-sm text-amber">Airport development settings appear after migration 0155 is deployed.</p>}
+        </TabsContent>
+        <TabsContent value="maintenance-mode" className="mt-6">
+          {/* CR-147: mounted only while this tab is open — one read, staleTime 60 s, no polling (docs/sql/0232). */}
+          <AdminMaintenance />
         </TabsContent>
         <TabsContent value="donations" className="mt-6">
           {/* CR-88: mounted only while this tab is open — one read, staleTime 60 s, no polling (docs/sql/0184). */}

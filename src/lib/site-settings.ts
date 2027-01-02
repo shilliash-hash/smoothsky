@@ -9,7 +9,8 @@ import { getAdminSiteSettings, getPublicSiteSettings, type PublicSiteSettings } 
 export const siteSettingsQuery = queryOptions({
   queryKey: ["site-settings"],
   queryFn: () => getPublicSiteSettings(),
-  staleTime: 10 * 60_000,
+  // CR-147: during maintenance (or when the server did not answer) the next page or return to the tab asks again after 1 min.
+  staleTime: query => (query.state.data && query.state.data.maintenance === null ? 10 * 60_000 : 60_000),
   gcTime: 60 * 60_000,
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,

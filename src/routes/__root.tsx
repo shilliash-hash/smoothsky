@@ -13,6 +13,8 @@ import { useEffect, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
+import { MaintenanceNoticeBar } from "@/components/game/MaintenanceBanner";
+import { rememberedNotice } from "@/lib/system-maintenance";
 import { supabase } from "@/integrations/supabase/client";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -55,10 +57,12 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   }, [error, cancelled, reset, router]);
 
   if (cancelled) return null;
+  const maintenance = typeof window === "undefined" ? null : rememberedNotice(Date.now()); // CR-147: known window, server offline
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
+        {maintenance && <MaintenanceNoticeBar notice={maintenance} now={Date.now()} className="mb-6" />}
         <h1 className="text-xl font-semibold text-foreground">
           This page didn't load
         </h1>

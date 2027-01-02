@@ -58,6 +58,10 @@ const MANUAL: ChapterDef[] = [
         <>Your <K>Pilot career</K> card in <L to="/profile">/profile</L> keeps your block hours, countries, best landing and touchdown grades across every airline you fly for. Touchdown records count ACARS flights only.</>,
         <>Prefer to fly for others? A pilot-only career lets you apply to an airline (Roster or Freelance) from your <L to="/profile">Profile</L>; once the owner accepts, fly its aircraft in <L to="/crew">Crew ops</L>. You can hold one airline flight at a time, your flights move the airline's reputation only after the owner switches you on, and only the owner can abandon a diverted contract.</>,
       ] },
+      { heading: "System maintenance", points: [
+        <>Planned work on SmoothSky is announced at the top of every page and on Discord, in zulu time (UTC). Until it starts you can dispatch any flight that lands in time; during the work no new flights can be dispatched.</>,
+        <>A flight in progress is safe. Finish it as usual and keep ACARS running: it sends the position and the PIREP as soon as the server answers. If ACARS was closed, you can resume the flight until 60 minutes after the work ends. The time of the work does not count as a delay.</>,
+      ] },
       { heading: "Pausing a flight", steps: [
         { title: "Need a break? Press Pause flight", body: <>In the ACARS client press <K>Pause flight</K>. It pauses the simulator and starts a countdown from <K>90:00</K>: that is all the pause time one flight gets, however many times you pause. The web app shows <K>ACARS · PAUSED</K> while it runs. Fuel is frozen at the moment you pause and the client shows it, so you can check it afterwards.</> },
         { title: "Resume where you paused", body: <>Press <K>Resume</K> in ACARS and the simulator continues. If you paused with the simulator's own key or menu instead, unpause it there. If the other side does not react, ACARS tells you what to do; follow the message.</> },

@@ -14,6 +14,7 @@ import { LegalFooter } from "@/components/legal/LegalFooter";
 import { LEGAL_OPERATOR, signupLegalMetadata } from "@/lib/legal";
 import { JOIN_LABEL } from "@/lib/beta-request";
 import { usePublicSiteSettings } from "@/lib/site-settings";
+import { MaintenanceBanner } from "@/components/game/MaintenanceBanner";
 import { TurnstileWidget } from "@/components/game/TurnstileWidget";
 import { AUTH_TURNSTILE_ACTION, authErrorMessage, captchaReady } from "@/lib/auth-captcha";
 
@@ -112,6 +113,7 @@ function AuthPage() {
     <div className="grid min-h-screen place-items-center px-4">
       <div className="w-full max-w-md">
         <div className="mb-8 flex justify-center"><Logo /></div>
+        <MaintenanceBanner className="mb-4" />
         <div className="instrument p-6">
           {sent ? (
             <div className="space-y-3 text-center">

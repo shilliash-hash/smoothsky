@@ -18,6 +18,7 @@ vi.mock("@/lib/game", () => ({ companyQuery: { queryKey: ["company"], queryFn: a
 vi.mock("@/lib/freelancer", () => ({ isFreelancer: () => false }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 vi.mock("./Logo", () => ({ Logo: () => null }));
+vi.mock("./MaintenanceBanner", () => ({ MaintenanceBanner: () => null }));
 vi.mock("./SupporterBadge", () => ({ SupporterBadge: () => null, SupportLink: () => null }));
 vi.mock("@/components/ui/tooltip", () => { const P = ({ children }: { children: React.ReactNode }) => <>{children}</>; return { Tooltip: P, TooltipTrigger: P, TooltipContent: () => null }; });
 vi.mock("@/components/legal/LegalFooter", () => ({ LegalFooter: () => null }));

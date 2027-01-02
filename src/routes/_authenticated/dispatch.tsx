@@ -1,4 +1,5 @@
 import { displayTerminology } from "@/lib/display-terminology";
+import { isMaintenanceRefusal } from "@/lib/system-maintenance";
 import { createFileRoute, Link, redirect, ClientOnly, useNavigate, useRouter } from "@tanstack/react-router";
 import { useMutation, useQuery, useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -507,6 +508,7 @@ function Dispatch() {
       if (kind === "dispatch") await navigate({ to: "/dashboard" });
     } catch (e) {
       if (kind === "dispatch" && e instanceof Error && commercialRangeError(e.message)) setQuoteError(displayTerminology(e.message));
+      if (e instanceof Error && isMaintenanceRefusal(e.message)) void qc.invalidateQueries({ queryKey: ["site-settings"] }); // CR-147: show the notice at once
       toast.error(e instanceof Error ? displayTerminology(e.message) : "Flight action failed");
     } finally {
       setBusy(false);

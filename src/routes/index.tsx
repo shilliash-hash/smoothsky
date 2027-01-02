@@ -6,6 +6,7 @@ import { accountHome } from "@/lib/account-home";
 import { getWorldTelemetry } from "@/lib/world.functions";
 import { getPublicSiteSettings } from "@/lib/site-settings.functions";
 import { usePublicSiteSettings } from "@/lib/site-settings";
+import { MaintenanceBanner } from "@/components/game/MaintenanceBanner";
 import { Users, Package, Radio, MapPin, Building2, UserRound, PlaneLanding, HeartPulse, ChartNetwork, Wrench, Plane, Route as RouteIcon, Siren, Youtube, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/game/Logo";
@@ -164,6 +165,7 @@ function Index() {
       </div>
       </header>
       <main className="pb-24">
+        <MaintenanceBanner className="mx-auto my-4 max-w-[1320px]" />
         {entryError && <p role="alert" className="mb-4 text-destructive">Unable to open your account. Please try signing in again.</p>}
         <section className="world-hero">
           <img src="/landing-hero.png" alt="" aria-hidden="true" width={1472} height={841} fetchPriority="high" className="world-hero-image" />
