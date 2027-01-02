@@ -24,6 +24,7 @@ import { HomeBasePanel } from "@/components/game/HomeBasePanel";
 import { DashboardAtmosphere } from "@/components/game/DashboardAtmosphere";
 import { DashboardFlightSync } from "@/components/game/DashboardFlightSync";
 import { CrisisHeadlines } from "@/components/game/CrisisHeadlines";
+import { UtcClock } from "@/components/game/UtcClock";
 import { CommunityBoard } from "@/components/game/CommunityBoard";
 import { AcarsPrinter } from "@/components/game/AcarsPrinter";
 import { MaintenanceStrip, MaintenanceTag } from "@/components/game/MaintenanceTag";
@@ -80,9 +81,13 @@ function Dashboard() {
       <section className="dashboard-panorama">
       <DashboardAtmosphere />
       <div className="dashboard-heading relative flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-8 gap-y-3 lg:shrink-0">
         <div className="min-w-0">
           <p className="readout text-xs uppercase text-amber">SmoothSky Network</p>
           <h1 className="mt-1 break-words text-3xl font-semibold">Operations Center</h1>
+        </div>
+        {/* CR-149 */}
+        <UtcClock />
         </div>
         {/* CR-106: live events sit beside the title, in space the heading already takes. */}
         <CrisisHeadlines />

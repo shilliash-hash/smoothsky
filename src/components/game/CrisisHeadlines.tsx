@@ -13,6 +13,7 @@ import { supplyZonesQuery, zoneImpactLabel, zoneImpactShort } from "@/lib/supply
  * CR-49: an ACTIVE Airlift adds one line with its progress bar (cached board, 5 min, refreshed by own arrivals).
  * CR-56: each event shows its demand impact (one small cached RPC, 30 min, no polling).
  * CR-106: compact panel beside the page title, one line per event; a click on the event opens its full text.
+ * CR-149: from lg up it takes the space the title and the UTC clock leave (at most 56 %), so it never wraps below them.
  */
 export function CrisisHeadlines() {
   const { data = [] } = useQuery(crisisHeadlinesQuery);
@@ -25,7 +26,7 @@ export function CrisisHeadlines() {
   return (
     <section
       aria-label="Live crisis missions"
-      className="relative w-full border border-destructive/50 bg-destructive/10 px-3 py-1.5 backdrop-blur-[3px] lg:w-[56%]"
+      className="relative w-full border border-destructive/50 bg-destructive/10 px-3 py-1.5 backdrop-blur-[3px] lg:w-auto lg:min-w-0 lg:max-w-[56%] lg:flex-1"
     >
       <ul className="flex flex-col gap-0.5">
         {lift && (

@@ -1251,3 +1251,10 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] /bases → warehouse window: field "Check another airport (ICAO)". One read per Check (about 300 bytes), 10-minute cache, nothing while typing, no polling.
 - [ ] PROD: run 0233 first, then push the files. After any replay of 0196 or 0203 run 0207 and 0233 again.
 - [ ] Later: "Ship from <hub>" link next to the synergy on the airport panel.
+
+## CR-149 — UTC clock on the Dashboard
+- [x] Request (Maciek, 2027-01-02): the game runs on UTC, but many players live far from GMT, so the Dashboard needs an elegant UTC clock.
+- [x] `UtcClock.tsx` beside the "Operations Center" title: analogue dial, digital HH:MM:SS Z, UTC date, and the player's own time with its offset when it differs from UTC. Between 1024 and 1279 px the dial is hidden; the live events strip (CR-106) takes the space that is left, at most 56 %, and stays on the same row.
+- [x] Device clock only: no request, no polling, no SQL. Stops while the tab is hidden; only the clock re-renders each second.
+- [x] Guide: one line about UTC and the clock.
+- [ ] Push the files.

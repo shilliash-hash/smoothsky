@@ -231,6 +231,14 @@
   .dashboard-kpis > .dashboard-home-base { background: var(--dashboard-glass); }
 }
 @media (prefers-reduced-motion: reduce) { .dashboard-radar-sweep { animation: none; transform: rotate(35deg); } }
+/* CR-149: Dashboard UTC clock (UtcClock.tsx). */
+.utc-clock-dial .bezel { fill: color-mix(in oklch, var(--panel) 70%, var(--border)); stroke: color-mix(in oklch, var(--primary) 45%, var(--border)); stroke-width: 1.5; }
+.utc-clock-dial .face { fill: var(--panel); stroke: var(--border); }
+.utc-clock-dial .tick { stroke: var(--muted-foreground); stroke-width: 0.8; opacity: 0.6; }
+.utc-clock-dial .tick.major { stroke: var(--primary); stroke-width: 2; opacity: 1; }
+.utc-clock-dial .hand { stroke: var(--foreground); stroke-linecap: round; }
+.utc-clock-dial .second { stroke: var(--amber); stroke-width: 1.2; }
+.utc-clock-dial .hub { fill: var(--amber); }
 .fids-readout { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fids-character {
   position: relative;
