@@ -155,6 +155,49 @@ export const warehouseDestinationsQuery = (icao: string, enabled: boolean) =>
     refetchOnReconnect: false,
   });
 
+/** CR-148 (docs/sql/0233): one airport typed by its ICAO code. OK has every WarehouseDestination field, so it opens the same Ship window. */
+export type WarehouseCheckHead = { icao: string; name: string; nm: number; imports: FreightCategory[]; runway_ft: number | null; surface: string | null };
+export type WarehouseCheck =
+  | ({ status: "OK" } & WarehouseCheckHead & WarehouseDestination)
+  | ({ status: "NO_MATCH" } & WarehouseCheckHead)
+  | ({ status: "TOO_CLOSE"; min_nm: number } & WarehouseCheckHead)
+  | { status: "NOT_FOUND" | "UNAVAILABLE" };
+
+/** Airport codes as typed: capitals, digits and "-" (small fields have codes such as US-0123). */
+export const cleanIcao = (v: string) => v.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 10);
+export const validIcao = (v: string) => /^[A-Z0-9-]{2,10}$/.test(v);
+
+/**
+ * Read once per airport after Check is pressed, never while typing. The goods in stock are part of the key: when a category arrives or sells out,
+ * the answer is read again.
+ */
+export const warehouseCheckQuery = (hub: string, icao: string | null, stock: readonly FreightCategory[]) =>
+  queryOptions({
+    queryKey: ["warehouse-check", hub, icao, [...stock].sort().join()],
+    enabled: !!icao,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("warehouse_check_destination" as never, { p_icao: hub, p_destination: icao } as never);
+      if (error) throw new Error(missingFn(error) ? "This check is not available yet." : error.message);
+      return data as unknown as WarehouseCheck;
+    },
+    staleTime: 10 * 60_000,
+    retry: false,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+
+/** Why goods cannot go to this airport; null when they can. */
+export function checkMessage(c: WarehouseCheck, icao: string): string | null {
+  switch (c.status) {
+    case "OK": return null;
+    case "NOT_FOUND": return `No airport with the code ${icao}.`;
+    case "UNAVAILABLE": return "The warehouse is not available right now.";
+    case "TOO_CLOSE": return c.nm === 0 ? `${c.icao} is this hub.` : `${c.icao} is ${c.nm} NM away. Warehouse goods need at least ${c.min_nm} NM.`;
+    case "NO_MATCH": return c.imports.length ? `${c.icao} imports ${c.imports.map(categoryLabel).join(" and ")}. You have none of these in stock.` : `${c.icao} does not import any goods.`;
+  }
+}
+
 export async function placeFactoryOrder(icao: string, category: FreightCategory, kg: number) {
   const { data, error } = await supabase.rpc("warehouse_order" as never, { p_icao: icao, p_category: category, p_kg: kg } as never);
   if (error) throw new Error(error.message);

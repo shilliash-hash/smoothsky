@@ -1242,3 +1242,12 @@ CR-85c — Lighter direction check at light wind, METAR variable sector, "not cr
 - [x] Admin → Site & system → Maintenance mode: plan, start now, backdate an outage (up to 24 h), change the time, optional message to players (280 characters, notice and Discord), end; flights in progress with planned landings. One read on open, Refresh button.
 - [ ] PROD: run 0232 first, then push the files. After any replay of 0134, 0144, 0145, 0152, 0153, 0184 or 0185 run 0232 again.
 - [ ] Next ACARS release: show the notice in the client.
+
+## CR-148 — Ship warehouse goods to any airport by ICAO code
+- [x] Finding (Maciek, 2027-01-02): ENVA → EPOK has a synergy (Electronics), but the warehouse window does not offer EPOK. Cause: the list keeps only the 400 largest airports around the hub before it looks for buyers. The server never refused such a shipment.
+- [x] `docs/sql/0233_cr148_warehouse_icao_check.sql` (manual, replayable; requires 0175, 0196, 0202, 0203; anchors `/*CR148:*/`): `warehouse_check_destination(hub, destination)` compares the imports of one airport with the goods in stock. No 1,500 NM limit; range, runway and MTOW are checked by the quote and the dispatch as before.
+- [x] New rule `warehouse_min_nm` (50 NM, as the list already had) also in `warehouse_load_quote` and `dispatch_warehouse_load`, so two own FBOs next to each other cannot feed each other's booms.
+- [x] The destination list shows demand and rate as the dispatch prices them (a full cargo pool counts as 100 % demand, a boom at the hub raises the limit). Prices, frozen quotes, settlements and the ledger are unchanged.
+- [x] /bases → warehouse window: field "Check another airport (ICAO)". One read per Check (about 300 bytes), 10-minute cache, nothing while typing, no polling.
+- [ ] PROD: run 0233 first, then push the files. After any replay of 0196 or 0203 run 0207 and 0233 again.
+- [ ] Later: "Ship from <hub>" link next to the synergy on the airport panel.

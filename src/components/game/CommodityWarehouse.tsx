@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Factory, Package, PlaneTakeoff, RefreshCw, Warehouse as WarehouseIcon, Info } from "lucide-react";
+import { CalendarClock, Factory, Package, PlaneTakeoff, RefreshCw, Search, Warehouse as WarehouseIcon, Info } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -14,8 +14,8 @@ import { MissionFuelPanel } from "./MissionFuelPanel";
 import { routeBetween, routePledgesQuery, type ScheduledRoute } from "@/lib/route-pledges";
 import type { FreightCategory } from "@/lib/freight-matrix";
 import {
-  WAREHOUSE_KEY, arrivingRows, categoryLabel, categoryShort, dispatchShipment, factoryFee, hasGoods, kgLabel, loadLines, orderRoom, pct, placeFactoryOrder, quoteShipment, shelfLabel, stockRows, timeLeft,
-  warehouseDestinationsQuery, warehouseQuery, type ShipmentQuote, type WarehouseBoard, type WarehouseDestination, type WarehouseHub,
+  WAREHOUSE_KEY, arrivingRows, categoryLabel, categoryShort, checkMessage, cleanIcao, dispatchShipment, factoryFee, hasGoods, kgLabel, loadLines, orderRoom, pct, placeFactoryOrder, quoteShipment, shelfLabel, stockRows, timeLeft, validIcao,
+  warehouseCheckQuery, warehouseDestinationsQuery, warehouseQuery, type ShipmentQuote, type WarehouseBoard, type WarehouseDestination, type WarehouseHub,
 } from "@/lib/warehouse";
 
 const kgFmt = (n: number) => Math.round(n).toLocaleString("en-GB").replace(/,/g, " ");
@@ -167,9 +167,10 @@ function Destinations({ hub, shipping }: { hub: WarehouseHub; shipping: boolean 
   const [ship, setShip] = useState<WarehouseDestination | null>(null);
   return <section className="instrument mt-4 overflow-hidden">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3"><h3 className="font-semibold">Who needs your goods</h3><p className="text-xs text-muted-foreground">Your scheduled routes first, then demand · read when opened · market cycle 12 h</p></div>
+    {hasStock && <AirportCheck hub={hub} shipping={shipping} routeTo={routeTo} onShip={setShip} />}
     {!hasStock ? <p className="px-4 py-6 text-center text-sm text-muted-foreground">Destinations appear when goods are in stock.</p>
     : isPending ? <p className="px-4 py-6 text-center text-sm text-muted-foreground">Looking for buyers…</p>
-    : sorted.length === 0 ? <p className="px-4 py-6 text-center text-sm text-muted-foreground">No airport nearby imports these goods right now.</p>
+    : sorted.length === 0 ? <p className="px-4 py-6 text-center text-sm text-muted-foreground">No larger airport nearby imports these goods right now.</p>
     : <div className="overflow-x-auto"><table className="w-full text-sm">
       <thead><tr className="readout text-left text-[11px] uppercase text-muted-foreground"><th className="px-4 py-2">Destination</th><th className="px-4 py-2 text-right">NM</th><th className="px-4 py-2">Needs</th><th className="px-4 py-2 text-right">Demand</th><th className="px-4 py-2">Boom</th><th className="px-4 py-2 text-right">Your rate</th><th className="px-4 py-2 text-right">Est. per kg</th>{shipping && <th className="px-4 py-2" />}</tr></thead>
       <tbody>{sorted.map(d => <tr key={d.icao} className="border-t border-border">
@@ -183,9 +184,46 @@ function Destinations({ hub, shipping }: { hub: WarehouseHub; shipping: boolean 
         {shipping && <td className="px-4 py-2 text-right"><Button size="sm" variant="outline" onClick={() => setShip(d)}><PlaneTakeoff className="h-3.5 w-3.5" />Ship</Button></td>}
       </tr>)}</tbody>
     </table></div>}
-    <p className="flex items-start gap-2 border-t border-border px-4 py-3 text-xs text-muted-foreground"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />{shipping ? "Only airports that import the category take warehouse goods." : "Shipping is not available right now."} Estimates use the belly rate and leave out freighter rates, the long-haul curve, short hops and reputation; the exact price is fixed when you dispatch.</p>
+    <p className="flex items-start gap-2 border-t border-border px-4 py-3 text-xs text-muted-foreground"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />{shipping ? "The list shows larger airports near the hub; check any other airport by its ICAO code. Only airports that import the category take warehouse goods." : "Shipping is not available right now."} Estimates use the belly rate and leave out freighter rates, the long-haul curve, short hops and reputation; the exact price is fixed when you dispatch.</p>
     {shipping && <ShipDialog hub={hub} dest={ship} route={ship ? routeTo(ship.icao) : null} onClose={() => setShip(null)} />}
   </section>;
+}
+
+/** CR-148: any airport by its ICAO code, also one the list leaves out. One read per press of Check, nothing while typing. */
+function AirportCheck({ hub, shipping, routeTo, onShip }: { hub: WarehouseHub; shipping: boolean; routeTo: (icao: string) => ScheduledRoute | null; onShip: (d: WarehouseDestination) => void }) {
+  const [text, setText] = useState("");
+  const [icao, setIcao] = useState<string | null>(null);
+  const inStock = [...new Set(hub.lots.filter(l => l.status === "STORED" && l.kg_left > 0 && Date.parse(l.expires_at) > Date.now()).map(l => l.category))];
+  const { data, error, isFetching, refetch } = useQuery(warehouseCheckQuery(hub.icao, icao, inStock));
+  const message = icao && data ? checkMessage(data, icao) : null;
+  const check = () => { if (!validIcao(text)) return; if (text === icao && error) void refetch(); else setIcao(text); };
+  return <div className="border-b border-border px-4 py-3">
+    <form className="flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); check(); }}>
+      <label className="text-xs text-muted-foreground">Check another airport (ICAO)
+        <Input className="readout mt-1 w-40" value={text} placeholder="ICAO" autoComplete="off" spellCheck={false} onChange={e => setText(cleanIcao(e.target.value))} /></label>
+      <Button type="submit" variant="outline" disabled={!validIcao(text) || isFetching}><Search className="h-4 w-4" />{isFetching ? "Checking…" : "Check"}</Button>
+    </form>
+    <div aria-live="polite">
+      {icao && !isFetching && (error ? <p className="mt-2 text-sm text-destructive">{displayTerminology(error.message)}</p>
+        : message ? <p className="mt-2 text-sm text-amber">{message}</p>
+        : data?.status === "OK" && <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded border border-primary/40 bg-primary/5 px-3 py-3">
+          <div className="min-w-0">
+            <p><span className="readout font-semibold">{data.icao}</span> <span className="text-sm text-muted-foreground">{data.name}</span></p>
+            <RouteTag route={routeTo(data.icao)} />
+            <p className="mt-1 text-sm">Needs {data.needs.map(categoryLabel).join(" and ")} from your stock</p>
+            <p className="readout mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <span>{data.nm} NM</span>
+              {data.runway_ft ? <span>Runway {kgFmt(data.runway_ft)} ft</span> : null}
+              <span>Demand {Math.round(data.demand_pct * 100)}%</span>
+              {data.boom && <span className="text-amber">Boom active</span>}
+              <span className="text-primary">+{pct(data.bonus_pct)} {data.market_pct > 0 && data.market_pct >= data.bonus_pct ? "live" : "locked"}</span>
+              <span>Est. {formatCr(data.est_per_kg)} per kg</span>
+            </p>
+          </div>
+          {shipping && <Button size="sm" onClick={() => onShip(data)}><PlaneTakeoff className="h-3.5 w-3.5" />Ship</Button>}
+        </div>)}
+    </div>
+  </div>;
 }
 
 /** Marks a destination that is one of your scheduled routes, with this week's progress. */
